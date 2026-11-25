@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { roomDisplay } from "../../lib/search";
 import type { PlaceView } from "../../lib/types";
 import type { Building } from "./buildings";
@@ -9,6 +9,12 @@ import type { Building } from "./buildings";
  */
 export default function StartPicker({ places, mapBuildings = [], onPick, onClose }: { places: PlaceView[]; mapBuildings?: Building[]; onPick: (id: string) => void; onClose: () => void }) {
   const [q, setQ] = useState("");
+  // Escape closes the picker (same as Close): the start stays as it was.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
   const needle = q.trim().toLowerCase();
   const mapped = useMemo(() => {
     const recordNames = new Set(places.filter((v) => v.place.kind === "building").map((v) => v.place.name.trim().toLowerCase()));

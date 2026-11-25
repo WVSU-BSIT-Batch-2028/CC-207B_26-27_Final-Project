@@ -30,10 +30,12 @@ interface Props {
   onExpandedChange: (v: boolean) => void;
   onClose: () => void;
   onDirections: (placeId: string) => void;
+  /** Make this building the trip start (its record ID when linked, else the map building). Keeps the destination. */
+  onStartHere?: (placeId?: string) => void;
 }
 
 /** Google Maps-style place card: a bottom sheet on phones, a side card on desktop. */
-export default function BuildingCard({ name, details, variant, expanded, onExpandedChange, onClose, onDirections }: Props) {
+export default function BuildingCard({ name, details, variant, expanded, onExpandedChange, onClose, onDirections, onStartHere }: Props) {
   const [plan, setPlan] = useState<FloorPlan[] | null>(null);
   const info = details.state === "done" ? details.result.data : null;
   const isSheet = variant === "sheet";
@@ -84,9 +86,10 @@ export default function BuildingCard({ name, details, variant, expanded, onExpan
 
       <div className="bcard-actions">
         {directions}
+        {onStartHere && <button className="btn ghost" disabled={details.state === "loading"} onClick={() => onStartHere(linked?.id)}>Start here</button>}
         {isSheet && !expanded && <button className="btn ghost" onClick={() => onExpandedChange(true)}>Details</button>}
       </div>
-      {details.state === "done" && !linked && <p className="muted small bcard-note">Directions open once this building has a verified record.</p>}
+      {details.state === "done" && !linked && <p className="muted small bcard-note">Directions open once this building has a verified record. You can still start here (map only).</p>}
 
       {showBody && (
         <div className="bcard-body">

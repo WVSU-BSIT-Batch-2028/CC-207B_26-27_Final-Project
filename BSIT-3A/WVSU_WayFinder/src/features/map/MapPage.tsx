@@ -62,9 +62,10 @@ export default function MapPage() {
   const [fixAt, setFixAt] = useState<{ inside?: string; nearby: NearBuilding[] }>({ nearby: [] });
 
   // Destination is kept in the URL; changing the start only rewrites `from`.
-  const setFrom = (f: string) => {
+  const setFrom = (f: string, closeCard = false) => {
     const next = new URLSearchParams(params);
     next.delete("place");
+    if (closeCard) next.delete("sel");
     if (to) next.set("to", to);
     if (f) next.set("from", f); else next.delete("from");
     navigate(`/map?${next.toString()}`, { replace: true });
@@ -114,10 +115,10 @@ export default function MapPage() {
   }
 
   /** A start the student chose (picker or "I’m at …"): any pending or earlier GPS fix is dropped. */
-  function startAt(id: string) {
+  function startAt(id: string, closeCard = false) {
     locRequest.current++;
     setPicker(false); setLocating(false); setFix(null); setLocFail(null); setFixAt({ nearby: [] });
-    setFrom(id);
+    setFrom(id, closeCard);
   }
 
   const linkedDest = destLink.state === "done" ? destLink.result.data : null;
@@ -225,6 +226,9 @@ export default function MapPage() {
       onExpandedChange={setExpanded}
       onClose={() => setSel("")}
       onDirections={directionsTo}
+      // "Start here": the linked record when there is one, else the map building itself (map only).
+      // Only `from` changes (and the card closes): destination, room code and floor plan stay.
+      onStartHere={(placeId) => { const id = placeId ?? (isMapKey(sel) ? sel : ""); if (id) startAt(id, true); }}
     />
   ) : null;
   const demo = [dest, paths, all].some((r) => r.state === "done" && r.result.mode === "demo");
@@ -252,10 +256,14 @@ export default function MapPage() {
             <article className="card" aria-label="My location">
               <p className="muted">Search for a room or building, or tap a building on the map, to get directions.</p>
               {from === "gps" && fix && <p className="start-line">You are here · accuracy ±{Math.round(fix.accuracy)} m <span className={`badge acc-${accuracyLabel(fix.accuracy).toLowerCase()}`}>{accuracyLabel(fix.accuracy)}</span></p>}
-              {locFail && <Notice>{failureText[locFail]}</Notice>}
+              {from && from !== "gps" && (startView || startMappedOnly) && (
+                <p className="start-line">Starting from <strong>{startView ? (startView.place.kind === "room" ? roomDisplay(startView.place) : startView.place.name) : startMappedOnly!.name}</strong>{startMappedOnly && <span className="muted small"> (map only)</span>}</p>
+              )}
+              {locFail && <Notice>{failureText[locFail]} You can choose a starting point instead.</Notice>}
               {fix && offCampus && !gpsPoor && <Notice>You appear to be outside the campus.</Notice>}
               <div className="actions">
                 <button className="btn primary" onClick={useMyLocation} disabled={locating}>{locating ? "Locating…" : "Use my location"}</button>
+                <button className="btn ghost" onClick={() => setPicker(true)}>Choose starting point</button>
               </div>
             </article>
           )}
