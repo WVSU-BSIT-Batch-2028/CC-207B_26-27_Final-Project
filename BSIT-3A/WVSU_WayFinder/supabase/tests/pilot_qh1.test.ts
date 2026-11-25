@@ -5,8 +5,9 @@ import { PGlite } from "@electric-sql/pglite";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-// Each test builds a fresh Postgres with all migrations; under a full parallel run that can exceed the defaults.
-vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 });
+// Each test builds a fresh Postgres with all migrations; Part B/C runs the pilot twice then publishes. Under a
+// full parallel run beside Flutter it exceeded 30 s (unloaded it takes a few seconds), so it matches bulk_draft.
+vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 });
 
 const read = (f: string) => readFileSync(join(process.cwd(), f), "utf8");
 const pilot = read("supabase/drafts/pilot_quezon_hall_qh1.sql");
