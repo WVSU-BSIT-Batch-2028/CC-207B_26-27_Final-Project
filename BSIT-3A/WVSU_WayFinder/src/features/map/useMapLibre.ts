@@ -21,7 +21,8 @@ const BLANK_STYLE: StyleSpecification = {
 export const CAMPUS_STYLE_ID = "01a20291-e8a8-7646-9d78-2ffaf09b58b2";
 const MAPTILER_STYLE = `https://api.maptiler.com/maps/${CAMPUS_STYLE_ID}/style.json?key=${encodeURIComponent(MAPTILER_KEY ?? "")}`;
 
-export interface Pin { id: string; lng: number; lat: number; kind: "dest" | "start" | "here" | "building" | "entrance"; title: string; onClick?: () => void }
+/** "approx-entrance": an approved map estimate of a door (dashed ring + "Approximate entrance" label). */
+export interface Pin { id: string; lng: number; lat: number; kind: "dest" | "start" | "here" | "building" | "entrance" | "approx-entrance"; title: string; onClick?: () => void }
 
 export interface BuildingOptions {
   /** Dataset `name` values of the selected building's polygons (gold outline). Empty = none. */
@@ -114,12 +115,14 @@ export function useMapLibre(container: React.RefObject<HTMLDivElement | null>, p
       const el = document.createElement("button");
       el.className = `pin pin-${p.kind}`;
       if (p.kind === "here") el.innerHTML = '<span class="pin-here-dot"></span><span class="pin-here-label">You are here</span>';
-      el.title = p.title;
-      el.setAttribute("aria-label", p.title);
+      if (p.kind === "approx-entrance") el.innerHTML = '<span class="pin-approx-dot"></span><span class="pin-approx-label">Approximate entrance</span>';
+      el.title = p.kind === "approx-entrance" ? `${p.title} (map estimate)` : p.title;
+      el.setAttribute("aria-label", el.title);
       if (p.onClick) el.addEventListener("click", p.onClick);
-      // "You are here" puts its label under the dot, so anchor at the top and shift up half the dot.
-      const anchor = p.kind === "dest" ? "bottom" : p.kind === "here" ? "top" : "center";
-      const offset: [number, number] = p.kind === "here" ? [0, -11] : [0, 0];
+      // "You are here" and "Approximate entrance" put their label under the dot, so anchor at the top
+      // and shift up half the dot: the dot's centre sits exactly on the coordinate.
+      const anchor = p.kind === "dest" ? "bottom" : p.kind === "here" || p.kind === "approx-entrance" ? "top" : "center";
+      const offset: [number, number] = p.kind === "here" ? [0, -11] : p.kind === "approx-entrance" ? [0, -9] : [0, 0];
       markers.current.push(new maplibregl.Marker({ element: el, anchor, offset }).setLngLat([p.lng, p.lat]).addTo(map));
     }
   }, [pins]);
@@ -128,7 +131,7 @@ export function useMapLibre(container: React.RefObject<HTMLDivElement | null>, p
     const map = mapRef.current;
     if (!map) return;
     drawRoute(map, route);
-    const focus = route?.length ? route : pins.filter((p) => p.kind === "dest" || p.kind === "start" || p.kind === "here").map((p) => [p.lng, p.lat] as [number, number]);
+    const focus = route?.length ? route : pins.filter((p) => p.kind === "dest" || p.kind === "start" || p.kind === "here" || p.kind === "approx-entrance").map((p) => [p.lng, p.lat] as [number, number]);
     if (focus.length === 1) map.flyTo({ center: focus[0], zoom: 18, duration: 500 });
     if (focus.length > 1) {
       const b = focus.reduce((acc, c) => acc.extend(c), new maplibregl.LngLatBounds(focus[0], focus[0]));

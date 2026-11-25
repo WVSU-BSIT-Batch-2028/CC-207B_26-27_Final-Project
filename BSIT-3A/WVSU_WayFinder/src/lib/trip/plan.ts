@@ -2,11 +2,16 @@
 // building's verified entrance, then the indoor step (floor, blueprint, highlighted room).
 // Pure and shared by the Map page and the trip fixtures; the Flutter app mirrors it in core/trip.dart.
 import { CAMPUS_CENTER, CAMPUS_RADIUS_M, type Fix, type LocationFailure } from "../location";
-import { distanceM, entrancesOf, routeBetween, snapToNode, type Route } from "../routing/graph";
+import { approxEntranceOf, distanceM, entrancesOf, routeBetween, snapToNode, type Route } from "../routing/graph";
 import { roomDisplay } from "../search";
 import type { CampusPaths, Entrance, FloorPlan, Place, PlaceView, RoomSpot } from "../types";
 
 export const POOR_ACCURACY_M = 50;
+
+/** The arrival point's label for an approved map estimate, whatever the row's own name says. */
+export const APPROX_ENTRANCE_LABEL = "Approximate entrance";
+/** Shown under "Walking route" while only a map estimate marks the destination's door. */
+export const APPROX_ENTRANCE_MESSAGE = "The entrance pin is approximate. Walking directions will be available after the walkway is surveyed.";
 
 export type TripStart =
   | { kind: "none" }
@@ -76,6 +81,11 @@ export interface Trip {
   indoor?: Indoor;
   /** "gps-confirm" only: the places other than the destination the student can pick (the question names exactly these). */
   confirmChoices?: ArrivalChoice[];
+  /**
+   * The destination building's approved map estimate of its door, set only while it has no connected
+   * surveyed entrance. Shown as the arrival point ("Approximate entrance"); never routed to.
+   */
+  approxEntrance?: Entrance;
 }
 
 /** Where a place is reached from outside: a building (or a landmark such as a gate) itself, else its parent building. */
@@ -101,7 +111,8 @@ export function planTrip(dest: TripDest, start: TripStart, campus: CampusPaths |
   }
   const destBuilding = buildingOf(dest.view);
   const indoor = indoorStep(dest.view, destBuilding, campus);
-  const base = { destBuilding, indoor };
+  const approxEntrance = destBuilding && campus ? approxEntranceOf(campus, destBuilding.id) : undefined;
+  const base: Pick<Trip, "destBuilding" | "indoor" | "approxEntrance"> = approxEntrance ? { destBuilding, indoor, approxEntrance } : { destBuilding, indoor };
   if (!destBuilding) return { ...base, status: "no-building", message: "This place isn’t linked to a building with a recorded location yet, so no walking route can be drawn." };
 
   // Same building: skip walking and go straight to the indoor step.
@@ -119,7 +130,9 @@ export function planTrip(dest: TripDest, start: TripStart, campus: CampusPaths |
     return { ...base, status: "same-building", startBuilding: destBuilding, message: `You’re at ${destBuilding.name}. Go straight to the floor plan.` };
   }
   if (!campus) return { ...base, status: "needs-start" };
-  if (!entrancesOf(campus, destBuilding.id).length) return { ...base, status: "no-entrance", message: `No verified entrance is recorded for ${destBuilding.name} yet, so walking directions are unavailable.` };
+  if (!entrancesOf(campus, destBuilding.id).length) {
+    return { ...base, status: "no-entrance", message: approxEntrance ? APPROX_ENTRANCE_MESSAGE : `No verified entrance is recorded for ${destBuilding.name} yet, so walking directions are unavailable.` };
+  }
 
   switch (start.kind) {
     case "none": return { ...base, status: "needs-start", message: "Choose where you’re starting from to get walking directions." };
@@ -144,5 +157,5 @@ export function planTrip(dest: TripDest, start: TripStart, campus: CampusPaths |
   }
 }
 
-const noPath = (base: Pick<Trip, "destBuilding" | "indoor">): Trip =>
+const noPath = (base: Pick<Trip, "destBuilding" | "indoor" | "approxEntrance">): Trip =>
   ({ ...base, status: "no-path", message: "Walking directions are unavailable: no verified walkway connects these places yet." });

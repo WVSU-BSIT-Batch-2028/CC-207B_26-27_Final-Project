@@ -66,7 +66,15 @@ export interface ProcessGuide {
   isDemo: boolean;
 }
 
-export interface Entrance { id: string; buildingId: string; name: string; lng: number; lat: number; nodeId?: string }
+/**
+ * Where an entrance's position came from (entrances.position_source, proposed migration 0008).
+ * "survey": measured on site (the default, so rows from before the column keep their meaning).
+ * "map_estimate": an approved doorway estimate read off the map. It is shown as "Approximate entrance"
+ * and is never routed to, even if it has a walkway node. A null nodeId alone does not mean "estimate":
+ * a surveyed door can also be waiting for its walkway connection.
+ */
+export type EntrancePositionSource = "survey" | "map_estimate";
+export interface Entrance { id: string; buildingId: string; name: string; lng: number; lat: number; nodeId?: string; positionSource?: EntrancePositionSource }
 export interface WalkNode { id: string; lng: number; lat: number }
 export interface WalkEdge { id: string; from: string; to: string; lengthM?: number }
 export interface FloorPlan { id: string; buildingId: string; floor: number; label?: string; imageUrl: string; width?: number; height?: number }

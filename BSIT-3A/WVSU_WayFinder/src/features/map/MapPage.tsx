@@ -11,7 +11,7 @@ import { accuracyLabel, CAMPUS_CENTER, CAMPUS_RADIUS_M, failureText, getLocation
 import { distanceM, entrancesOf } from "../../lib/routing/graph";
 import { prefixPointer } from "../../lib/campus/resolve";
 import { roomDisplay } from "../../lib/search";
-import { planTrip, POOR_ACCURACY_M, type NearBuilding, type TripDest, type TripStart } from "../../lib/trip/plan";
+import { APPROX_ENTRANCE_LABEL, planTrip, POOR_ACCURACY_M, type NearBuilding, type TripDest, type TripStart } from "../../lib/trip/plan";
 import type { BuildingRef, PlaceView } from "../../lib/types";
 import { useAsync } from "../../lib/usePlaces";
 import BuildingCard from "./BuildingCard";
@@ -159,6 +159,9 @@ export default function MapPage() {
       }
     }
     if (campus && destBuilding) for (const e of entrancesOf(campus, destBuilding.id)) out.push({ id: e.id, lng: e.lng, lat: e.lat, kind: "entrance", title: e.name });
+    // An approved map estimate is the visible arrival point until a surveyed, connected door exists.
+    const approx = !plan ? trip?.approxEntrance : undefined;
+    if (approx) out.push({ id: approx.id, lng: approx.lng, lat: approx.lat, kind: "approx-entrance", title: APPROX_ENTRANCE_LABEL });
     if (destPoint?.lng !== undefined && destPoint.lat !== undefined) out.push({ id: "dest", lng: destPoint.lng, lat: destPoint.lat, kind: "dest", title: `Destination: ${destName}` });
     if (from === "gps" && fix) out.push({ id: "start", lng: fix.lng, lat: fix.lat, kind: "here", title: "You are here" });
     else {
@@ -168,7 +171,7 @@ export default function MapPage() {
     }
     return out;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [places, campus, destBuilding?.id, destPoint?.lng, destPoint?.lat, destName, from, fix, startView, startShape?.key]);
+  }, [places, campus, destBuilding?.id, destPoint?.lng, destPoint?.lat, destName, from, fix, startView, startShape?.key, plan === null, trip?.approxEntrance?.id]);
 
   const setSelRef = useRef(setSel);
   setSelRef.current = setSel;
@@ -264,6 +267,9 @@ export default function MapPage() {
               {codePointer && "message" in codePointer && <p className="tbc" role="status">{codePointer.message}</p>}
               {indoor && destBuilding && <p className="muted small">Walk to this building, then go inside to {indoor.label}.</p>}
               {plan && <p className="muted small">Enter at: <strong>{plan.entrance.name}</strong></p>}
+              {!plan && trip?.approxEntrance && (
+                <p className="muted small approx-entrance-line">Arrive at: <strong>{APPROX_ENTRANCE_LABEL}</strong> <span className="badge unverified">Map estimate</span></p>
+              )}
               {!destPoint && <p className="tbc">Location unconfirmed</p>}
             </article>
           )}

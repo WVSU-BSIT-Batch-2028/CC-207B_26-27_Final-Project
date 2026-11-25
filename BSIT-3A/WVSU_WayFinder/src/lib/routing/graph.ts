@@ -53,9 +53,19 @@ export function shortestPath(paths: CampusPaths, fromNode: string, toNode: strin
   return { nodeIds: ids, coords: ids.map((id) => [nodes.get(id)!.lng, nodes.get(id)!.lat]), meters, minutes: etaMinutes(meters) };
 }
 
-/** Entrances of a building that sit on the verified graph. */
+/** An approved map estimate of a doorway (see EntrancePositionSource). Never a routing target. */
+export const isMapEstimate = (e: Entrance) => e.positionSource === "map_estimate";
+
+/** Entrances of a building that sit on the verified graph. Map estimates never count, even with a node. */
 export const entrancesOf = (paths: CampusPaths, buildingId: string): Entrance[] =>
-  paths.entrances.filter((e) => e.buildingId === buildingId && e.nodeId);
+  paths.entrances.filter((e) => e.buildingId === buildingId && e.nodeId && !isMapEstimate(e));
+
+/**
+ * The building's approximate entrance, shown only while it has no connected, surveyed entrance:
+ * once one exists the estimate is hidden and routing uses the surveyed door.
+ */
+export const approxEntranceOf = (paths: CampusPaths, buildingId: string): Entrance | undefined =>
+  entrancesOf(paths, buildingId).length ? undefined : paths.entrances.find((e) => e.buildingId === buildingId && isMapEstimate(e));
 
 /** Nearest graph node to a GPS point, if within the snap radius. */
 export function snapToNode(paths: CampusPaths, p: { lng: number; lat: number }): { node: WalkNode; meters: number } | null {

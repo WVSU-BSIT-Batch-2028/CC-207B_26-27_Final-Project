@@ -186,7 +186,8 @@ async function liveRoomSpots(): Promise<RoomSpot[]> {
 export async function liveCampus(): Promise<CampusPaths> {
   const v = "status=eq.verified";
   const [entrances, nodes, edges, floorPlans, roomSpots] = await Promise.all([
-    get<{ id: string; building_id: string; name: string; lng: number; lat: number; node_id: string | null }[]>(`entrances?select=id,building_id,name,lng,lat,node_id&${v}`),
+    // select=* so position_source (proposed 0008) is picked up once it exists; until then every row is "survey".
+    get<{ id: string; building_id: string; name: string; lng: number; lat: number; node_id: string | null; position_source?: string | null }[]>(`entrances?select=*&${v}`),
     get<{ id: string; lng: number; lat: number }[]>(`walk_nodes?select=id,lng,lat&${v}`),
     get<{ id: string; from_node: string; to_node: string; length_m: number | null }[]>(`walk_edges?select=id,from_node,to_node,length_m&${v}`),
     // select=* so the 0007 width_px/height_px columns are picked up once they exist.
@@ -194,7 +195,10 @@ export async function liveCampus(): Promise<CampusPaths> {
     liveRoomSpots(),
   ]);
   return {
-    entrances: entrances.map((e) => ({ id: e.id, buildingId: e.building_id, name: e.name, lng: e.lng, lat: e.lat, nodeId: e.node_id ?? undefined })),
+    entrances: entrances.map((e) => ({
+      id: e.id, buildingId: e.building_id, name: e.name, lng: e.lng, lat: e.lat, nodeId: e.node_id ?? undefined,
+      positionSource: e.position_source === "map_estimate" ? "map_estimate" : "survey",
+    })),
     nodes,
     edges: edges.map((e) => ({ id: e.id, from: e.from_node, to: e.to_node, lengthM: e.length_m ?? undefined })),
     floorPlans: floorPlans.map(toPlan),
