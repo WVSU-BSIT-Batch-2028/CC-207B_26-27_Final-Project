@@ -6,6 +6,12 @@ import '../data/models.dart';
 import 'search.dart';
 
 const poorAccuracyM = 50.0;
+
+/// The arrival point's label for an approved map estimate, whatever the row's own name says.
+const approxEntranceLabel = 'Approximate entrance';
+
+/// Shown under "Walking route" while only a map estimate marks the destination's door.
+const approxEntranceMessage = 'The entrance pin is approximate. Walking directions will be available after the walkway is surveyed.';
 const campusCenterLng = (122.55932 + 122.56441) / 2, campusCenterLat = (10.71194 + 10.71531) / 2;
 const campusRadiusM = 900.0;
 
@@ -99,7 +105,7 @@ class Indoor {
 }
 
 class Trip {
-  const Trip(this.status, {this.message, this.route, this.entrance, this.destBuilding, this.startBuilding, this.indoor, this.confirmChoices = const []});
+  const Trip(this.status, {this.message, this.route, this.entrance, this.destBuilding, this.startBuilding, this.indoor, this.confirmChoices = const [], this.approxEntrance});
   final TripStatus status;
 
   /// Shown under "Walking route". Null when a location notice already explains it.
@@ -111,6 +117,10 @@ class Trip {
 
   /// gpsConfirm only: the places other than the destination the student can pick (the question names exactly these).
   final List<ArrivalChoice> confirmChoices;
+
+  /// The destination building's approved map estimate of its door, set only while it has no connected
+  /// surveyed entrance. Shown as the arrival point ("Approximate entrance"); never routed to.
+  final Entrance? approxEntrance;
 }
 
 /// Where a place is reached from outside: a building (or a landmark such as a gate) itself, else its parent.
@@ -137,8 +147,9 @@ Trip planTrip(TripDest dest, TripStart start, CampusPaths? campus) {
   final view = (dest as PlaceDest).view;
   final destB = tripBuildingOf(view);
   final indoor = indoorStep(view, destB, campus);
+  final approx = destB != null && campus != null ? approxEntranceOf(campus, destB.id) : null;
   Trip t(TripStatus s, {String? message, WalkRoute? route, Entrance? entrance, Place? startB}) =>
-      Trip(s, message: message, route: route, entrance: entrance, destBuilding: destB, startBuilding: startB, indoor: indoor);
+      Trip(s, message: message, route: route, entrance: entrance, destBuilding: destB, startBuilding: startB, indoor: indoor, approxEntrance: approx);
   const noPath = 'Walking directions are unavailable: no verified walkway connects these places yet.';
 
   if (destB == null) return t(TripStatus.noBuilding, message: 'This place isn’t linked to a building with a recorded location yet, so no walking route can be drawn.');
@@ -151,7 +162,7 @@ Trip planTrip(TripDest dest, TripStart start, CampusPaths? campus) {
     final alt = gpsAlternatives(start, destB.id);
     if (alt != null) {
       final or = alt.choices.isEmpty ? 'somewhere nearby' : alt.choices.map((c) => c.name).join(' or ');
-      return Trip(TripStatus.gpsConfirm, destBuilding: destB, indoor: indoor, confirmChoices: alt.choices,
+      return Trip(TripStatus.gpsConfirm, destBuilding: destB, indoor: indoor, confirmChoices: alt.choices, approxEntrance: approx,
           message: 'Your location (±${start.fix!.accuracyMeters.round()} m) could be ${destB.name} or $or. Are you at ${destB.name}?');
     }
   }
@@ -161,7 +172,7 @@ Trip planTrip(TripDest dest, TripStart start, CampusPaths? campus) {
   }
   if (campus == null) return t(TripStatus.needsStart);
   if (entrancesOf(campus, destB.id).isEmpty) {
-    return t(TripStatus.noEntrance, message: 'No verified entrance is recorded for ${destB.name} yet, so walking directions are unavailable.');
+    return t(TripStatus.noEntrance, message: approx != null ? approxEntranceMessage : 'No verified entrance is recorded for ${destB.name} yet, so walking directions are unavailable.');
   }
   switch (start) {
     case NoStart():
@@ -240,9 +251,11 @@ List<TripLeg> tripLegs(Trip trip, TripStart start, CampusPaths? campus, {String?
   }
   if (b != null && trip.status != TripStatus.sameBuilding) {
     final ents = campus == null ? const <Entrance>[] : entrancesOf(campus, b.id);
-    legs.add(ents.isEmpty
-        ? TripLeg('entrance', '$destName entrance', LegState.unavailable, 'Not surveyed yet: the door students use has no verified position.')
-        : TripLeg('entrance', '$destName entrance', LegState.ok, trip.entrance?.name ?? ents.first.name));
+    legs.add(ents.isNotEmpty
+        ? TripLeg('entrance', '$destName entrance', LegState.ok, trip.entrance?.name ?? ents.first.name)
+        : trip.approxEntrance != null
+            ? TripLeg('entrance', '$destName entrance', LegState.unavailable, '$approxEntranceLabel (map estimate). Not surveyed yet.')
+            : TripLeg('entrance', '$destName entrance', LegState.unavailable, 'Not surveyed yet: the door students use has no verified position.'));
   }
   if (indoor != null) {
     final on = indoor.floor == null ? '' : 'Floor ${indoor.floor}: ';

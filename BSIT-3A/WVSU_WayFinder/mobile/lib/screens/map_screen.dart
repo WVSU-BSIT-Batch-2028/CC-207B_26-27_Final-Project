@@ -487,6 +487,16 @@ class _MapScreenState extends State<MapScreen> {
                 if (paths != null && destB != null)
                   for (final e in entrancesOf(paths, destB.id))
                     Marker(point: LatLng(e.lat, e.lng), width: 14, height: 14, child: Container(decoration: BoxDecoration(color: gold, shape: BoxShape.circle, border: Border.all(color: Colors.white, width: 2)))),
+                // An approved map estimate is the visible arrival point until a surveyed, connected door exists.
+                // The ring's centre (9 px from the top of a 50 px marker) sits exactly on the coordinate.
+                if (plan == null && trip?.approxEntrance != null)
+                  Marker(
+                      key: const Key('approx-entrance-marker'),
+                      point: LatLng(trip!.approxEntrance!.lat, trip.approxEntrance!.lng),
+                      width: 160,
+                      height: 50,
+                      alignment: const Alignment(0, 0.64),
+                      child: const IgnorePointer(child: _ApproxEntrance())),
                 if (destPoint != null) Marker(point: destPoint, width: 44, height: 44, alignment: Alignment.topCenter, child: const Icon(Icons.location_on, color: navy, size: 44, semanticLabel: 'Destination')),
                 if (startPoint != null && widget.from == 'gps')
                   Marker(point: startPoint, width: 120, height: 70, alignment: const Alignment(0, 0.71), child: const IgnorePointer(child: _YouAreHere())) // taps reach the building underneath
@@ -539,6 +549,8 @@ class _MapScreenState extends State<MapScreen> {
               if (trip?.indoor != null && destB != null)
                 Text('Walk to this building, then go inside to ${trip!.indoor!.label}.', style: const TextStyle(fontSize: 13, color: muted)),
               if (plan != null) Text('Enter at: ${plan.entrance.name}', style: const TextStyle(fontSize: 13)),
+              if (plan == null && trip?.approxEntrance != null)
+                const Text('Arrive at: $approxEntranceLabel (map estimate)', key: Key('approx-entrance-line'), style: TextStyle(fontSize: 13)),
               if (destPoint == null) const Padding(padding: EdgeInsets.only(top: 6), child: Unconfirmed('Location unconfirmed')),
             ]),
           ),
@@ -679,6 +691,29 @@ class _TripLegs extends StatelessWidget {
 }
 
 /// GPS position marker: a blue dot with a "You are here" label under it.
+/// An approved map estimate of a door: a hollow navy ring with an outlined label, so it reads differently
+/// from the solid navy destination pin (building centre) and the solid gold surveyed-entrance dot.
+class _ApproxEntrance extends StatelessWidget {
+  const _ApproxEntrance();
+  @override
+  Widget build(BuildContext context) => Semantics(
+        label: '$approxEntranceLabel (map estimate)',
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Container(
+            width: 18,
+            height: 18,
+            decoration: BoxDecoration(color: Colors.white, shape: BoxShape.circle, border: Border.all(color: navy, width: 3), boxShadow: const [BoxShadow(color: Color(0xD9FFFFFF), spreadRadius: 3)]),
+          ),
+          const SizedBox(height: 4),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+            decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(999), border: Border.all(color: navy, width: 2)),
+            child: const Text(approxEntranceLabel, style: TextStyle(color: navy, fontSize: 12, fontWeight: FontWeight.w700)),
+          ),
+        ]),
+      );
+}
+
 class _YouAreHere extends StatelessWidget {
   const _YouAreHere();
   @override

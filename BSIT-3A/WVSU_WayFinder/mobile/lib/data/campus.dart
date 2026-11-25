@@ -7,11 +7,27 @@ import 'package:http/http.dart' as http;
 import '../core/config.dart';
 import 'places_repository.dart' show PlacesException;
 
+/// Where an entrance's position came from (entrances.position_source, proposed migration 0008).
+/// `survey`: measured on site (the default, so rows from before the column keep their meaning).
+/// `mapEstimate`: an approved doorway estimate read off the map, shown as "Approximate entrance" and
+/// never routed to, even with a walkway node. A null nodeId alone does not mean "estimate": a surveyed
+/// door can also be waiting for its walkway connection.
+enum EntrancePositionSource {
+  survey,
+  mapEstimate;
+
+  /// The stored spelling ('survey' / 'map_estimate'); anything else, or nothing, reads as survey.
+  static EntrancePositionSource parse(Object? v) => v == 'map_estimate' ? mapEstimate : survey;
+}
+
 class Entrance {
-  const Entrance(this.id, this.buildingId, this.name, this.lng, this.lat, this.nodeId);
+  const Entrance(this.id, this.buildingId, this.name, this.lng, this.lat, this.nodeId, {this.positionSource = EntrancePositionSource.survey});
   final String id, buildingId, name;
   final double lng, lat;
   final String? nodeId;
+  final EntrancePositionSource positionSource;
+
+  bool get isMapEstimate => positionSource == EntrancePositionSource.mapEstimate;
 }
 
 class WalkNode {
@@ -84,7 +100,10 @@ class CampusPaths {
     double d(dynamic x) => (x as num).toDouble();
     List<Map<String, dynamic>> l(String k) => (j[k] as List? ?? const []).cast<Map<String, dynamic>>();
     return CampusPaths(
-      [for (final e in l('entrances')) Entrance(e['id'], e['buildingId'], e['name'], d(e['lng']), d(e['lat']), e['nodeId'])],
+      [
+        for (final e in l('entrances'))
+          Entrance(e['id'], e['buildingId'], e['name'], d(e['lng']), d(e['lat']), e['nodeId'], positionSource: EntrancePositionSource.parse(e['positionSource']))
+      ],
       [for (final n in l('nodes')) WalkNode(n['id'], d(n['lng']), d(n['lat']))],
       [for (final e in l('edges')) WalkEdge(e['id'], e['from'], e['to'], (e['lengthM'] as num?)?.toDouble())],
       [
@@ -155,8 +174,14 @@ WalkRoute? shortestPath(CampusPaths p, String from, String to) {
   return WalkRoute(ids, [for (final id in ids) (nodes[id]!.lng, nodes[id]!.lat)], dist[to]!);
 }
 
+/// Entrances of a building that sit on the verified graph. Map estimates never count, even with a node.
 List<Entrance> entrancesOf(CampusPaths p, String buildingId) =>
-    p.entrances.where((e) => e.buildingId == buildingId && e.nodeId != null).toList();
+    p.entrances.where((e) => e.buildingId == buildingId && e.nodeId != null && !e.isMapEstimate).toList();
+
+/// The building's approximate entrance, shown only while it has no connected, surveyed entrance:
+/// once one exists the estimate is hidden and routing uses the surveyed door.
+Entrance? approxEntranceOf(CampusPaths p, String buildingId) =>
+    entrancesOf(p, buildingId).isNotEmpty ? null : p.entrances.where((e) => e.buildingId == buildingId && e.isMapEstimate).firstOrNull;
 
 WalkNode? snapToNode(CampusPaths p, double lng, double lat) {
   WalkNode? best;
@@ -221,7 +246,8 @@ class LiveCampusRepository implements CampusRepository {
   @override
   Future<CampusPaths> load() async {
     final r = await Future.wait([
-      _get('entrances?select=id,building_id,name,lng,lat,node_id'),
+      // select=* so position_source (proposed 0008) is picked up once it exists; until then every row is a survey.
+      _get('entrances?select=*'),
       _get('walk_nodes?select=id,lng,lat'),
       _get('walk_edges?select=id,from_node,to_node,length_m'),
       // select=* so the 0007 width_px/height_px columns are picked up once they exist.
@@ -230,7 +256,10 @@ class LiveCampusRepository implements CampusRepository {
     ]);
     double d(dynamic x) => (x as num).toDouble();
     return CampusPaths(
-      [for (final e in r[0]) Entrance(e['id'], e['building_id'], e['name'], d(e['lng']), d(e['lat']), e['node_id'])],
+      [
+        for (final e in r[0])
+          Entrance(e['id'], e['building_id'], e['name'], d(e['lng']), d(e['lat']), e['node_id'], positionSource: EntrancePositionSource.parse(e['position_source']))
+      ],
       [for (final n in r[1]) WalkNode(n['id'], d(n['lng']), d(n['lat']))],
       [for (final e in r[2]) WalkEdge(e['id'], e['from_node'], e['to_node'], (e['length_m'] as num?)?.toDouble())],
       [
