@@ -69,8 +69,13 @@ void main() {
     expect(find.textContaining('You are here · accuracy'), findsOneWidget);
 
     // Pans normally with the card open, and a drag selects nothing.
+    // Drag on the visible map above the open card: the expanded sheet may use up to 62% of the screen, which
+    // reaches past the map's centre once the card has Directions + Start here and the map-only note.
     final before = MapCamera.of(t.element(polygonLayer)).center;
-    await t.drag(find.byType(FlutterMap), const Offset(-60, 30));
+    final mapTop = t.getTopLeft(find.byType(FlutterMap)).dy, cardTop = t.getTopLeft(find.byKey(const Key('building-card'))).dy;
+    expect(cardTop - mapTop, greaterThan(48), reason: 'a finger-sized strip of map stays visible above the open card');
+    // The camera moving (below) is what proves the drag reached the map rather than the card.
+    await t.dragFrom(Offset(t.getCenter(find.byType(FlutterMap)).dx, (mapTop + cardTop) / 2), const Offset(-60, 30));
     await t.pumpAndSettle();
     expect(MapCamera.of(t.element(polygonLayer)).center, isNot(before));
     expect(t.widget<Text>(find.byKey(const Key('building-name'))).data, 'Rizal Hall');

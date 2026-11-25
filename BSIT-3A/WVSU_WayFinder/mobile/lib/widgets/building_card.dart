@@ -73,6 +73,7 @@ class BuildingCard extends StatefulWidget {
     required this.onClose,
     required this.onDirections,
     required this.onRetry,
+    this.onStartHere,
   });
 
   final String name;
@@ -83,6 +84,9 @@ class BuildingCard extends StatefulWidget {
   final VoidCallback onClose;
   final ValueChanged<String> onDirections;
   final VoidCallback onRetry;
+
+  /// Make this building the trip start (its record ID when linked, else null = the map building). Keeps the destination.
+  final ValueChanged<String?>? onStartHere;
 
   @override
   State<BuildingCard> createState() => _BuildingCardState();
@@ -152,12 +156,18 @@ class _BuildingCardState extends State<BuildingCard> {
           icon: const Icon(Icons.directions, size: 18),
           label: const Text('Directions'),
         ),
+        if (widget.onStartHere != null)
+          OutlinedButton(
+            key: const Key('start-here'),
+            onPressed: state is DetailsLoading ? null : () => widget.onStartHere!(details?.place.id),
+            child: const Text('Start here'),
+          ),
         if (sheet && !expanded) OutlinedButton(onPressed: () => onExpandedChanged(true), child: const Text('Details')),
       ]),
       if (state is DetailsLoaded && details == null)
         const Padding(
           padding: EdgeInsets.only(top: 6),
-          child: Text('Directions open once this building has a verified record.', style: TextStyle(color: muted, fontSize: 12)),
+          child: Text('Directions open once this building has a verified record. You can still start here (map only).', style: TextStyle(color: muted, fontSize: 12)),
         ),
       if (showBody) ...[
         const SizedBox(height: 12),

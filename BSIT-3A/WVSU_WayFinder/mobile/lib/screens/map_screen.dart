@@ -155,6 +155,15 @@ class _MapScreenState extends State<MapScreen> {
     context.go(Uri(path: '/map', queryParameters: {'to': placeId, if (widget.from.isNotEmpty) 'from': widget.from}).toString());
   }
 
+  /// "Start here": the linked record when there is one, else the map building itself (map only).
+  /// Only `from` changes (and the card closes): destination, room code and floor plan stay.
+  void _startHere(String? placeId) {
+    final id = placeId ?? _sel?.key;
+    if (id == null) return;
+    _closeCard();
+    _startAt(id);
+  }
+
   /// A tap on a drawn polygon (via the PolygonLayer's hit notifier).
   void _onPolygonTap() {
     final key = _polygonHit.value?.hitValues.firstOrNull;
@@ -209,7 +218,11 @@ class _MapScreenState extends State<MapScreen> {
   }
 
   /// Destination stays in the URL; switching the start only changes `from`.
-  void _setFrom(String from) => context.go(Uri(path: '/map', queryParameters: {if (widget.to.isNotEmpty) 'to': widget.to, if (from.isNotEmpty) 'from': from}).toString());
+  void _setFrom(String from) => context.go(Uri(path: '/map', queryParameters: {
+        if (widget.to.isNotEmpty) 'to': widget.to,
+        if (from.isNotEmpty) 'from': from,
+        if (widget.code.isNotEmpty) 'code': widget.code,
+      }).toString());
 
   /// Each GPS request gets an id. A manual pick or leaving the screen bumps it, so a late GPS
   /// result is ignored and never replaces the student's manual choice.
@@ -263,6 +276,8 @@ class _MapScreenState extends State<MapScreen> {
     final mapped = _buildings.where((b) => !recordNames.contains(b.name.toLowerCase())).toList()..sort((a, b) => a.name.compareTo(b.name));
     final picked = await showModalBottomSheet<String>(
       context: context,
+      // On the root navigator, where the shell's Back handler looks: Back closes the picker, not the map.
+      useRootNavigator: true,
       isScrollControlled: true,
       builder: (ctx) {
         var q = '';
@@ -280,7 +295,13 @@ class _MapScreenState extends State<MapScreen> {
                 child: options.isEmpty && mapped.isEmpty
                     ? const Padding(padding: EdgeInsets.all(20), child: Text('No building or room with a recorded location is available yet.'))
                     : ListView(children: [
-                        const Padding(padding: EdgeInsets.fromLTRB(16, 16, 16, 8), child: Text('Choose starting point', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 17))),
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(16, 8, 8, 0),
+                          child: Row(children: [
+                            const Expanded(child: Text('Choose starting point', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 17))),
+                            TextButton(key: const Key('start-picker-close'), onPressed: () => Navigator.pop(ctx), child: const Text('Close')),
+                          ]),
+                        ),
                         Padding(
                           padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
                           child: TextField(
@@ -403,6 +424,7 @@ class _MapScreenState extends State<MapScreen> {
               onExpandedChanged: _setExpanded,
               onClose: _closeCard,
               onDirections: _directionsTo,
+              onStartHere: _startHere,
               onRetry: () => _select(_sel!),
             );
       final list = _content(context, scope, cfg, dest, destB, destPoint, startPoint, routePts, paths, plan, problem, trip, fix, gpsPoor, offCampus, polygons, legs,
@@ -518,10 +540,22 @@ class _MapScreenState extends State<MapScreen> {
               const Text('Search for a room or building to get directions.', style: TextStyle(color: muted)),
               if (widget.from == 'gps' && fix != null)
                 Padding(padding: const EdgeInsets.only(top: 8), child: Text('You are here · accuracy ±${fix.accuracyMeters.round()} m (${fix.accuracyLabel})', style: const TextStyle(fontWeight: FontWeight.w700))),
-              if (_locProblem != null) Notice(_locProblem!),
+              if (widget.from.isNotEmpty && widget.from != 'gps' && !_loading && (_start != null || _startShape != null))
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Text(
+                    'Starting from ${_start != null ? (_start!.place.kind == 'room' ? roomDisplay(roomLabel: _start!.place.roomLabel, roomCode: _start!.place.roomCode, name: _start!.place.name) : _start!.place.name) : '${_startShape!.name} (map only)'}',
+                    key: const Key('start-line'),
+                    style: const TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                ),
+              if (_locProblem != null) Notice('$_locProblem You can choose a starting point instead.'),
               if (offCampus && !gpsPoor) const Notice('You appear to be outside the campus.'),
               const SizedBox(height: 8),
-              FilledButton.icon(onPressed: _locating ? null : _useMyLocation, icon: const Icon(Icons.my_location, size: 18), label: Text(_locating ? 'Locating…' : 'Use my location')),
+              Wrap(spacing: 10, runSpacing: 8, children: [
+                FilledButton.icon(onPressed: _locating ? null : _useMyLocation, icon: const Icon(Icons.my_location, size: 18), label: Text(_locating ? 'Locating…' : 'Use my location')),
+                OutlinedButton(onPressed: _chooseStart, child: const Text('Choose starting point')),
+              ]),
             ]),
           ),
         ),
