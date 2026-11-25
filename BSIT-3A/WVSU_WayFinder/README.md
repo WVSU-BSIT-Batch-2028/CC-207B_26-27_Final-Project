@@ -47,9 +47,10 @@ Leave `.env.local` empty to run on the labeled demo data. Never commit `.env.loc
    - `0006` building cards: links map polygons to places, plus `description` and `photo_url`
    - `0007` room labels and room positions on blueprints
 2. Deploy the AI Guide:
-   - `supabase functions deploy ai-guide`
    - `supabase secrets set ANTHROPIC_API_KEY=...`
-   The provider key stays server-side.
+   - `supabase functions deploy ai-guide --no-verify-jwt`
+   The provider key stays server-side. `--no-verify-jwt` is needed because the apps call the function with the
+   publishable key, which is not a JWT; with verification on, every request gets 401 and the apps fall back to search.
 
 ### Tappable buildings (Campus Map)
 
