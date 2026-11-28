@@ -110,7 +110,9 @@ void main() {
     await t.enterText(find.byType(TextField), 'College of Dentistry');
     await t.testTextInput.receiveAction(TextInputAction.search);
     await t.pumpAndSettle();
-    await t.tap(find.text('College of Dentistry').first);
+    final result = find.widgetWithText(Row2, 'College of Dentistry').first;
+    expect(t.widget<Row2>(result).to, '/map/route?from=cict-building&to=cod&preview=1');
+    await t.tap(result);
     await t.pumpAndSettle();
     expect(find.text('Route preview'), findsOneWidget);
     expect(find.text('CICT Building'), findsOneWidget);

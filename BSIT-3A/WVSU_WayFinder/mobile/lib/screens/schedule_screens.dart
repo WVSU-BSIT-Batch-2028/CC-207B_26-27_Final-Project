@@ -55,17 +55,17 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
                     label: const Text('Home'),
                   ),
                 ),
-                Row(
+                Wrap(
+                  spacing: 12,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
-                    const Expanded(
-                      child: Text(
+                    const Text(
                         'My Schedule',
                         style: TextStyle(
                           fontSize: 24,
                           fontWeight: FontWeight.w800,
                           color: navy,
                         ),
-                      ),
                     ),
                     OutlinedButton.icon(
                       onPressed: () => context.go('/schedule/import'),
