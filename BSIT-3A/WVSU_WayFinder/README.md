@@ -40,6 +40,28 @@ Both apps follow the WayFinder design in `~/Downloads/WayFinder-SVGs` (exported 
 
 ## Setup
 
+### Run the Flutter app
+
+Install the [Flutter SDK](https://docs.flutter.dev/install) and Chrome. Run these commands from the folder containing this README.
+
+```bash
+cd mobile
+flutter pub get
+flutter run -d chrome
+```
+
+The app opens in Chrome with bundled demo data. You can try it without setting up Supabase.
+
+For a phone or emulator, start the emulator or connect the phone. From `mobile/`, run `flutter devices` and use the listed ID in place of `DEVICE_ID`.
+
+```bash
+flutter run -d DEVICE_ID
+```
+
+If your device is missing, run `flutter doctor` to check the platform setup. See the [mobile README](mobile/README.md) for optional live Supabase configuration.
+
+### Run the React web app
+
 ```bash
 npm install
 cp .env.example .env.local   # fill in the Supabase URL, publishable key and MapTiler key
