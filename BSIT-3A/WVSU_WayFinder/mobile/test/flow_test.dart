@@ -47,18 +47,18 @@ void main() {
     ImportScheduleScreen.debugImport = null;
   });
 
-  testWidgets('five tabs, Add my Schedule on Home, demo banner', (t) async {
+  testWidgets('five tabs, Upload schedule on Home, demo banner', (t) async {
     await pumpApp(t);
     for (final l in ['Home', 'Map', 'Processes', 'Directory', 'AI Guide']) {
       expect(navTab(l), findsOneWidget);
     }
-    expect(find.text('Add my Schedule'), findsOneWidget);
+    expect(find.text('Upload schedule'), findsOneWidget);
     expect(find.textContaining('DEMO DATA'), findsOneWidget);
   });
 
-  testWidgets('Home → Add my Schedule → Next class → Find room → building destination + room/floor', (t) async {
+  testWidgets('Home → Upload schedule → Next class → Find room → building destination + room/floor', (t) async {
     await pumpApp(t, now: () => monday8am, size: tall);
-    await tapText(t, 'Add my Schedule');
+    await tapText(t, 'Upload schedule');
     await tapText(t, 'Add a class manually');
     await fillClass(t, subject: 'CIT 210 Web Systems', room: 'cb 203', prof: 'Demo Prof. Maria Mapped');
     expect(find.text('CIT 210 Web Systems'), findsOneWidget);
@@ -104,7 +104,7 @@ void main() {
     ImportScheduleScreen.debugImport = () async => parseScheduleText(
       'CIT 210 Web Systems | MWF | 1:30-3:00 PM | CB 203 | Professor: Maria Mapped');
     final store = await pumpApp(t, size: tall);
-    await tapText(t, 'Add my Schedule');
+    await tapText(t, 'Upload schedule');
     await tapText(t, 'Upload a photo, screenshot or PDF');
     expect(find.text('We found 3 classes on 3 days'), findsOneWidget);
     expect(store.classes, isEmpty);
@@ -306,12 +306,12 @@ void main() {
       expect(find.textContaining('(Poor)'), findsOneWidget);
     });
 
-    testWidgets('good GPS near a walkway → route from my location', (t) async {
+    testWidgets('GPS near a walkway needs a verified connection', (t) async {
       await pumpApp(t, size: tall, initial: '/map?to=room-demo-lib-1',
           location: FakeLocation(const LocationOutcome.fix(LocationFix(lat: 10.71614, lng: 122.5613, accuracyMeters: 8))));
       await tapText(t, 'Use my location');
       expect(find.textContaining('(Good)'), findsOneWidget);
-      expect(find.textContaining(' min'), findsWidgets);
+      expect(find.textContaining('cannot be connected to a verified walkway'), findsOneWidget);
       expect(find.textContaining('You are here · accuracy'), findsOneWidget);
     });
 

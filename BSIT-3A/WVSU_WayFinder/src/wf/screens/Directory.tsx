@@ -4,7 +4,8 @@ import { Link, useLocation, useNavigate, useParams, useSearchParams } from "reac
 import { I, Needle, W, asset, enc, range, useWF, type State } from "../core";
 import { Bar, LockupBar, Tabs, Toast } from "../ui/chrome";
 import { Silhouette, where } from "./Map";
-import { TYPE_LABEL, matchRoom, useRoomDirectory, type RoomEntry } from "../data/roomDirectory";
+import { BUNDLED_ROOMS, TYPE_LABEL, matchRoom, type RoomEntry } from "../data/roomDirectory";
+import { resolveRoom } from "../data/mapCatalog";
 
 /* ---------- process helpers ---------- */
 /** The buildings a process sends you to, in walking order (consecutive steps in one building share a stop). */
@@ -38,7 +39,6 @@ const officeMatch = (o: any, q: string) => !q || [o.name, W.places[o.place].name
 export function Directory() {
   const { S } = useWF(), [p] = useSearchParams(), nav = useNavigate(), loc = useLocation();
   const tab = p.get("tab") || "offices", raw = p.get("q") || "", q = raw.trim().toLowerCase(), signed = S.signed;
-  const rooms = useRoomDirectory();
   const chips: [string, string][] = [["offices", "Offices"], ["rooms", "Rooms"], ["processes", "Processes"], ["buildings", "Buildings"], ["people", "People"]];
   const noResults = (kind: string) => {
     const other = kind === "office" ? "buildings" : "offices";
@@ -62,7 +62,7 @@ export function Directory() {
         <div className="dg-list">{procHits.map(([id, pr]) => <Link key={id} className="item" to={`/directory/process/${id}`}><span className="grow"><span className="h3">{pr.title}</span><span className="small">{W.offices[pr.office].name} · {pr.steps.length} steps</span></span><I n="chev" cls="ico chev" /></Link>)}</div></section>}
     </> : noResults("office");
   }
-  if (tab === "rooms") content = <RoomsTab rooms={rooms.rooms} live={rooms.live} q={raw.trim()} none={() => noResults("room")} />;
+  if (tab === "rooms") content = <RoomsTab rooms={BUNDLED_ROOMS} q={raw.trim()} none={() => noResults("room")} />;
   if (tab === "processes") { const list = (Object.entries(W.processes) as [string, any][]).filter(([, pr]) => !q || [pr.title, ...pr.keywords].join(" ").toLowerCase().includes(q));
     content = <div className="stack gap-12">{list.length ? list.map(([id, pr]) => <ProcCard key={id} id={id} pr={pr} />) : noResults("process")}</div>; }
   if (tab === "buildings") {
@@ -99,26 +99,20 @@ export function Directory() {
 }
 
 /* ---------- Rooms: every room and office on the blueprints, grouped by building ---------- */
-function roomHref(r: RoomEntry) {
-  if (!r.app || !W.places[r.app]) return null;
-  const pl = W.places[r.app], key = pl.plans && pl.rooms ? (pl.rooms[r.label] ? r.label : pl.rooms[r.name] ? r.name : null) : null;
-  return `/map/place/${r.app}${key ? `?room=${enc(key)}` : pl.plans && r.floor && pl.plans[r.floor] ? `?floor=${r.floor}` : ""}`;
-}
 const byFloorThenName = (a: RoomEntry, b: RoomEntry) => (a.floor ?? 99) - (b.floor ?? 99) || (a.code || a.name).localeCompare(b.code || b.name, undefined, { numeric: true });
 function RoomRow({ r }: { r: RoomEntry }) {
-  const href = roomHref(r), title = r.code ? r.label : r.name;
+  const href = `/map/place/${r.app}?room=${enc(r.id)}`, title = r.code ? r.label : r.name;
   const sub = [r.code && r.name !== r.label ? r.name : null, r.floor ? `Floor ${r.floor}` : "Floor not printed", TYPE_LABEL[r.type]].filter(Boolean).join(" · ");
-  const body = <><span className="grow"><span className="h3">{title}</span><span className="small">{sub}</span></span>{href && <I n="chev" cls="ico chev" />}</>;
-  return href ? <Link className="item office-row" to={href}>{body}</Link> : <div className="item office-row">{body}</div>;
+  return <Link className="item office-row" to={href}><span className="grow"><span className="h3">{title}</span><span className="small">{sub}</span></span><I n="chev" cls="ico chev" /></Link>;
 }
-function RoomsTab({ rooms, live, q, none }: { rooms: RoomEntry[]; live: boolean; q: string; none: () => ReactNode }) {
+function RoomsTab({ rooms, q, none }: { rooms: RoomEntry[]; q: string; none: () => ReactNode }) {
   const hits = rooms.filter((r) => matchRoom(r, q));
   if (!hits.length) return <>{none()}</>;
   const groups = new Map<string, RoomEntry[]>();
   hits.forEach((r) => groups.set(r.b, [...(groups.get(r.b) || []), r]));
   const list = [...groups.values()].sort((a, b) => a[0].building.localeCompare(b[0].building));
   return <>
-    <p className="small">{hits.length} {hits.length === 1 ? "place" : "places"} in {list.length} {list.length === 1 ? "building" : "buildings"}{q ? "" : ", from the campus blueprints"}{live ? "" : " · offline copy"}</p>
+    <p className="small">{hits.length} {hits.length === 1 ? "place" : "places"} in {list.length} {list.length === 1 ? "building" : "buildings"}{q ? "" : ", from the campus blueprints"}</p>
     {list.map((rs) => { const r0 = rs[0], pl = r0.app ? W.places[r0.app] : null, floors = [...new Set(rs.map((r) => r.floor).filter(Boolean))].sort();
       const head = <header className="dg-head">{pl && pl.shape ? <Silhouette shape={pl.shape} /> : <span className="proc-ic"><I n="pin" /></span>}<div className="grow"><h2 className="h3">{r0.building}</h2><p className="small">{rs.length} room{rs.length > 1 ? "s" : ""}{floors.length ? `, floor${floors.length > 1 ? "s" : ""} ${floors.join(", ")}` : ""}</p></div></header>;
       const items = <div className="dg-list">{[...rs].sort(byFloorThenName).map((r) => <RoomRow key={r.id} r={r} />)}</div>;
@@ -210,7 +204,7 @@ function answerFor(S: State, q: string) {
   if (/monday/i.test(q)) { const items: string[] = []; s.forEach((x) => x.m.forEach((m) => { if (m[0] === 1) items.push(`${x.code} · ${range(m[1], m[2])} · ${m[3]}`); })); const rooms = [...new Set(s.flatMap((x) => x.m.filter((m) => m[0] === 1).map((m) => m[3])))];
     return { text: `On Monday you’re in ${rooms.slice(0, -1).join(", ")}${rooms.length > 1 ? " and " : ""}${rooms[rooms.length - 1]}:\n${items.join("\n")}`, actions: [["Open Monday", "/schedule?view=week&day=1", "primary"]], src: "From your saved schedule", rich: false }; }
   const cit = s.find((x) => x.code === "CIT 213") || s[1], m = cit.m[1] || cit.m[0];
-  const rr = W.places["cict-building"].rooms[m[3]], fl = rr && rr.confirmed ? rr.floor : null;
+  const rr = resolveRoom(W.places["cict-building"], m[3]), fl = rr?.floor ?? null;
   return { text: `Your Wednesday CIT 213 class is ${range(m[1], m[2])} in ${m[3]}, CICT Building.\n${fl ? `${m[3]} is on Floor ${fl}. The map opens Floor ${fl} with the room outlined.` : `The building is confirmed, but ${m[3]}’s exact spot isn’t mapped yet, so the map opens on the CICT Building.`}`, rich: true,
     actions: [["Open CICT Building on map", `/map/place/cict-building?room=${enc(m[3])}&from=ask`, "primary"], ["View Wednesday meeting", "/class/CIT%20213/1", "outline"]], src: "From your saved schedule · CIT 213, Wednesday", time: range(m[1], m[2]), room: m[3] };
 }

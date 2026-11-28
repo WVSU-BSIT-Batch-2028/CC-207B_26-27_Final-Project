@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import 'package:flutter/services.dart';
 
 import 'core.dart';
+import 'map_catalog.dart';
 import 'ui.dart';
 
 /* ---------- process helpers ---------- */
@@ -93,7 +94,30 @@ class _DirState extends State<DirectoryScreen> {
           Text(x['role'] as String, style: const TextStyle(fontWeight: FontWeight.w700, color: C.navy2, fontSize: 14)), Text(x['unit'] as String, style: T.small), Text((x['phone'] ?? 'No phone listed') as String, style: const TextStyle(fontSize: 12.5, color: C.muted))])),
         if (x['tel'] != null) IconBtn(Ic.phone, label: 'Call ${x['name']}’s office', onTap: () => openUrl(context, 'tel:${x['tel']}'))]))]));
     }
-    const chips = [('offices', 'Offices'), ('processes', 'Processes'), ('buildings', 'Buildings'), ('people', 'People')];
+    if (tab == 'rooms') {
+      final groups = <Widget>[];
+      var count = 0;
+      final buildings = d.places.entries.where((e) => e.value['dbId'] != null).toList()
+        ..sort((a, b) => (a.value['name'] as String).compareTo(b.value['name'] as String));
+      for (final building in buildings) {
+        final place = building.value as Map;
+        final rooms = (place['rooms'] as Map).values.cast<Map>().where((r) => matchesPlace(r, place, q)).toList()
+          ..sort((a, b) {
+            final byFloor = (a['floor'] as int? ?? 99).compareTo(b['floor'] as int? ?? 99);
+            return byFloor == 0 ? roomTitle(a).compareTo(roomTitle(b)) : byFloor;
+          });
+        if (rooms.isEmpty) continue;
+        count += rooms.length;
+        groups.add(ExpansionTile(title: Text(place['name'] as String, style: T.h3), initiallyExpanded: q.isNotEmpty,
+          subtitle: Text('${rooms.length} room records', style: T.small), children: [
+            for (final r in rooms) Row2(title: roomTitle(r), sub: floorLabel(r['floor'] as int?),
+              to: '/map/place/${building.key}?room=${enc(r['id'] as String)}'),
+          ]));
+      }
+      if (groups.isEmpty) { content.add(noResults('room')); }
+      else { content.add(Text('$count places in ${groups.length} buildings', style: T.small)); content.addAll(groups); }
+    }
+    const chips = [('offices', 'Offices'), ('rooms', 'Rooms'), ('processes', 'Processes'), ('buildings', 'Buildings'), ('people', 'People')];
     return Screen(tab: s.signed ? Tab4.directory : null, child: Column(children: [
       s.signed ? const LockupBar() : const TopBar(title: 'Directory', backLabel: 'Welcome', back: '/login'),
       Expanded(child: ListView(padding: const EdgeInsets.fromLTRB(20, 0, 20, 110), children: [

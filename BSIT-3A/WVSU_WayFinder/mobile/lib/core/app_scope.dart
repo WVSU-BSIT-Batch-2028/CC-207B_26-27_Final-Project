@@ -1,6 +1,8 @@
 import 'package:flutter/widgets.dart';
 
 import '../data/campus.dart';
+import '../data/building_repository.dart';
+import '../data/campus_outlines.dart';
 import '../data/class_notifications.dart';
 import '../data/faculty_repository.dart';
 import '../data/guide_client.dart';
@@ -24,6 +26,8 @@ class AppScope extends InheritedWidget {
     required this.schedule,
     required this.notifications,
     required this.documents,
+    required this.buildings,
+    required this.campusShapes,
     required this.progress,
     required this.location,
     required super.child,
@@ -38,6 +42,8 @@ class AppScope extends InheritedWidget {
   final ScheduleStore schedule;
   final ClassNotifications notifications;
   final ScheduleDocumentStore documents;
+  final BuildingRepository buildings;
+  final Future<List<CampusBuilding>> Function() campusShapes;
   final ProgressStore progress;
   final LocationService location;
 

@@ -8,3 +8,5 @@
 
 /* Pills and chips used as links stay undecorated, as in the design. */
 a.pill, a.chip, a.tag { text-decoration: none; }
+
+.campus-preview-label { position: fixed; z-index: 1000; right: 12px; bottom: 8px; padding: 4px 8px; background: #fff8e8; color: #16305a; font: 600 12px system-ui; border-radius: 4px; pointer-events: none; }

@@ -6,6 +6,8 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'map_catalog.dart';
+import '../data/campus.dart' show CampusPaths, shortestPath;
 
 /* ---------- tokens ---------- */
 class C {
@@ -43,9 +45,13 @@ ThemeData wfTheme() => ThemeData(
 
 /* ---------- data ---------- */
 class WFData {
-  WFData(this.wf, this.campus);
+  WFData(this.wf, this.campus, [Map? mapCatalog, this.redWalkways = const {}]) : catalog = MapCatalog(mapCatalog ?? {});
+  final Map<String, dynamic> redWalkways;
+  late final previewGraph = CampusPaths.fromFixture(redWalkways);
+  Map get previewAccess => redWalkways['access'] as Map? ?? const {};
   final Map<String, dynamic> wf;
   final Map<String, dynamic> campus;
+  final MapCatalog catalog;
   late final List<CampusShape> shapes = [for (final s in campus['shapes'] as List) CampusShape.fromJson(s as Map<String, dynamic>)];
 
   Map<String, dynamic> get places => wf['places'] as Map<String, dynamic>;
@@ -68,37 +74,60 @@ class WFData {
 
   String? placeByShape(String name) { for (final e in places.entries) { if (e.value['shape'] == name) return e.key; } return null; }
   String where(Map o) => '${places[o['place']]['name']} · ${o['floor'] != null ? 'Floor ${o['floor']}' : 'floor not confirmed'}';
-  Map? roomOf(Map pl, String? key) { final rooms = pl['rooms'] as Map?; final r = key == null || rooms == null ? null : rooms[key]; return r != null && r['confirmed'] == true && r['rect'] != null ? r as Map : null; }
+  Map? roomOf(Map pl, String? key) { final r = resolveRoom(pl, key); return r?['rect'] != null ? r : null; }
   Map? routeFor(String? from, String? to) {
-    if (from == null) return null;
-    final direct = routes['$from>$to']; if (direct != null) return direct as Map;
-    for (final r in routes.values) { if (r['from'] == from && ((r['also'] as List?) ?? []).contains(to)) return r as Map; }
-    return null;
+    if (from == to) return null;
+    final start = previewAccess[from] as Map?, end = previewAccess[to] as Map?;
+    final first = start?['nodeId'] as String?, last = end?['nodeId'] as String?;
+    if (first == null || last == null) return null;
+    final route = shortestPath(previewGraph, first, last);
+    if (route == null) return null;
+    return {'from': from, 'to': to, 'fromLabel': start!['name'], 'toLabel': end!['name'],
+      'toShort': end['name'], 'pts': [for (final (x, y) in route.points) [x, y]],
+      'zigzag': from == 'cict-building', 'verified': false,
+      if (from == 'cict-building' && to == 'quezon-hall') 'room': 'QH 1'};
   }
 
   static Future<WFData> load([AssetBundle? bundle]) async {
-    final j = jsonDecode(await (bundle ?? rootBundle).loadString('assets/wf/wayfinder.json')) as Map<String, dynamic>;
+    final source = bundle ?? rootBundle;
+    final j = jsonDecode(await source.loadString('assets/wf/wayfinder.json')) as Map<String, dynamic>;
+    final red = jsonDecode(await source.loadString('assets/wf/red-walkways.json')) as Map<String, dynamic>;
+    final catalog = jsonDecode(await source.loadString('assets/wf/map-catalog.json')) as Map;
     final wf = j['WF'] as Map<String, dynamic>, places = wf['places'] as Map<String, dynamic>;
     // Same merge as the prototype: building photos and blueprints, then checked floor plans and their rooms.
     for (final b in j['BUILDINGS'] as List) {
       final pl = places.putIfAbsent(b['id'], () => {'name': b['name'], 'shape': b['shape'], 'kind': 'Building', 'floors': [], 'about': null, 'entrance': 'none', 'rooms': {}}) as Map;
       pl['photo'] = b['photo']; pl['blueprints'] = b['blueprints']; if (b['note'] != null) pl['note'] = b['note'];
     }
-    (j['FLOORS'] as Map).forEach((id, fp) {
-      final pl = places[id]; if (pl == null) return;
-      final before = Map<String, dynamic>.from(pl['rooms'] ?? {});
-      pl['plans'] = fp['plans'];
-      pl['floors'] = ((fp['plans'] as Map).keys.map((k) => int.parse(k as String)).toList()..sort());
-      final rooms = <String, dynamic>{};
-      (fp['rooms'] as Map).forEach((k, r) => rooms[k] = {...r as Map, 'verified': r['confirmed'], 'where': 'Floor ${r['floor']}'});
-      before.forEach((k, r) => rooms[k] = {...(rooms[k] as Map? ?? {}), ...r as Map, 'confirmed': true});
-      pl['rooms'] = rooms;
-    });
+    MapCatalog(catalog).merge(places, j['FLOORS'] as Map);
+    for (final shape in j['CAMPUS']['shapes'] as List) {
+      final name = shape['name'] as String;
+      if (shape['line'] == true || places.values.any((p) => p['shape'] == name)) continue;
+      places['outline-${normalizePlace(name)}'] = {'name': name == 'Parking Lot' ? 'Parking Lot 1' : name,
+        'aka': name == 'Parking Lot' ? ['Parking Lot'] : [], 'shape': name, 'kind': 'Campus place',
+        'floors': [], 'entrance': 'none', 'rooms': {}};
+    }
+    places['rotc-alumni']['aka'] = ['Alumni Office'];
+    for (final gate in ['Main', 'Second', 'Back']) {
+      for (final direction in ['Entrance', 'Exit']) {
+        final place = places['outline-${normalizePlace('$direction $gate Gate')}'] as Map;
+        place['aka'] = ['$gate Gate ${direction.toLowerCase()}'];
+      }
+    }
+    final mainGate = places['outline-entrancemaingate'] as Map;
+    mainGate['dbId'] = 'landmark-entrance-main-gate';
+    (mainGate['aka'] as List).add('Main Gate');
+    for (final (id, name) in [('research-and-development-center', 'Research and Development Center'), ('college-of-law-old', 'WVSU COL (Old Building)')]) {
+      places[id] = {'name': name, 'kind': 'Campus place', 'floors': [], 'entrance': 'none', 'rooms': {},
+        'note': 'Location pending confirmation against the outline inventory.'};
+    }
+    (places['com-annex1']['aka'] as List).add('College of Medicine (Annex 1)');
+    (places['com-annex3']['aka'] as List).add('College of Medicine (Annex 3)');
     (wf['officeRooms'] as Map).forEach((oid, key) {
-      final o = wf['offices'][oid], pl = o == null ? null : places[o['place']], r = pl == null ? null : (pl['rooms'] as Map?)?[key];
-      if (r != null && r['confirmed'] == true) { o['room'] = key; o['floor'] = r['floor']; }
+      final o = wf['offices'][oid], pl = o == null ? null : places[o['place']] as Map?, r = resolveRoom(pl, key as String);
+      if (r != null) { o['room'] = r['id']; o['floor'] = r['floor']; }
     });
-    return WFData(wf, j['CAMPUS'] as Map<String, dynamic>);
+    return WFData(wf, j['CAMPUS'] as Map<String, dynamic>, catalog, red);
   }
 }
 
@@ -137,7 +166,6 @@ int mins(String t) {
 String range(String a, String b) { final x = a.split(' '), y = b.split(' '); return x.length > 1 && y.length > 1 && x[1] == y[1] ? '${x[0]}–${y[0]} ${y[1]}' : '$a–$b'; }
 String fmtMin(int m) { var h = m ~/ 60; final mm = m % 60, ap = h >= 12 ? 'PM' : 'AM'; h = h % 12 == 0 ? 12 : h % 12; return '$h${mm > 0 ? ':${mm.toString().padLeft(2, '0')}' : ''} $ap'; }
 String fmtShort(int m) { var h = m ~/ 60; final mm = m % 60; h = h % 12 == 0 ? 12 : h % 12; return mm > 0 ? '$h:${mm.toString().padLeft(2, '0')}' : '$h'; }
-String? buildingOf(String room) => RegExp(r'^ICT', caseSensitive: false).hasMatch(room) ? 'cict-building' : RegExp(r'^QH', caseSensitive: false).hasMatch(room) ? 'quezon-hall' : null;
 String enc(String s) => Uri.encodeComponent(s);
 
 /* ---------- schedule ---------- */
@@ -211,9 +239,9 @@ class WFState extends ChangeNotifier {
   }
   Note? reminderNote() {
     final r = data.reminder, x = applyRoomChange(); if (x == null) return null;
-    final m = x.m[r['meeting'] as int], b = data.places[buildingOf(m.room)];
+    final m = x.m[r['meeting'] as int], b = data.places[data.catalog.buildingFor(m.room)];
     return Note('remind', 'class', fmtMin(r['at'] as int), '${x.code} in 15 min', 'Moved to ${m.room}, ${b?['name'] ?? ''}.',
-        map: '/map/route?from=${r['from']}&to=${buildingOf(m.room)}&room=${enc(m.room)}', cls: '/class/${enc(x.code)}/${r['meeting']}', room: m.room);
+        map: '/map/route?from=${r['from']}&to=${data.catalog.buildingFor(m.room)}&room=${enc(m.room)}', cls: '/class/${enc(x.code)}/${r['meeting']}', room: m.room);
   }
   void addNote(Note n) { notes = [n, ...notes.where((x) => x.id != n.id)]; }
   void sendReminder({bool force = false}) {
@@ -228,7 +256,7 @@ class WFState extends ChangeNotifier {
     final p = _prefs; if (p == null) return;
     p.setString(_key, jsonEncode({
       'signed': signed, 'firstTime': firstTime, 'notified': notified, 'introPlayed': introPlayed, 'orgOpen': orgOpen,
-      'saved': saved?.map((s) => s.toJson()).toList(), 'start': start?.toJson(), 'view': view, 'weekDay': weekDay, 'now': now,
+      'saved': saved?.map((s) => s.toJson()).toList(), 'start': start?.kind == 'named' ? start?.toJson() : null, 'view': view, 'weekDay': weekDay, 'now': now,
       'profile': profile?.toJson(), 'notes': [for (final n in notes) n.toJson()], 'procDone': procDone,
       'moved': moved == null ? null : {'code': moved!.code, 'mi': moved!.mi, 'from': moved!.from, 'to': moved!.to},
     }));
@@ -239,7 +267,7 @@ class WFState extends ChangeNotifier {
       final j = jsonDecode(raw) as Map;
       signed = j['signed'] == true; firstTime = j['firstTime'] == true; notified = j['notified'] == true; introPlayed = j['introPlayed'] == true; orgOpen = j['orgOpen'] == true;
       saved = (j['saved'] as List?)?.map((s) => Subject.from(s as Map)).toList();
-      start = j['start'] == null ? null : Start.from(j['start'] as Map);
+      start = j['start']?['kind'] == 'named' ? Start.from(j['start'] as Map) : null;
       view = j['view'] ?? 'today'; weekDay = j['weekDay'] ?? data.todayDay; now = j['now'] ?? data.todayMinutes;
       profile = j['profile'] == null ? null : Profile.from(j['profile'] as Map);
       notes = [for (final n in (j['notes'] as List? ?? [])) Note.from(n as Map)];

@@ -17,9 +17,10 @@ dependencies:
   go_router: ^17.2.3
   google_mlkit_text_recognition: 0.15.1
   http: ^1.6.0
+  image_picker: ^1.2.2
   latlong2: ^0.10.1
   path_provider: 2.1.5
-  pdfrx: 2.4.8
+  pdfrx: 2.4.7
   shared_preferences: ^2.5.5
   timezone: 0.10.1
 
@@ -38,6 +39,10 @@ flutter:
     - assets/demo/campus.json
     - assets/demo/faculty.json
     - assets/demo/floorplan-cb-2.png
+    - assets/demo/floorplan-lib-1.png
+    - assets/demo/building_links.json
+    - assets/demo/floorplan-cict-2.png
+    - assets/room_prefixes.json
     # Redesign (WayFinder-SVGs): data, logos, building photos, blueprints and checked floor plans.
     - assets/wf/
     - assets/wf/buildings/

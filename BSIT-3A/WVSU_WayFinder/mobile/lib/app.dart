@@ -8,6 +8,8 @@ import 'core/config.dart';
 import 'core/theme.dart';
 import 'core/time.dart';
 import 'data/campus.dart';
+import 'data/building_repository.dart';
+import 'data/campus_outlines.dart';
 import 'data/class_notifications.dart';
 import 'data/faculty_repository.dart';
 import 'data/guide_client.dart';
@@ -43,6 +45,7 @@ GoRouter buildRouter(String initial) => GoRouter(initialLocation: initial, route
             builder: (_, s) => MapScreen(
               to: s.uri.queryParameters['to'] ?? s.uri.queryParameters['place'] ?? '',
               from: s.uri.queryParameters['from'] ?? '',
+              code: s.uri.queryParameters['code'] ?? '',
             ),
           ),
           GoRoute(path: '/processes', builder: (_, s) => ProcessListScreen(query: s.uri.queryParameters['q'] ?? '')),
@@ -67,6 +70,8 @@ class WayFinderApp extends StatefulWidget {
     LocationService? location,
     this.initialLocation = '/',
     this.now,
+    this.buildings,
+    this.campusShapes,
     this.notifications,
     this.documents,
   })  : config = config ?? AppConfig.fromEnvironment(),
@@ -83,6 +88,8 @@ class WayFinderApp extends StatefulWidget {
   final LocationService location;
   final String initialLocation;
   final DateTime Function()? now;
+  final BuildingRepository? buildings;
+  final Future<List<CampusBuilding>> Function()? campusShapes;
   final ClassNotifications? notifications;
   final ScheduleDocumentStore? documents;
 
@@ -99,6 +106,8 @@ class _WayFinderAppState extends State<WayFinderApp> with WidgetsBindingObserver
   late final _processes = widget.processes ?? createProcessesRepository(widget.config);
   late final _campus = widget.campus ?? createCampusRepository(widget.config);
   late final _guide = widget.guide ?? GuideClient(widget.config);
+  late final _buildings = widget.buildings ?? createBuildingRepository(widget.config);
+  late final _campusShapes = widget.campusShapes ?? () => loadCampusBuildings(widget.config.mapTilerKey);
   final _messenger = GlobalKey<ScaffoldMessengerState>();
   late final ReminderScheduler _reminders = ReminderScheduler(
     now: widget.now ?? appClock,
@@ -154,6 +163,8 @@ class _WayFinderAppState extends State<WayFinderApp> with WidgetsBindingObserver
         schedule: widget.schedule,
         notifications: _notifications,
         documents: _documents,
+        buildings: _buildings,
+        campusShapes: _campusShapes,
         progress: ProgressStore(),
         location: widget.location,
         child: MaterialApp.router(

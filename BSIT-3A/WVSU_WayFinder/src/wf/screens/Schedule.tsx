@@ -6,6 +6,7 @@ import {
   reminderNote, sched, unread, upcoming, useWF, type Meeting, type State, type Subject,
 } from "../core";
 import { Bar, LockupBar, Tabs, Toast, toastHtml } from "../ui/chrome";
+import { floorLabel, resolveRoom } from "../data/mapCatalog";
 
 /* ---------- shared: the CICT → Quezon Hall route in miniature ---------- */
 export function MiniRoute() {
@@ -103,7 +104,7 @@ export function Home() {
             </div>
             {moved && <p className="moved"><I n="alert" /><span>Moved today from <b>{moved.from}</b> to <b>{moved.to}</b></span></p>}
             <div className={`nc-room${moved ? " is-moved" : ""}`}><div><p className="label">ROOM</p><p className="room">{next.m[3]}</p></div>
-              <div className="nc-bldg"><p className="label">BUILDING</p><p className="h3">{b ? b.name : "Not recorded"}</p><p className="small">{b && b.rooms[next.m[3]] ? `Floor ${b.rooms[next.m[3]].floor}` : "Floor not confirmed"}</p></div></div>
+              <div className="nc-bldg"><p className="label">BUILDING</p><p className="h3">{b ? b.name : "Not recorded"}</p><p className="small">{floorLabel(resolveRoom(b, next.m[3])?.floor ?? null)}</p></div></div>
             <Link className="btn primary wide" to={`/class/${enc(next.x.code)}/${next.mi}`}><I n="pin" /> Find classroom</Link>
             {moved && <Link className="btn outline wide" to={`/map/route?from=${W.reminderDemo.from}&to=${buildingOf(next.m[3])}&room=${enc(next.m[3])}`}><I n="route" /> Show the way from CICT</Link>}
           </article>
@@ -130,7 +131,7 @@ export function Home() {
       </>}
       <section className="hsec"><div className="hsec-head"><h2 className="h2">Get around campus</h2></div>
         <div className="suite" role="list" id="suite" ref={suite}>
-          <Link className="suite-card" role="listitem" to="/map/route?from=cict-building&to=quezon-hall"><div className="sc-prev map"><MiniRoute /></div>
+          <Link className="suite-card" role="listitem" to="/map/route?from=cict-building&to=quezon-hall&preview=1"><div className="sc-prev map"><MiniRoute /></div>
             <div className="sc-body"><p className="sc-title">Walk to Quezon Hall <I n="chev" /></p><p className="small">Preview the path from CICT, turn by turn.</p><span className="tag">WALK</span></div></Link>
           <Link className="suite-card" role="listitem" to="/directory"><div className="sc-prev dir"><div className="sc-row"><b>Registrar</b><span>Admin · F1</span></div><div className="sc-row"><b>Admission Office</b><span>Admin · F1</span></div><div className="sc-row"><b>CAS-SC Office</b><span>Student’s Center · F2</span></div></div>
             <div className="sc-body"><p className="sc-title">Directory <I n="chev" /></p><p className="small">Find an office and see which building and floor.</p><span className="tag">FIND</span></div></Link>

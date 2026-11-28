@@ -55,17 +55,17 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
                     label: const Text('Home'),
                   ),
                 ),
-                Row(
+                Wrap(
+                  spacing: 12,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
-                    const Expanded(
-                      child: Text(
+                    const Text(
                         'My Schedule',
                         style: TextStyle(
                           fontSize: 24,
                           fontWeight: FontWeight.w800,
                           color: navy,
                         ),
-                      ),
                     ),
                     OutlinedButton.icon(
                       onPressed: () => context.go('/schedule/import'),
@@ -491,6 +491,7 @@ class _ClassFormScreenState extends State<ClassFormScreen> {
       const SizedBox(height: 10),
       DropdownButtonFormField<int>(
         key: const Key('day'),
+        isExpanded: true, // fit narrow phones and large text instead of overflowing
         initialValue: _weekday,
         decoration: _dec('Day'),
         items: [for (var i = 1; i <= 7; i++) DropdownMenuItem(value: i, child: Text(weekdays[i - 1]))],
@@ -509,6 +510,7 @@ class _ClassFormScreenState extends State<ClassFormScreen> {
       const SizedBox(height: 10),
       DropdownButtonFormField<int?>(
         key: const Key('remind'),
+        isExpanded: true,
         initialValue: _remind,
         decoration: _dec('Reminder'),
         items: const [

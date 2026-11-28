@@ -1,7 +1,14 @@
-import { render, screen } from "@testing-library/react";
+import fieldReport from "../../docs/campus-walking-evidence.md?raw";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
-import App from "../App";
+import App from "../CampusPreview";
+import { W } from "./core";
+import { routeBetween } from "../lib/routing/graph";
+import { previewAccess } from "./data/redWalkways";
+import { routeFor } from "./screens/Map";
+import { bundledPaths, campusPoint, catalog, normalize } from "./data/mapCatalog";
+import synthetic from "../../mobile/test/fixtures/wf_cict_route.json";
 
 const at = (url: string) => render(<MemoryRouter initialEntries={[url]}><App /></MemoryRouter>);
 
@@ -56,8 +63,138 @@ describe("redesigned WayFinder app", () => {
   });
 
   it("the route view offers a walk preview from CICT", async () => {
-    at("/map/route?from=cict-building&to=quezon-hall");
+    at("/map/route?from=cict-building&to=quezon-hall&preview=1");
     expect(await screen.findByRole("button", { name: /Preview walk/ })).toBeInTheDocument();
-    expect(screen.getByText("Quezon Hall entrance")).toBeInTheDocument();
+    expect(screen.getByText("Estimated access")).toBeInTheDocument();
+  });
+
+  it("keeps both CICT bends, reverses the sketch, and lets students change destination", async () => {
+    at("/map/route?from=cict-building&to=quezon-hall&preview=1");
+    const forward = [...routeFor("cict-building", "quezon-hall")!.pts];
+    expect(document.querySelector("#Route path")).toHaveAttribute("d", "M" + forward.map((p) => p.join(" ")).join(" L"));
+    await userEvent.click(screen.getByRole("link", { name: "Swap" }));
+    expect(document.querySelector("#Route path")).toHaveAttribute("d", "M" + forward.reverse().map((p) => p.join(" ")).join(" L"));
+    await userEvent.click(screen.getByRole("link", { name: "Change destination" }));
+    await userEvent.type(screen.getByRole("textbox", { name: "Search campus" }), "ICT 106{Enter}");
+    const result = await screen.findByRole("link", { name: /^ICT 106 ·/ });
+    expect(result).toHaveAttribute("href", expect.stringContaining("from=quezon-hall&to=cict-building&room="));
+  });
+
+  it("preserves a panned camera link when opening QH 1 and returning to the preview", async () => {
+    at("/map/route?from=cict-building&to=quezon-hall&preview=1&walk=done&camX=20&camY=-10");
+    await userEvent.click(screen.getByRole("link", { name: "Open Floor 1" }));
+    expect(screen.getByRole("link", { name: "Route" })).toHaveAttribute("href", expect.stringContaining("walk=done&preview=1&camX=20&camY=-10"));
+    await userEvent.click(screen.getByRole("link", { name: "Route" }));
+    expect(screen.getByRole("button", { name: "Replay" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Show the whole route" })).toBeInTheDocument();
+  });
+
+  it("checks Main Gate coverage for every mapped or inventoried destination", () => {
+    const lines = fieldReport.split("## Segment log")[0]
+      .split("\n").filter((line) => line.startsWith("| ") && !line.startsWith("| Building"));
+    expect(lines).toHaveLength(50);
+    for (const line of lines) {
+      const name = line.split("|")[1].trim();
+      const match = (Object.entries(W.places) as [string, { name: string; aka?: string[]; dbId?: string }][]).find(([, b]) =>
+        [b.name, ...(b.aka ?? [])].some((label) => normalize(label) === normalize(name))
+      );
+      expect(match, name).toBeDefined();
+      const [id, place] = match!;
+      expect(routeBetween(bundledPaths, { buildingId: "landmark-entrance-main-gate" }, place.dbId ?? id), name).toBeNull();
+      const sketch = routeFor("outline-entrancemaingate", id);
+      expect(Boolean(sketch), name).toBe(id !== "outline-entrancemaingate" && Boolean(previewAccess[id]?.nodeId));
+    }
+  });
+
+  it("routes between every connected entrance estimate without entering the verified graph", () => {
+    const places = Object.keys(previewAccess).filter((id) => id !== "main-gate" && previewAccess[id].nodeId);
+    expect(places).toHaveLength(35);
+    for (const from of places) {
+      for (const to of places) {
+        if (from !== to) expect(routeFor(from, to), `${from} → ${to}`).toMatchObject({ verified: false });
+      }
+    }
+    const pilot = routeFor("cict-building", "quezon-hall")!;
+    const pixels = pilot.pts.slice(0, 4).map(([x, y]) => [Math.round(x * 4.12 - 32), Math.round(y * 4.12 - 418)]);
+    expect(pixels).toEqual([[651, 843], [632, 832], [671, 782], [637, 754]]);
+    expect(routeFor("quezon-hall", "cict-building")!.pts).toEqual([...pilot.pts].reverse());
+    expect(routeFor("outline-entrancemaingate", "supply")).toBeNull();
+    expect(routeFor("coe", "nab")!.pts).toHaveLength(1);
+  });
+
+  it("connects each SQL record exactly once to its building and plan", () => {
+    expect(catalog.buildings).toHaveLength(20);
+    expect(catalog.rooms).toHaveLength(424);
+    expect(catalog.plans).toHaveLength(49);
+    expect(catalog.spots).toHaveLength(415);
+    expect(new Set(catalog.rooms.map((r) => r.id)).size).toBe(424);
+    for (const b of catalog.buildings) {
+      const place = W.places[b.app];
+      const rows = catalog.rooms.filter((r) => r.building_id === b.id);
+      expect(Object.keys(place.rooms)).toEqual(rows.map((r) => r.id));
+      for (const r of rows) {
+        const view = place.rooms[r.id];
+        const spot = catalog.spots.find((s) => s.place_id === r.id);
+        expect(view.floor).toBe(r.floor);
+        expect(place.plans[r.floor ?? 0]).toBeDefined();
+        expect(view.rect).toEqual(spot ? [spot.x, spot.y, spot.w, spot.h] : null);
+      }
+    }
+  });
+
+  it.each([
+    ["QH-1", "QH 1", 1, "Quezon Hall"],
+    ["ICT-106", "ICT 106", 1, "CICT Building"],
+    ["ICT306", "ICT 306", 3, "CICT Building"],
+  ])("finds %s and highlights %s on Floor %s", async (query, label, floor, building) => {
+    at("/map?q=" + query);
+    const result = await screen.findByRole("link", { name: new RegExp("^" + label + " ·") });
+    await userEvent.click(result);
+    expect(screen.getByRole("heading", { name: label })).toBeInTheDocument();
+    expect(screen.getByAltText(building + ", Floor " + floor + " plan")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: label + ", Floor " + floor })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Floor 2" }));
+    expect(screen.queryByRole("button", { name: label + ", Floor " + floor })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Return to Floor " + floor }));
+    expect(screen.getByRole("button", { name: label + ", Floor " + floor })).toBeInTheDocument();
+  });
+
+  it("opens a room with an unnumbered plan and no highlight", async () => {
+    at("/map?q=MC%20LOBBY");
+    await userEvent.click(await screen.findByRole("link", { name: /MC LOBBY/ }));
+    expect(screen.getByText(/Floor not recorded · College of Communication/)).toBeInTheDocument();
+    expect(screen.getByAltText("College of Communication, unnumbered floor plan")).toBeInTheDocument();
+    expect(screen.getByText("Room position not recorded on the floor plan.")).toBeInTheDocument();
+    expect(document.querySelector(".plan .hl")).toBeNull();
+  });
+
+  it("keeps QH 1 reachable when a named start has no verified route", async () => {
+    at("/map/start?for=quezon-hall&room=QH%201&places=1");
+    await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "CICT Building" }));
+    expect(await screen.findByText(/Walking route unavailable/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Preview walk" })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("link", { name: "View destination details" }));
+    expect(screen.getByRole("button", { name: "QH 1, Floor 1" })).toBeInTheDocument();
+  });
+
+  it("uses ordered synthetic walkway points then returns from QH 1 to the completed route", async () => {
+    const previous = { ...bundledPaths };
+    Object.assign(bundledPaths, synthetic);
+    try {
+      at("/map/start?for=quezon-hall&room=QH%201&places=1");
+      await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "CICT Building" }));
+      expect(screen.getByText("Walking route along verified walkways")).toBeInTheDocument();
+      const projected = synthetic.nodes.map((n) => campusPoint([n.lng, n.lat]).join(" ")).join(" L");
+      expect(document.querySelector("#Route path")).toHaveAttribute("d", "M" + projected);
+      await userEvent.click(screen.getByRole("button", { name: "Preview walk" }));
+      await userEvent.click(screen.getByRole("button", { name: "Skip to entrance" }));
+      await userEvent.click(screen.getByRole("link", { name: "Open Floor 1" }));
+      expect(screen.getByRole("button", { name: "QH 1, Floor 1" })).toBeInTheDocument();
+      await userEvent.click(screen.getByRole("link", { name: "Route" }));
+      expect(screen.getByRole("button", { name: "Replay" })).toBeInTheDocument();
+      expect(document.querySelector("#Route path")).toHaveAttribute("d", "M" + projected);
+    } finally {
+      Object.assign(bundledPaths, previous);
+    }
   });
 });
