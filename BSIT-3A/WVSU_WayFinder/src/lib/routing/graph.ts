@@ -1,5 +1,5 @@
 // Walking routes over VERIFIED walkways only (demo graph in demo mode). Never draws straight lines.
-import type { CampusPaths, Entrance, WalkNode } from "../types";
+import type { CampusPaths, Entrance, WalkEdge, WalkNode } from "../types";
 
 export const WALK_SPEED_MPS = 1.2;
 export const SNAP_RADIUS_M = 40;
@@ -14,23 +14,29 @@ export function distanceM(a: { lng: number; lat: number }, b: { lng: number; lat
 
 export const etaMinutes = (meters: number) => Math.max(1, Math.ceil(meters / WALK_SPEED_MPS / 60));
 
-export interface Route { nodeIds: string[]; coords: [number, number][]; meters: number; minutes: number }
+export interface Route {
+  nodeIds: string[]; coords: [number, number][]; meters: number; minutes: number;
+  nodes: WalkNode[]; edges: WalkEdge[];
+}
 
 /** Dijkstra over the (small) campus graph. */
 export function shortestPath(paths: CampusPaths, fromNode: string, toNode: string): Route | null {
   const nodes = new Map(paths.nodes.map((n) => [n.id, n]));
   if (!nodes.has(fromNode) || !nodes.has(toNode)) return null;
-  const adj = new Map<string, { to: string; w: number }[]>();
+  const adj = new Map<string, { to: string; w: number; edge: WalkEdge }[]>();
   for (const e of paths.edges) {
     const a = nodes.get(e.from);
     const b = nodes.get(e.to);
     if (!a || !b) continue;
     const w = e.lengthM ?? distanceM(a, b);
-    (adj.get(e.from) ?? adj.set(e.from, []).get(e.from)!).push({ to: e.to, w });
-    (adj.get(e.to) ?? adj.set(e.to, []).get(e.to)!).push({ to: e.from, w });
+    if (!Number.isFinite(w) || w <= 0) continue;
+    if (!e.access || e.access === "both" || e.access === "forward")
+      (adj.get(e.from) ?? adj.set(e.from, []).get(e.from)!).push({ to: e.to, w, edge: e });
+    if (!e.access || e.access === "both" || e.access === "reverse")
+      (adj.get(e.to) ?? adj.set(e.to, []).get(e.to)!).push({ to: e.from, w, edge: e });
   }
   const dist = new Map<string, number>([[fromNode, 0]]);
-  const prev = new Map<string, string>();
+  const prev = new Map<string, { from: string; edge: WalkEdge }>();
   const todo = new Set(nodes.keys());
   while (todo.size) {
     let u: string | null = null;
@@ -38,19 +44,25 @@ export function shortestPath(paths: CampusPaths, fromNode: string, toNode: strin
     if (u === null) break;
     todo.delete(u);
     if (u === toNode) break;
-    for (const { to, w } of adj.get(u) ?? []) {
+    for (const { to, w, edge } of adj.get(u) ?? []) {
       const alt = dist.get(u)! + w;
       if (alt < (dist.get(to) ?? Infinity)) {
         dist.set(to, alt);
-        prev.set(to, u);
+        prev.set(to, { from: u, edge });
       }
     }
   }
   if (!dist.has(toNode)) return null;
   const ids = [toNode];
-  while (ids[0] !== fromNode) ids.unshift(prev.get(ids[0])!);
+  const edges: WalkEdge[] = [];
+  while (ids[0] !== fromNode) {
+    const leg = prev.get(ids[0])!;
+    ids.unshift(leg.from);
+    edges.unshift(leg.edge);
+  }
   const meters = dist.get(toNode)!;
-  return { nodeIds: ids, coords: ids.map((id) => [nodes.get(id)!.lng, nodes.get(id)!.lat]), meters, minutes: etaMinutes(meters) };
+  const routeNodes = ids.map((id) => nodes.get(id)!);
+  return { nodeIds: ids, coords: routeNodes.map(({ lng, lat }) => [lng, lat]), nodes: routeNodes, edges, meters, minutes: etaMinutes(meters) };
 }
 
 /** An approved map estimate of a doorway (see EntrancePositionSource). Never a routing target. */
@@ -89,4 +101,34 @@ export function routeBetween(paths: CampusPaths, from: { buildingId?: string; no
     }
   }
   return best;
+}
+
+/** Turns derived from surveyed route geometry, omitting minor bearing changes. */
+export function walkingTurns(coords: [number, number][]) {
+  return coords.slice(1, -1).flatMap(([lng, lat], offset) => {
+    const index = offset + 1;
+    const [ax, ay] = coords[offset], [bx, by] = coords[index + 1];
+    const m = Math.cos(lat * Math.PI / 180);
+    if ((ax === lng && ay === lat) || (bx === lng && by === lat)) return [];
+    const heading = Math.atan2(lat - ay, (lng - ax) * m);
+    const next = Math.atan2(by - lat, (bx - lng) * m);
+    const turn = Math.atan2(Math.sin(next - heading), Math.cos(next - heading));
+    if (Math.abs(turn) < Math.PI * 25 / 180) return [];
+    return [{ index, instruction: Math.abs(turn) > Math.PI * 155 / 180 ? "Turn around" : turn > 0 ? "Turn left" : "Turn right" }];
+  });
+}
+
+/** Directions use metadata from the chosen edge, including when parallel edges connect the same nodes. */
+export function walkingInstructions(route: Route): string[] {
+  const turns = new Map(walkingTurns(route.coords).map(({ index, instruction }) => [index, instruction]));
+  return route.edges.flatMap((edge, index) => {
+    const turn = turns.get(index);
+    const landmark = route.nodes[index].landmark;
+    const name = edge.wayName;
+    const newWay = name && name !== route.edges[index - 1]?.wayName;
+    const note = edge.accessNote && edge.accessNote !== route.edges[index - 1]?.accessNote ? edge.accessNote : null;
+    const step = turn ? `${turn}${landmark ? ` at ${landmark}` : ""}${newWay ? ` onto ${name}` : ""}`
+      : newWay ? `Follow ${name}${landmark ? ` from ${landmark}` : ""}` : null;
+    return [step, note].filter((value): value is string => !!value);
+  });
 }

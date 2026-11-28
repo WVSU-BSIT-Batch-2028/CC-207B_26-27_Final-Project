@@ -4,6 +4,7 @@ import react from "@vitejs/plugin-react";
 
 export default defineConfig({
   plugins: [react()],
+  build: { rolldownOptions: { input: { main: "index.html", campusPreview: "campus-preview.html" } } },
   server: { host: true },
   test: {
     environment: "jsdom",

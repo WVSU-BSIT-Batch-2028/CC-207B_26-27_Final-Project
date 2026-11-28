@@ -31,13 +31,15 @@ class Entrance {
 }
 
 class WalkNode {
-  const WalkNode(this.id, this.lng, this.lat);
+  const WalkNode(this.id, this.lng, this.lat, {this.landmark});
+  final String? landmark;
   final String id;
   final double lng, lat;
 }
 
 class WalkEdge {
-  const WalkEdge(this.id, this.from, this.to, [this.lengthM]);
+  const WalkEdge(this.id, this.from, this.to, [this.lengthM, this.access, this.wayName, this.accessNote]);
+  final String? access, wayName, accessNote;
   final String id, from, to;
   final double? lengthM;
 }
@@ -45,7 +47,7 @@ class WalkEdge {
 class FloorPlan {
   const FloorPlan(this.id, this.buildingId, this.floor, this.label, this.imageUrl, {this.width, this.height});
   final String id, buildingId;
-  final int floor;
+  final int? floor;
   final String? label;
   final String imageUrl;
 
@@ -104,11 +106,11 @@ class CampusPaths {
         for (final e in l('entrances'))
           Entrance(e['id'], e['buildingId'], e['name'], d(e['lng']), d(e['lat']), e['nodeId'], positionSource: EntrancePositionSource.parse(e['positionSource']))
       ],
-      [for (final n in l('nodes')) WalkNode(n['id'], d(n['lng']), d(n['lat']))],
-      [for (final e in l('edges')) WalkEdge(e['id'], e['from'], e['to'], (e['lengthM'] as num?)?.toDouble())],
+      [for (final n in l('nodes')) WalkNode(n['id'], d(n['lng']), d(n['lat']), landmark: n['landmark'] as String?)],
+      [for (final e in l('edges')) WalkEdge(e['id'], e['from'], e['to'], (e['lengthM'] as num?)?.toDouble(), e['access'], e['wayName'], e['accessNote'])],
       [
         for (final f in l('floorPlans'))
-          FloorPlan(f['id'], f['buildingId'], f['floor'] as int, f['label'], f['imageUrl'], width: (f['width'] as num?)?.toInt(), height: (f['height'] as num?)?.toInt())
+          FloorPlan(f['id'], f['buildingId'], f['floor'] as int?, f['label'], f['imageUrl'], width: (f['width'] as num?)?.toInt(), height: (f['height'] as num?)?.toInt())
       ],
       [for (final s in l('roomSpots')) RoomSpot.fromJson(s)],
     );
@@ -129,7 +131,9 @@ double distanceM(double lng1, double lat1, double lng2, double lat2) {
 int etaMinutes(double m) => max(1, (m / walkSpeedMps / 60).ceil());
 
 class WalkRoute {
-  const WalkRoute(this.nodeIds, this.points, this.meters);
+  const WalkRoute(this.nodeIds, this.points, this.meters, this.nodes, this.edges);
+  final List<WalkNode> nodes;
+  final List<WalkEdge> edges;
   final List<String> nodeIds;
   final List<(double lng, double lat)> points;
   final double meters;
@@ -139,16 +143,21 @@ class WalkRoute {
 WalkRoute? shortestPath(CampusPaths p, String from, String to) {
   final nodes = {for (final n in p.nodes) n.id: n};
   if (!nodes.containsKey(from) || !nodes.containsKey(to)) return null;
-  final adj = <String, List<(String, double)>>{};
+  final adj = <String, List<(String, double, WalkEdge)>>{};
   for (final e in p.edges) {
     final a = nodes[e.from], b = nodes[e.to];
     if (a == null || b == null) continue;
     final w = e.lengthM ?? distanceM(a.lng, a.lat, b.lng, b.lat);
-    adj.putIfAbsent(e.from, () => []).add((e.to, w));
-    adj.putIfAbsent(e.to, () => []).add((e.from, w));
+    if (!w.isFinite || w <= 0) continue;
+    if (e.access == null || e.access == 'both' || e.access == 'forward') {
+      adj.putIfAbsent(e.from, () => []).add((e.to, w, e));
+    }
+    if (e.access == null || e.access == 'both' || e.access == 'reverse') {
+      adj.putIfAbsent(e.to, () => []).add((e.from, w, e));
+    }
   }
   final dist = <String, double>{from: 0};
-  final prev = <String, String>{};
+  final prev = <String, (String, WalkEdge)>{};
   final todo = nodes.keys.toSet();
   while (todo.isNotEmpty) {
     String? u;
@@ -158,20 +167,24 @@ WalkRoute? shortestPath(CampusPaths p, String from, String to) {
     if (u == null) break;
     todo.remove(u);
     if (u == to) break;
-    for (final (v, w) in adj[u] ?? const <(String, double)>[]) {
+    for (final (v, w, edge) in adj[u] ?? const <(String, double, WalkEdge)>[]) {
       final alt = dist[u]! + w;
       if (alt < (dist[v] ?? double.infinity)) {
         dist[v] = alt;
-        prev[v] = u;
+        prev[v] = (u, edge);
       }
     }
   }
   if (!dist.containsKey(to)) return null;
   final ids = [to];
+  final edges = <WalkEdge>[];
   while (ids.first != from) {
-    ids.insert(0, prev[ids.first]!);
+    final (previous, edge) = prev[ids.first]!;
+    ids.insert(0, previous);
+    edges.insert(0, edge);
   }
-  return WalkRoute(ids, [for (final id in ids) (nodes[id]!.lng, nodes[id]!.lat)], dist[to]!);
+  final routeNodes = [for (final id in ids) nodes[id]!];
+  return WalkRoute(ids, [for (final n in routeNodes) (n.lng, n.lat)], dist[to]!, routeNodes, edges);
 }
 
 /// Entrances of a building that sit on the verified graph. Map estimates never count, even with a node.
@@ -248,8 +261,8 @@ class LiveCampusRepository implements CampusRepository {
     final r = await Future.wait([
       // select=* so position_source (proposed 0008) is picked up once it exists; until then every row is a survey.
       _get('entrances?select=*'),
-      _get('walk_nodes?select=id,lng,lat'),
-      _get('walk_edges?select=id,from_node,to_node,length_m'),
+      _get('walk_nodes?select=*'),
+      _get('walk_edges?select=*'),
       // select=* so the 0007 width_px/height_px columns are picked up once they exist.
       _get('floor_plans?select=*'),
       _spots(),
@@ -260,11 +273,11 @@ class LiveCampusRepository implements CampusRepository {
         for (final e in r[0])
           Entrance(e['id'], e['building_id'], e['name'], d(e['lng']), d(e['lat']), e['node_id'], positionSource: EntrancePositionSource.parse(e['position_source']))
       ],
-      [for (final n in r[1]) WalkNode(n['id'], d(n['lng']), d(n['lat']))],
-      [for (final e in r[2]) WalkEdge(e['id'], e['from_node'], e['to_node'], (e['length_m'] as num?)?.toDouble())],
+      [for (final n in r[1]) WalkNode(n['id'], d(n['lng']), d(n['lat']), landmark: n['landmark'] as String?)],
+      [for (final e in r[2]) WalkEdge(e['id'], e['from_node'], e['to_node'], (e['length_m'] as num?)?.toDouble(), e['pedestrian_access'], e['way_name'], e['access_note'])],
       [
         for (final f in r[3])
-          FloorPlan(f['id'], f['building_id'], f['floor'] as int, f['label'], config.storageUrl(f['image_url'] as String), width: (f['width_px'] as num?)?.toInt(), height: (f['height_px'] as num?)?.toInt())
+          FloorPlan(f['id'], f['building_id'], f['floor'] as int?, f['label'], config.storageUrl(f['image_url'] as String), width: (f['width_px'] as num?)?.toInt(), height: (f['height_px'] as num?)?.toInt())
       ],
       [for (final s in r[4]) RoomSpot.fromJson(s, snake: true)],
     );
@@ -283,3 +296,34 @@ class DemoCampusRepository implements CampusRepository {
 }
 
 CampusRepository createCampusRepository(AppConfig c) => c.isLive ? LiveCampusRepository(c) : DemoCampusRepository();
+
+
+/// Turns derived from surveyed route geometry, omitting minor bearing changes.
+Iterable<(int, String)> walkingTurns(List<(double, double)> points) sync* {
+  for (var i = 1; i < points.length - 1; i++) {
+    final a = points[i - 1], b = points[i], c = points[i + 1];
+    if (a == b || b == c) continue;
+    final scale = cos(b.$2 * pi / 180);
+    final heading = atan2(b.$2 - a.$2, (b.$1 - a.$1) * scale);
+    final next = atan2(c.$2 - b.$2, (c.$1 - b.$1) * scale);
+    final turn = atan2(sin(next - heading), cos(next - heading));
+    if (turn.abs() < pi * 25 / 180) continue;
+    yield (i, turn.abs() > pi * 155 / 180 ? 'Turn around' : turn > 0 ? 'Turn left' : 'Turn right');
+  }
+}
+
+Iterable<String> walkingInstructions(WalkRoute route) sync* {
+  final turns = {for (final (index, instruction) in walkingTurns(route.points)) index: instruction};
+  for (var i = 0; i < route.edges.length; i++) {
+    final edge = route.edges[i], previous = i > 0 ? route.edges[i - 1] : null;
+    final turn = turns[i], landmark = route.nodes[i].landmark, name = edge.wayName;
+    final newWay = name != null && name != previous?.wayName;
+    if (turn != null) {
+      yield '$turn${landmark == null ? '' : ' at $landmark'}${newWay ? ' onto $name' : ''}';
+    } else if (newWay) {
+      yield 'Follow $name${landmark == null ? '' : ' from $landmark'}';
+    }
+    final note = edge.accessNote;
+    if (note != null && note != previous?.accessNote) yield note;
+  }
+}

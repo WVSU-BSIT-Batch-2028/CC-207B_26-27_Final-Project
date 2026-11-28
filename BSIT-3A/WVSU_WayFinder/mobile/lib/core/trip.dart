@@ -37,7 +37,8 @@ class MappedStart extends TripStart {
 
 /// "Use my location": the fix, or why there isn't one (no fix + no failure = still locating).
 class GpsStart extends TripStart {
-  const GpsStart(this.fix, [this.failure, this.insideBuildingId, this.nearby = const []]);
+  const GpsStart(this.fix, [this.failure, this.insideBuildingId, this.nearby = const [], this.requireExactNode = false]);
+  final bool requireExactNode;
   final LocationFix? fix;
   final LocationFailure? failure;
 
@@ -131,10 +132,9 @@ Indoor? indoorStep(PlaceView dest, Place? building, CampusPaths? campus) {
   final p = dest.place;
   if (p.kind == 'building' || p.kind == 'landmark') return null;
   final label = p.kind == 'room' ? roomDisplay(roomLabel: p.roomLabel, roomCode: p.roomCode, name: p.name) : p.name;
-  if (p.floor == null) return Indoor(label: label, note: 'Floor not recorded yet.');
-  if (campus == null || building == null) return Indoor(label: label, floor: p.floor);
+  if (campus == null || building == null) return Indoor(label: label, floor: p.floor, note: p.floor == null ? 'Floor not recorded yet.' : null);
   final plans = campus.floorPlans.where((f) => f.buildingId == building.id && f.floor == p.floor).toList();
-  if (plans.isEmpty) return Indoor(label: label, floor: p.floor, plans: plans, note: 'No floor plan is available for this floor.');
+  if (plans.isEmpty) return Indoor(label: label, floor: p.floor, plans: plans, note: p.floor == null ? 'Floor not recorded yet.' : 'No floor plan is available for this floor.');
   final spot = campus.roomSpots.where((s) => s.placeId == p.id && plans.any((f) => f.id == s.floorPlanId)).firstOrNull;
   final plan = spot != null ? plans.firstWhere((f) => f.id == spot.floorPlanId) : plans.first;
   return Indoor(label: label, floor: p.floor, plans: plans, plan: plan, spot: spot, note: spot != null ? null : '$label isn’t marked on this floor plan yet.');
@@ -179,13 +179,13 @@ Trip planTrip(TripDest dest, TripStart start, CampusPaths? campus) {
       return t(TripStatus.needsStart, message: 'Choose where you’re starting from to get walking directions.');
     case MappedStart(:final name):
       return t(TripStatus.startNoEntrance, message: '$name isn’t linked to a WayFinder building record yet, so walking directions from it are unavailable. Choose another starting point.');
-    case GpsStart(:final fix, :final failure):
+    case GpsStart(:final fix, :final failure, :final requireExactNode):
       if (failure != null) return t(TripStatus.gpsFailed); // the location notice explains it
       if (fix == null) return t(TripStatus.gpsLocating, message: 'Tap “Use my location” again, or choose a starting point.');
       if (fix.accuracyMeters > poorAccuracyM) return t(TripStatus.gpsPoor);
       if (distanceM(fix.lng, fix.lat, campusCenterLng, campusCenterLat) > campusRadiusM) return t(TripStatus.gpsOffCampus);
       final node = snapToNode(campus, fix.lng, fix.lat);
-      if (node == null) return t(TripStatus.gpsOffWalkway, message: 'You’re not near a verified walkway. Choose a starting building or room instead.');
+      if (node == null || (requireExactNode && (node.lng != fix.lng || node.lat != fix.lat))) return t(TripStatus.gpsOffWalkway, message: requireExactNode ? 'Your location cannot be connected to a verified walkway. Choose a starting building or room instead.' : 'You’re not near a verified walkway. Choose a starting building or room instead.');
       final r = routeBetween(campus, fromNodeId: node.id, toBuildingId: destB.id);
       return r == null ? t(TripStatus.noPath, message: noPath) : t(TripStatus.route, route: r.route, entrance: r.entrance);
     case PlaceStart(:final view):

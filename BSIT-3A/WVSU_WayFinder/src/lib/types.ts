@@ -75,9 +75,12 @@ export interface ProcessGuide {
  */
 export type EntrancePositionSource = "survey" | "map_estimate";
 export interface Entrance { id: string; buildingId: string; name: string; lng: number; lat: number; nodeId?: string; positionSource?: EntrancePositionSource }
-export interface WalkNode { id: string; lng: number; lat: number }
-export interface WalkEdge { id: string; from: string; to: string; lengthM?: number }
-export interface FloorPlan { id: string; buildingId: string; floor: number; label?: string; imageUrl: string; width?: number; height?: number }
+export interface WalkNode { id: string; lng: number; lat: number; landmark?: string }
+export interface WalkEdge {
+  id: string; from: string; to: string; lengthM?: number;
+  access?: string; wayName?: string; accessNote?: string;
+}
+export interface FloorPlan { id: string; buildingId: string; floor: number | null; label?: string; imageUrl: string; width?: number; height?: number }
 /**
  * Where a room or office sits on one specific blueprint. Every number is a fraction (0-1) of that
  * image's width (x) or height (y), so the highlight stays on the room at any zoom or screen size.

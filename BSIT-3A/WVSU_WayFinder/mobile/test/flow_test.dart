@@ -254,12 +254,12 @@ void main() {
       expect(find.textContaining('(Poor)'), findsOneWidget);
     });
 
-    testWidgets('good GPS near a walkway → route from my location', (t) async {
+    testWidgets('GPS near a walkway does not establish a walkable connection', (t) async {
       await pumpApp(t, size: tall, initial: '/map?to=room-demo-lib-1',
           location: FakeLocation(const LocationOutcome.fix(LocationFix(lat: 10.71614, lng: 122.5613, accuracyMeters: 8))));
       await tapText(t, 'Use my location');
       expect(find.textContaining('(Good)'), findsOneWidget);
-      expect(find.textContaining(' min'), findsWidgets);
+      expect(find.textContaining('cannot be connected to a verified walkway'), findsOneWidget);
       expect(find.textContaining('You are here · accuracy'), findsOneWidget);
     });
 

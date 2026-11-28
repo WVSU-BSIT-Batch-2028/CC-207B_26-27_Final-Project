@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:go_router/go_router.dart';
@@ -63,6 +65,10 @@ class _MapScreenState extends State<MapScreen> {
   TripStatus? _revealedFor;
   final _insideKey = GlobalKey();
   bool _init = false;
+  int _replay = 0;
+  bool _pickingPin = false;
+  LatLng? _pin;
+  void _pickPin() => setState(() { _pickingPin = true; _pin = null; });
 
   // ---- Tappable buildings -------------------------------------------------------------------
   List<CampusBuilding> _buildings = const [];
@@ -100,7 +106,10 @@ class _MapScreenState extends State<MapScreen> {
     if (old.to != widget.to || old.from != widget.from) _load();
   }
 
+  int _loadRequest = 0;
   Future<void> _load() async {
+    final request = ++_loadRequest;
+    final to = widget.to, from = widget.from;
     final s = AppScope.of(context);
     setState(() { _loading = true; _destFailed = false; _pathsFailed = false; });
     Future<T?> safe<T>(Future<T> f, void Function() onFail) async {
@@ -108,7 +117,7 @@ class _MapScreenState extends State<MapScreen> {
     }
     // A map building resolves to its linked building record when there is one.
     Future<(CampusBuilding?, PlaceView?)> resolve(String id, void Function() onFail) async {
-      if (id.isEmpty || id == 'gps') return (null, null);
+      if (id.isEmpty || id == 'gps' || id == 'pin') return (null, null);
       if (!isMapKey(id)) return (null, await safe(s.places.getPlace(id), onFail));
       final shape = (await _shapes!).where((b) => b.key == id).firstOrNull;
       if (shape == null) return (null, null);
@@ -116,12 +125,13 @@ class _MapScreenState extends State<MapScreen> {
       return (shape, linked == null ? null : PlaceView(linked.place));
     }
 
-    final (destShape, dest) = await resolve(widget.to, () => _destFailed = true);
-    final (startShape, start) = await resolve(widget.from, () {});
-    final paths = await safe(s.campus.load(), () => _pathsFailed = true);
+    var destFailed = false, pathsFailed = false;
+    final (destShape, dest) = await resolve(to, () => destFailed = true);
+    final (startShape, start) = await resolve(from, () {});
+    final paths = await safe(s.campus.load(), () => pathsFailed = true);
     final all = await safe(s.places.list(), () {}) ?? const <PlaceView>[];
-    if (!mounted) return;
-    setState(() { _dest = dest; _destShape = destShape; _start = start; _startShape = startShape; _paths = paths; _all = all; _loading = false; });
+    if (!mounted || request != _loadRequest) return;
+    setState(() { _destFailed = destFailed; _pathsFailed = pathsFailed; _dest = dest; _destShape = destShape; _start = start; _startShape = startShape; _paths = paths; _all = all; _loading = false; });
   }
 
   /// Open (or switch) the building card. Never touches `to` or `from`.
@@ -166,6 +176,7 @@ class _MapScreenState extends State<MapScreen> {
 
   /// A tap on a drawn polygon (via the PolygonLayer's hit notifier).
   void _onPolygonTap() {
+    if (_pickingPin) return;
     final key = _polygonHit.value?.hitValues.firstOrNull;
     final b = key == null ? null : _buildings.where((x) => x.key == key).firstOrNull;
     if (b != null) _select(b);
@@ -174,6 +185,7 @@ class _MapScreenState extends State<MapScreen> {
   /// A tap elsewhere on the map: on a building's label (which can stick out of a thin building),
   /// or inside a polygon the layer didn't report.
   void _onMapTap(TapPosition tap, LatLng at) {
+    if (_pickingPin) { setState(() => _pin = at); return; }
     final camera = _mapController.camera;
     for (final p in _labelled) {
       final tp = TextPainter(text: TextSpan(text: p.label, style: _labelStyle), textDirection: TextDirection.ltr)..layout();
@@ -269,8 +281,8 @@ class _MapScreenState extends State<MapScreen> {
     if (out.fix != null) _setFrom('gps');
   }
 
-  Future<void> _chooseStart() async {
-    final options = _all.where((v) => ['building', 'room', 'office'].contains(v.place.kind) && (v.hasPoint || v.place.kind == 'building')).toList();
+  Future<void> _chooseStart({bool destination = false}) async {
+    final options = _all.where((v) => ['building', 'room', 'office'].contains(v.place.kind) && (destination || v.hasPoint || v.place.kind == 'building')).toList();
     // Any building drawn on the campus map can be a start too (picked as its `map:` key).
     final recordNames = {for (final v in _all) if (v.place.kind == 'building') v.place.name.trim().toLowerCase()};
     final mapped = _buildings.where((b) => !recordNames.contains(b.name.toLowerCase())).toList()..sort((a, b) => a.name.compareTo(b.name));
@@ -298,7 +310,7 @@ class _MapScreenState extends State<MapScreen> {
                         Padding(
                           padding: const EdgeInsets.fromLTRB(16, 8, 8, 0),
                           child: Row(children: [
-                            const Expanded(child: Text('Choose starting point', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 17))),
+                            Expanded(child: Text(destination ? 'Choose destination' : 'Choose starting point', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 17))),
                             TextButton(key: const Key('start-picker-close'), onPressed: () => Navigator.pop(ctx), child: const Text('Close')),
                           ]),
                         ),
@@ -348,7 +360,8 @@ class _MapScreenState extends State<MapScreen> {
         });
       },
     );
-    if (picked != null && mounted) _startAt(picked);
+    if (picked == null || !mounted) return;
+    if (destination) { _directionsTo(picked); } else { _startAt(picked); }
   }
 
   /// A start chosen by the student (picker or "I'm at …"): any pending or earlier GPS fix is dropped.
@@ -371,7 +384,7 @@ class _MapScreenState extends State<MapScreen> {
     final startMapped = _start == null && !_loading ? _startShape : null;
     final TripDest? tripDest = dest != null ? PlaceDest(dest) : destMapped != null ? MappedDest(destMapped.name) : null;
     final TripStart tripStart = widget.from == 'gps'
-        ? GpsStart(fix, _locFailure, _fixInside, _fixNear)
+        ? GpsStart(fix, _locFailure, _fixInside, _fixNear, true)
         : _start != null ? PlaceStart(_start!) : startMapped != null ? MappedStart(startMapped.name) : const NoStart();
     final trip = tripDest == null || _loading ? null : planTrip(tripDest, tripStart, paths);
     // Already in the destination building: bring the floor plan into view (once per arrival).
@@ -388,8 +401,8 @@ class _MapScreenState extends State<MapScreen> {
     final destB = trip?.destBuilding;
     final destPoint = dest != null && dest.hasPoint ? LatLng(dest.lat!, dest.lng!) : _destShape != null ? centerOf(_destShape!) : null;
     final plan = trip?.route != null && trip?.entrance != null ? (route: trip!.route!, entrance: trip.entrance!) : null;
-    final problem = trip != null && plan == null ? trip.message : null;
-    final startPoint = widget.from == 'gps' && fix != null
+    final problem = widget.from == "pin" ? "Walking route unavailable. A walkable connection from this pin could not be established." : trip != null && plan == null ? trip.message : null;
+    final startPoint = widget.from == 'pin' || _pickingPin ? _pin : widget.from == 'gps' && fix != null
         ? LatLng(fix.lat, fix.lng)
         : (_start != null && _start!.hasPoint ? LatLng(_start!.lat!, _start!.lng!) : _startShape != null ? centerOf(_startShape!) : null);
     final routePts = plan?.route.points.map((p) => LatLng(p.$2, p.$1)).toList();
@@ -464,7 +477,7 @@ class _MapScreenState extends State<MapScreen> {
           child: LayoutBuilder(builder: (context, box) {
           // A new map (and controller) when the route, destination, start or WIDTH changes, so it
           // re-centres and the campus fit uses the real size (on the web the first layout is narrow).
-          final mapInstance = '${destPoint ?? ''}|${routePts?.length}|$startPoint|${box.maxWidth.round()}';
+          final mapInstance = '${destPoint ?? ''}|${routePts?.join(",")}|${_pickingPin || widget.from == 'pin' ? '' : startPoint}|${box.maxWidth.round()}';
           if (_mapInstance != null && _mapInstance != mapInstance) {
             final old = _mapController;
             WidgetsBinding.instance.addPostFrameCallback((_) => old.dispose());
@@ -479,7 +492,9 @@ class _MapScreenState extends State<MapScreen> {
               initialCenter: routePts?.isNotEmpty == true ? routePts![routePts.length ~/ 2] : (destPoint ?? startPoint ?? campusCenter),
               initialZoom: destPoint == null && startPoint == null ? 16.5 : 18,
               // Nothing selected yet: open straight onto the campus, framed by the building outlines.
-              initialCameraFit: routePts == null && destPoint == null && startPoint == null
+              initialCameraFit: routePts != null && routePts.length > 1
+                  ? CameraFit.coordinates(coordinates: routePts, padding: const EdgeInsets.fromLTRB(35, 30, 35, 48), maxZoom: 19)
+                  : destPoint == null && startPoint == null
                   ? CameraFit.bounds(bounds: campusBounds, padding: const EdgeInsets.all(16))
                   : null,
               backgroundColor: const Color(0xFFE6EDF7),
@@ -502,6 +517,24 @@ class _MapScreenState extends State<MapScreen> {
                   ),
                 ),
               if (routePts != null) PolylineLayer(polylines: [Polyline(points: routePts, strokeWidth: 6, color: navy)]),
+              if (routePts != null && routePts.length > 1)
+                TweenAnimationBuilder<double>(
+                  key: ValueKey((mapInstance, _replay)),
+                  tween: Tween(begin: 0, end: routePts.length - 1.0),
+                  duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : const Duration(seconds: 5),
+                  builder: (context, progress, child) {
+                    final i = math.min(progress.floor(), routePts.length - 2);
+                    final a = routePts[i], b = routePts[i + 1], t = progress - i;
+                    final angle = math.atan2(a.latitude - b.latitude,
+                      (b.longitude - a.longitude) * math.cos(a.latitude * math.pi / 180));
+                    return MarkerLayer(markers: [Marker(
+                      point: LatLng(a.latitude + (b.latitude - a.latitude) * t, a.longitude + (b.longitude - a.longitude) * t),
+                      width: 30, height: 30, child: Transform.rotate(angle: angle,
+                        child: const DecoratedBox(decoration: BoxDecoration(shape: BoxShape.circle, color: Colors.white),
+                          child: Icon(Icons.arrow_right_alt, color: navy, size: 24))),
+                    )]);
+                  },
+                ),
               MarkerLayer(markers: [
                 for (final v in _all)
                   if (v.place.kind == 'building' && v.place.hasPoint && v.place.id != destB?.id)
@@ -522,6 +555,8 @@ class _MapScreenState extends State<MapScreen> {
                 if (destPoint != null) Marker(point: destPoint, width: 44, height: 44, alignment: Alignment.topCenter, child: const Icon(Icons.location_on, color: navy, size: 44, semanticLabel: 'Destination')),
                 if (startPoint != null && widget.from == 'gps')
                   Marker(point: startPoint, width: 120, height: 70, alignment: const Alignment(0, 0.71), child: const IgnorePointer(child: _YouAreHere())) // taps reach the building underneath
+                else if (routePts?.isNotEmpty == true)
+                  Marker(point: routePts!.first, width: 26, height: 26, child: const Icon(Icons.my_location, color: wayBlue, semanticLabel: 'Start entrance'))
                 else if (startPoint != null)
                   Marker(point: startPoint, width: 26, height: 26, child: const Icon(Icons.my_location, color: wayBlue, semanticLabel: 'Start')),
               ]),
@@ -555,6 +590,12 @@ class _MapScreenState extends State<MapScreen> {
               Wrap(spacing: 10, runSpacing: 8, children: [
                 FilledButton.icon(onPressed: _locating ? null : _useMyLocation, icon: const Icon(Icons.my_location, size: 18), label: Text(_locating ? 'Locating…' : 'Use my location')),
                 OutlinedButton(onPressed: _chooseStart, child: const Text('Choose starting point')),
+                OutlinedButton(onPressed: _pickingPin ? null : _pickPin, child: const Text('Pick start on map')),
+                if (_pickingPin) FilledButton(onPressed: _pin == null ? null : () {
+                  setState(() => _pickingPin = false);
+                  _startAt('pin');
+                }, child: const Text('Use this point')),
+                if (_pickingPin) OutlinedButton(onPressed: () => setState(() { _pickingPin = false; _pin = null; }), child: const Text('Cancel pin')),
               ]),
             ]),
           ),
@@ -595,26 +636,40 @@ class _MapScreenState extends State<MapScreen> {
           child: Padding(
             padding: const EdgeInsets.all(16),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              const Text('WALKING ROUTE', style: TextStyle(fontSize: 11, letterSpacing: .8, color: wayBlue, fontWeight: FontWeight.w700)),
+              Text(plan != null && !scope.places.isDemo ? 'Verified walking directions' : 'Walking directions', style: const TextStyle(fontSize: 11, letterSpacing: .8, color: wayBlue, fontWeight: FontWeight.w700)),
               const SizedBox(height: 6),
-              if (plan != null)
-                Text.rich(TextSpan(children: [
-                  TextSpan(text: '${plan.route.minutes} min', style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
-                  TextSpan(text: ' walk · ${plan.route.meters.round()} m  '),
-                  const TextSpan(text: '(≈ estimate, verified walkways only)', style: TextStyle(fontSize: 12, color: muted)),
-                ]))
-              else if (problem != null)
+              OutlinedButton(onPressed: () => _chooseStart(destination: true), child: const Text('Change destination')),
+              if (plan?.route.points.length == 1)
+                const Text('Arrive at the shared entrance.')
+              else if (plan != null) ...[
+                Text('${plan.route.minutes} min walk · ${plan.route.meters.round()} m (≈ estimate)'),
+                OutlinedButton(onPressed: () => setState(() => _replay++), child: const Text('Replay')),
+                ExpansionTile(title: const Text('Walking steps'), children: [
+                  const ListTile(title: Text('Start at the marked entrance')),
+                  for (final step in walkingInstructions(plan.route)) ListTile(title: Text(step)),
+                  ListTile(title: Text('Enter at ${plan.entrance.name}')),
+                ]),
+              ] else if (problem != null) ...[
+                if (widget.from.isNotEmpty && widget.from != 'pin' && const {
+                  TripStatus.noBuilding, TripStatus.noEntrance, TripStatus.noPath, TripStatus.startNoEntrance, TripStatus.gpsOffWalkway,
+                }.contains(trip?.status)) const Text('Walking route unavailable.'),
                 Text(problem, style: const TextStyle(color: muted)),
+              ],
               if (trip?.status == TripStatus.gpsConfirm && destB != null) _confirmArrival(destB, trip!.confirmChoices),
               if (legs.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 8), child: _TripLegs(legs)),
               const SizedBox(height: 10),
+              if (_start != null || _startShape != null)
+                OutlinedButton(onPressed: () {
+                  final target = trip?.startBuilding?.id ?? _start?.parent?.id ?? _start?.place.id ?? widget.from;
+                  context.go(Uri(path: '/map', queryParameters: {'to': target, 'from': destB?.id ?? widget.to}).toString());
+                }, child: const Text('Swap')),
               const Text('STARTING FROM', style: TextStyle(fontSize: 11, letterSpacing: .8, color: muted, fontWeight: FontWeight.w700)),
               Text(
                 widget.from == 'gps' && fix != null
                     ? 'You are here · accuracy ±${fix.accuracyMeters.round()} m (${fix.accuracyLabel})'
                     : _start != null
                         ? '${_start!.place.kind == 'room' ? roomDisplay(roomLabel: _start!.place.roomLabel, roomCode: _start!.place.roomCode, name: _start!.place.name) : _start!.place.name}${_start!.parent != null ? ' · ${_start!.parent!.name}' : ''}'
-                        : _startShape != null ? '${_startShape!.name} (map only)' : 'Not set',
+                        : _startShape != null ? '${_startShape!.name} (map only)' : widget.from == 'pin' ? 'Point on the map' : 'Not set',
                 key: const Key('start-line'),
               ),
               if (_locProblem != null) Notice('$_locProblem Choose a starting building or room instead.'),
@@ -624,6 +679,12 @@ class _MapScreenState extends State<MapScreen> {
               Wrap(spacing: 10, runSpacing: 8, children: [
                 FilledButton.icon(onPressed: _locating ? null : _useMyLocation, icon: const Icon(Icons.my_location, size: 18), label: Text(_locating ? 'Locating…' : 'Use my location')),
                 OutlinedButton(onPressed: _chooseStart, child: const Text('Choose starting point')),
+                OutlinedButton(onPressed: _pickingPin ? null : _pickPin, child: const Text('Pick start on map')),
+                if (_pickingPin) FilledButton(onPressed: _pin == null ? null : () {
+                  setState(() => _pickingPin = false);
+                  _startAt('pin');
+                }, child: const Text('Use this point')),
+                if (_pickingPin) OutlinedButton(onPressed: () => setState(() { _pickingPin = false; _pin = null; }), child: const Text('Cancel pin')),
               ]),
             ]),
           ),

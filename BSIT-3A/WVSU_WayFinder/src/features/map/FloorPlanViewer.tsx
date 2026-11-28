@@ -19,7 +19,7 @@ export default function FloorPlanViewer({ plans, building, onClose, highlight }:
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
   if (!plan) return null;
-  const title = plan.label ?? `${building} floor ${plan.floor}`;
+  const title = plan.label ?? (plan.floor === null ? `${building} floor plan` : `${building} floor ${plan.floor}`);
   const spot = highlight?.floorPlanId === plan.id ? highlight : undefined;
 
   return (
@@ -32,7 +32,7 @@ export default function FloorPlanViewer({ plans, building, onClose, highlight }:
         {plans.length > 1 && (
           <div className="chips" role="tablist" aria-label="Floor">
             {plans.map((p, i) => (
-              <button key={p.id} role="tab" aria-selected={i === index} className={`chip${i === index ? " on" : ""}`} onClick={() => setIndex(i)}>Floor {p.floor}</button>
+              <button key={p.id} role="tab" aria-selected={i === index} className={`chip${i === index ? " on" : ""}`} onClick={() => setIndex(i)}>{p.floor === null ? p.label ?? "Floor plan" : `Floor ${p.floor}`}</button>
             ))}
           </div>
         )}

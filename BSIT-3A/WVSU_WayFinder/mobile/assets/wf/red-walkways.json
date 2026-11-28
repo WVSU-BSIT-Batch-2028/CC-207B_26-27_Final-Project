@@ -1,0 +1,849 @@
+{
+  "source": "Team red-line campus map, 1500 × 1500 px",
+  "nodes": [
+    {
+      "id": "p-958.309-827.385",
+      "lng": 240.36626,
+      "lat": 302.27791
+    },
+    {
+      "id": "p-1023.15-904.194",
+      "lng": 256.10364,
+      "lat": 320.92087
+    },
+    {
+      "id": "p-1149.84-852.431",
+      "lng": 286.85485,
+      "lat": 308.35704
+    },
+    {
+      "id": "p-1274.95-1068.29",
+      "lng": 317.22209,
+      "lat": 360.74879
+    },
+    {
+      "id": "p-1319.02-1144.32",
+      "lng": 327.91845,
+      "lat": 379.20291
+    },
+    {
+      "id": "p-1377.64-1115.7",
+      "lng": 342.14515,
+      "lat": 372.25801
+    },
+    {
+      "id": "p-1388.99-1109.73",
+      "lng": 344.90121,
+      "lat": 370.80922
+    },
+    {
+      "id": "p-1224.77-778.606",
+      "lng": 305.04005,
+      "lat": 290.43835
+    },
+    {
+      "id": "p-777-924",
+      "lng": 196.35922,
+      "lat": 325.72816
+    },
+    {
+      "id": "p-661.457-726.399",
+      "lng": 168.31481,
+      "lat": 277.76675
+    },
+    {
+      "id": "p-994.3-804.799",
+      "lng": 249.10194,
+      "lat": 296.79587
+    },
+    {
+      "id": "p-857.038-579.103",
+      "lng": 215.78592,
+      "lat": 242.01529
+    },
+    {
+      "id": "p-1012.87-610.644",
+      "lng": 253.60874,
+      "lat": 249.67087
+    },
+    {
+      "id": "p-1021.42-484.125",
+      "lng": 255.68374,
+      "lat": 218.96238
+    },
+    {
+      "id": "p-914.761-429.771",
+      "lng": 229.79636,
+      "lat": 205.76966
+    },
+    {
+      "id": "p-820.113-600.247",
+      "lng": 206.82354,
+      "lat": 247.14733
+    },
+    {
+      "id": "p-721-657",
+      "lng": 182.76699,
+      "lat": 260.92233
+    },
+    {
+      "id": "p-642.849-747.399",
+      "lng": 163.7983,
+      "lat": 282.86383
+    },
+    {
+      "id": "p-527.158-882.444",
+      "lng": 135.71796,
+      "lat": 315.64175
+    },
+    {
+      "id": "p-442.186-980.723",
+      "lng": 115.09369,
+      "lat": 339.49587
+    },
+    {
+      "id": "p-405.188-1024.25",
+      "lng": 106.11359,
+      "lat": 350.06044
+    },
+    {
+      "id": "p-295-1117",
+      "lng": 79.36893,
+      "lat": 372.57282
+    },
+    {
+      "id": "p-381.066-1068.65",
+      "lng": 100.25874,
+      "lat": 360.83811
+    },
+    {
+      "id": "p-524.15-910.787",
+      "lng": 134.98786,
+      "lat": 322.52112
+    },
+    {
+      "id": "p-651-843",
+      "lng": 165.7767,
+      "lat": 306.06796
+    },
+    {
+      "id": "p-1138-417",
+      "lng": 283.98058,
+      "lat": 202.6699
+    },
+    {
+      "id": "p-1320-720",
+      "lng": 328.15534,
+      "lat": 276.21359
+    },
+    {
+      "id": "p-284-1167",
+      "lng": 76.69903,
+      "lat": 384.70874
+    },
+    {
+      "id": "p-321-1123",
+      "lng": 85.67961,
+      "lat": 374.02913
+    },
+    {
+      "id": "p-368-1068",
+      "lng": 97.08738,
+      "lat": 360.67961
+    },
+    {
+      "id": "p-470-948",
+      "lng": 121.84466,
+      "lat": 331.5534
+    },
+    {
+      "id": "p-513-899",
+      "lng": 132.28155,
+      "lat": 319.66019
+    },
+    {
+      "id": "p-637-754",
+      "lng": 162.37864,
+      "lat": 284.46602
+    },
+    {
+      "id": "p-707-675",
+      "lng": 179.36893,
+      "lat": 265.29126
+    },
+    {
+      "id": "p-962-519",
+      "lng": 241.26214,
+      "lat": 227.42718
+    },
+    {
+      "id": "p-1054-465",
+      "lng": 263.59223,
+      "lat": 214.32039
+    },
+    {
+      "id": "p-124-721",
+      "lng": 37.86408,
+      "lat": 276.45631
+    },
+    {
+      "id": "p-388-1069",
+      "lng": 101.94175,
+      "lat": 360.92233
+    },
+    {
+      "id": "p-548-936",
+      "lng": 140.7767,
+      "lat": 328.64078
+    },
+    {
+      "id": "p-671-782",
+      "lng": 170.63107,
+      "lat": 291.26214
+    },
+    {
+      "id": "p-632-832",
+      "lng": 161.16505,
+      "lat": 303.39806
+    },
+    {
+      "id": "p-832-886",
+      "lng": 209.70874,
+      "lat": 316.50485
+    },
+    {
+      "id": "p-841-901",
+      "lng": 211.8932,
+      "lat": 320.14563
+    },
+    {
+      "id": "p-893-986",
+      "lng": 224.51456,
+      "lat": 340.7767
+    },
+    {
+      "id": "p-1138-832",
+      "lng": 283.98058,
+      "lat": 303.39806
+    },
+    {
+      "id": "p-1088-746",
+      "lng": 271.84466,
+      "lat": 282.52427
+    },
+    {
+      "id": "p-899-400",
+      "lng": 225.97087,
+      "lat": 198.54369
+    },
+    {
+      "id": "p-1320-1146",
+      "lng": 328.15534,
+      "lat": 379.61165
+    },
+    {
+      "id": "p-1398-1105",
+      "lng": 347.08738,
+      "lat": 369.66019
+    },
+    {
+      "id": "p-1038-439",
+      "lng": 259.70874,
+      "lat": 208.00971
+    }
+  ],
+  "edges": [
+    {
+      "id": "red-1-0",
+      "from": "p-284-1167",
+      "to": "p-321-1123",
+      "lengthM": 22.42076
+    },
+    {
+      "id": "red-2-0",
+      "from": "p-321-1123",
+      "to": "p-368-1068",
+      "lengthM": 28.21509
+    },
+    {
+      "id": "red-3-0",
+      "from": "p-368-1068",
+      "to": "p-405.188-1024.25",
+      "lengthM": 22.39394
+    },
+    {
+      "id": "red-3-1",
+      "from": "p-405.188-1024.25",
+      "to": "p-442.186-980.723",
+      "lengthM": 22.27909
+    },
+    {
+      "id": "red-3-2",
+      "from": "p-442.186-980.723",
+      "to": "p-470-948",
+      "lengthM": 16.74919
+    },
+    {
+      "id": "red-4-0",
+      "from": "p-470-948",
+      "to": "p-513-899",
+      "lengthM": 25.42489
+    },
+    {
+      "id": "red-5-0",
+      "from": "p-513-899",
+      "to": "p-527.158-882.444",
+      "lengthM": 8.49583
+    },
+    {
+      "id": "red-5-1",
+      "from": "p-527.158-882.444",
+      "to": "p-637-754",
+      "lengthM": 65.91245
+    },
+    {
+      "id": "red-6-0",
+      "from": "p-637-754",
+      "to": "p-642.849-747.399",
+      "lengthM": 3.43961
+    },
+    {
+      "id": "red-6-1",
+      "from": "p-642.849-747.399",
+      "to": "p-661.457-726.399",
+      "lengthM": 10.94266
+    },
+    {
+      "id": "red-6-2",
+      "from": "p-661.457-726.399",
+      "to": "p-707-675",
+      "lengthM": 26.78259
+    },
+    {
+      "id": "red-7-0",
+      "from": "p-707-675",
+      "to": "p-721-657",
+      "lengthM": 8.89337
+    },
+    {
+      "id": "red-8-0",
+      "from": "p-721-657",
+      "to": "p-820.113-600.247",
+      "lengthM": 44.54252
+    },
+    {
+      "id": "red-8-1",
+      "from": "p-820.113-600.247",
+      "to": "p-857.038-579.103",
+      "lengthM": 16.5946
+    },
+    {
+      "id": "red-8-2",
+      "from": "p-857.038-579.103",
+      "to": "p-962-519",
+      "lengthM": 47.17129
+    },
+    {
+      "id": "red-9-0",
+      "from": "p-962-519",
+      "to": "p-1021.42-484.125",
+      "lengthM": 26.8694
+    },
+    {
+      "id": "red-9-1",
+      "from": "p-1021.42-484.125",
+      "to": "p-1054-465",
+      "lengthM": 14.73466
+    },
+    {
+      "id": "red-10-0",
+      "from": "p-1054-465",
+      "to": "p-1138-417",
+      "lengthM": 37.73137
+    },
+    {
+      "id": "red-11-0",
+      "from": "p-124-721",
+      "to": "p-470-948",
+      "lengthM": 161.38886
+    },
+    {
+      "id": "red-12-0",
+      "from": "p-295-1117",
+      "to": "p-321-1123",
+      "lengthM": 10.4065
+    },
+    {
+      "id": "red-13-0",
+      "from": "p-368-1068",
+      "to": "p-381.066-1068.65",
+      "lengthM": 5.1021
+    },
+    {
+      "id": "red-13-1",
+      "from": "p-381.066-1068.65",
+      "to": "p-388-1069",
+      "lengthM": 2.70764
+    },
+    {
+      "id": "red-14-0",
+      "from": "p-513-899",
+      "to": "p-524.15-910.787",
+      "lengthM": 6.32781
+    },
+    {
+      "id": "red-14-1",
+      "from": "p-524.15-910.787",
+      "to": "p-548-936",
+      "lengthM": 13.5354
+    },
+    {
+      "id": "red-15-0",
+      "from": "p-637-754",
+      "to": "p-671-782",
+      "lengthM": 17.17772
+    },
+    {
+      "id": "red-16-0",
+      "from": "p-671-782",
+      "to": "p-632-832",
+      "lengthM": 24.73043
+    },
+    {
+      "id": "red-17-0",
+      "from": "p-632-832",
+      "to": "p-651-843",
+      "lengthM": 8.56225
+    },
+    {
+      "id": "red-18-0",
+      "from": "p-707-675",
+      "to": "p-832-886",
+      "lengthM": 95.64626
+    },
+    {
+      "id": "red-19-0",
+      "from": "p-832-886",
+      "to": "p-841-901",
+      "lengthM": 6.82221
+    },
+    {
+      "id": "red-20-0",
+      "from": "p-841-901",
+      "to": "p-893-986",
+      "lengthM": 38.8613
+    },
+    {
+      "id": "red-21-0",
+      "from": "p-893-986",
+      "to": "p-1023.15-904.194",
+      "lengthM": 59.95159
+    },
+    {
+      "id": "red-21-1",
+      "from": "p-1023.15-904.194",
+      "to": "p-1138-832",
+      "lengthM": 52.90675
+    },
+    {
+      "id": "red-22-0",
+      "from": "p-1138-832",
+      "to": "p-1224.77-778.606",
+      "lengthM": 39.73234
+    },
+    {
+      "id": "red-22-1",
+      "from": "p-1224.77-778.606",
+      "to": "p-1320-720",
+      "lengthM": 43.61094
+    },
+    {
+      "id": "red-23-0",
+      "from": "p-777-924",
+      "to": "p-832-886",
+      "lengthM": 26.07173
+    },
+    {
+      "id": "red-24-0",
+      "from": "p-841-901",
+      "to": "p-958.309-827.385",
+      "lengthM": 54.01263
+    },
+    {
+      "id": "red-24-1",
+      "from": "p-958.309-827.385",
+      "to": "p-994.3-804.799",
+      "lengthM": 16.57146
+    },
+    {
+      "id": "red-24-2",
+      "from": "p-994.3-804.799",
+      "to": "p-1088-746",
+      "lengthM": 43.1422
+    },
+    {
+      "id": "red-25-0",
+      "from": "p-899-400",
+      "to": "p-914.761-429.771",
+      "lengthM": 13.1374
+    },
+    {
+      "id": "red-25-1",
+      "from": "p-914.761-429.771",
+      "to": "p-962-519",
+      "lengthM": 39.3752
+    },
+    {
+      "id": "red-26-0",
+      "from": "p-962-519",
+      "to": "p-1012.87-610.644",
+      "lengthM": 40.87783
+    },
+    {
+      "id": "red-26-1",
+      "from": "p-1012.87-610.644",
+      "to": "p-1088-746",
+      "lengthM": 60.37581
+    },
+    {
+      "id": "red-27-0",
+      "from": "p-1088-746",
+      "to": "p-1138-832",
+      "lengthM": 38.79667
+    },
+    {
+      "id": "red-28-0",
+      "from": "p-1138-832",
+      "to": "p-1149.84-852.431",
+      "lengthM": 9.20977
+    },
+    {
+      "id": "red-28-1",
+      "from": "p-1149.84-852.431",
+      "to": "p-1274.95-1068.29",
+      "lengthM": 97.30184
+    },
+    {
+      "id": "red-28-2",
+      "from": "p-1274.95-1068.29",
+      "to": "p-1319.02-1144.32",
+      "lengthM": 34.27297
+    },
+    {
+      "id": "red-28-3",
+      "from": "p-1319.02-1144.32",
+      "to": "p-1320-1146",
+      "lengthM": 0.75909
+    },
+    {
+      "id": "red-29-0",
+      "from": "p-1320-1146",
+      "to": "p-1377.64-1115.7",
+      "lengthM": 25.3951
+    },
+    {
+      "id": "red-29-1",
+      "from": "p-1377.64-1115.7",
+      "to": "p-1388.99-1109.73",
+      "lengthM": 5.00303
+    },
+    {
+      "id": "red-29-2",
+      "from": "p-1388.99-1109.73",
+      "to": "p-1398-1105",
+      "lengthM": 3.96837
+    },
+    {
+      "id": "red-30-0",
+      "from": "p-1038-439",
+      "to": "p-1054-465",
+      "lengthM": 11.90618
+    }
+  ],
+  "access": {
+    "quezon-hall": {
+      "entranceId": "qh-entrance-main",
+      "name": "Quezon Hall",
+      "gapM": 0.8,
+      "doorUnconfirmed": false,
+      "nodeId": "p-958.309-827.385"
+    },
+    "hometel": {
+      "entranceId": "hometel-entrance-main",
+      "name": "Hometel",
+      "gapM": 1.0,
+      "doorUnconfirmed": false,
+      "nodeId": "p-1023.15-904.194"
+    },
+    "cop": {
+      "entranceId": "cop-entrance-main",
+      "name": "COP Building",
+      "gapM": 8.3,
+      "doorUnconfirmed": true,
+      "nodeId": "p-1149.84-852.431"
+    },
+    "supply": {
+      "entranceId": "supply-office-entrance-main",
+      "name": "Supply Office",
+      "gapM": 43.5,
+      "doorUnconfirmed": true
+    },
+    "cod": {
+      "entranceId": "cod-entrance-main",
+      "name": "College of Dentistry",
+      "gapM": 9.9,
+      "doorUnconfirmed": true,
+      "nodeId": "p-1274.95-1068.29"
+    },
+    "cbm": {
+      "entranceId": "cbm-entrance-main",
+      "name": "College of Business and Management",
+      "gapM": 11.0,
+      "doorUnconfirmed": false,
+      "nodeId": "p-1319.02-1144.32"
+    },
+    "rotc-alumni": {
+      "entranceId": "alumni-entrance-main",
+      "name": "Alumni Office",
+      "gapM": 10.6,
+      "doorUnconfirmed": false,
+      "nodeId": "p-1377.64-1115.7"
+    },
+    "cte": {
+      "entranceId": "cte-entrance-main",
+      "name": "CTE",
+      "gapM": 5.0,
+      "doorUnconfirmed": false,
+      "nodeId": "p-1388.99-1109.73"
+    },
+    "coe": {
+      "entranceId": "coe-entrance-main",
+      "name": "College of Education",
+      "gapM": 3.6,
+      "doorUnconfirmed": false,
+      "nodeId": "p-1224.77-778.606"
+    },
+    "nab": {
+      "entranceId": "nab-entrance-main",
+      "name": "New Academic Building",
+      "gapM": 3.6,
+      "doorUnconfirmed": false,
+      "nodeId": "p-1224.77-778.606"
+    },
+    "com-annex1": {
+      "entranceId": "com-annex1-entrance-main",
+      "name": "College of Medicine (Annex 1)",
+      "gapM": 3.5,
+      "doorUnconfirmed": false,
+      "nodeId": "p-777-924"
+    },
+    "com-roxas": {
+      "entranceId": "com-annex2-entrance-main",
+      "name": "College of Medicine (Roxas Hall)",
+      "gapM": 3.5,
+      "doorUnconfirmed": false,
+      "nodeId": "p-777-924"
+    },
+    "com-annex3": {
+      "entranceId": "com-annex3-entrance-main",
+      "name": "College of Medicine (Annex 3)",
+      "gapM": 3.5,
+      "doorUnconfirmed": false,
+      "nodeId": "p-777-924"
+    },
+    "com-gym": {
+      "entranceId": "com-gymn-entrance-main",
+      "name": "COM Gymnasium",
+      "gapM": 1.8,
+      "doorUnconfirmed": false,
+      "nodeId": "p-661.457-726.399"
+    },
+    "outline-miniforest": {
+      "entranceId": "minifo-entrance-main",
+      "name": "Mini Forest",
+      "gapM": 1.8,
+      "doorUnconfirmed": false,
+      "nodeId": "p-661.457-726.399"
+    },
+    "outline-wellnesspark": {
+      "entranceId": "wellness-park-entrance-main",
+      "name": "Wellness Park",
+      "gapM": 10.1,
+      "doorUnconfirmed": false,
+      "nodeId": "p-994.3-804.799"
+    },
+    "outline-parkinglot2": {
+      "entranceId": "parking-lot-2-entrance-main",
+      "name": "Parking Lot 2",
+      "gapM": 0.8,
+      "doorUnconfirmed": false,
+      "nodeId": "p-857.038-579.103"
+    },
+    "outline-parkinglot": {
+      "entranceId": "parking-lot-1-entrance-main",
+      "name": "Parking Lot 1",
+      "gapM": 11.1,
+      "doorUnconfirmed": false,
+      "nodeId": "p-1012.87-610.644"
+    },
+    "outline-footballfield": {
+      "entranceId": "football-field-entrance-main",
+      "name": "Football Field",
+      "gapM": 11.1,
+      "doorUnconfirmed": false,
+      "nodeId": "p-1012.87-610.644"
+    },
+    "grand-stand": {
+      "entranceId": "grand-stand-entrance-main",
+      "name": "Grand Stand",
+      "gapM": 11.1,
+      "doorUnconfirmed": false,
+      "nodeId": "p-1012.87-610.644"
+    },
+    "cultural-center": {
+      "entranceId": "cultural-center-entrance-main",
+      "name": "Cultural Center",
+      "gapM": 7.3,
+      "doorUnconfirmed": false,
+      "nodeId": "p-1021.42-484.125"
+    },
+    "audio-visual-hall": {
+      "entranceId": "audio-visual-hall-entrance-main",
+      "name": "Audio Visual Hall",
+      "gapM": 6.0,
+      "doorUnconfirmed": false,
+      "nodeId": "p-914.761-429.771"
+    },
+    "coc": {
+      "entranceId": "coc-entrance-main",
+      "name": "College of Communication",
+      "gapM": 6.0,
+      "doorUnconfirmed": false,
+      "nodeId": "p-914.761-429.771"
+    },
+    "administration": {
+      "entranceId": "admin-entrance-main",
+      "name": "Administration",
+      "gapM": 1.4,
+      "doorUnconfirmed": false,
+      "nodeId": "p-820.113-600.247"
+    },
+    "library": {
+      "entranceId": "library-entrance-main",
+      "name": "Library",
+      "gapM": 13.8,
+      "doorUnconfirmed": true,
+      "nodeId": "p-721-657"
+    },
+    "rizal-hall": {
+      "entranceId": "rizal-hall-entrance-main",
+      "name": "Rizal Hall",
+      "gapM": 9.8,
+      "doorUnconfirmed": false,
+      "nodeId": "p-642.849-747.399"
+    },
+    "nursing": {
+      "entranceId": "con-entrance-main",
+      "name": "College of Nursing",
+      "gapM": 9.2,
+      "doorUnconfirmed": false,
+      "nodeId": "p-527.158-882.444"
+    },
+    "motorpool": {
+      "entranceId": "motorpool-entrance-main",
+      "name": "Motorpool",
+      "gapM": 30.1,
+      "doorUnconfirmed": false
+    },
+    "recovery": {
+      "entranceId": "recovery-facility-entrance-main",
+      "name": "Recovery Facility",
+      "gapM": 24.9,
+      "doorUnconfirmed": false
+    },
+    "manufacturing": {
+      "entranceId": "manufacturing-office-entrance-main",
+      "name": "Manufacturing Office",
+      "gapM": 24.9,
+      "doorUnconfirmed": false
+    },
+    "gso": {
+      "entranceId": "gso-office-entrance-main",
+      "name": "GSO Office",
+      "gapM": 22.3,
+      "doorUnconfirmed": false
+    },
+    "womens-dorm": {
+      "entranceId": "womens-dorm-entrance-main",
+      "name": "Women's Dormitory",
+      "gapM": 24.0,
+      "doorUnconfirmed": false
+    },
+    "rb2": {
+      "entranceId": "research-building-2-entrance-main",
+      "name": "Research Building 2",
+      "gapM": 10.6,
+      "doorUnconfirmed": true,
+      "nodeId": "p-442.186-980.723"
+    },
+    "rb1": {
+      "entranceId": "research-building-1-entrance-main",
+      "name": "Research Building 1",
+      "gapM": 10.2,
+      "doorUnconfirmed": true,
+      "nodeId": "p-405.188-1024.25"
+    },
+    "binhi": {
+      "entranceId": "binhi-entrance-main",
+      "name": "BINHI",
+      "gapM": 3.5,
+      "doorUnconfirmed": false,
+      "nodeId": "p-295-1117"
+    },
+    "commercial": {
+      "entranceId": "commercial-building-entrance-main",
+      "name": "Commercial Building / URGP / Printing Press",
+      "gapM": 2.6,
+      "doorUnconfirmed": false,
+      "nodeId": "p-381.066-1068.65"
+    },
+    "coop": {
+      "entranceId": "coop-entrance-main",
+      "name": "Coop Building",
+      "gapM": 0.0,
+      "doorUnconfirmed": false,
+      "nodeId": "p-524.15-910.787"
+    },
+    "cict-building": {
+      "entranceId": "cict-entrance-main",
+      "name": "CICT Building",
+      "gapM": 12.1,
+      "doorUnconfirmed": true,
+      "nodeId": "p-651-843"
+    },
+    "outline-entrancemaingate": {
+      "entranceId": "outline-entrancemaingate",
+      "name": "Main Gate",
+      "nodeId": "p-1138-417",
+      "doorUnconfirmed": true
+    },
+    "outline-entrancesecondgate": {
+      "entranceId": "outline-entrancesecondgate",
+      "name": "Second Gate",
+      "nodeId": "p-1320-720",
+      "doorUnconfirmed": true
+    },
+    "outline-entrancebackgate": {
+      "entranceId": "outline-entrancebackgate",
+      "name": "Back Gate",
+      "nodeId": "p-284-1167",
+      "doorUnconfirmed": true
+    },
+    "main-gate": {
+      "entranceId": "outline-entrancemaingate",
+      "name": "Main Gate",
+      "nodeId": "p-1138-417",
+      "doorUnconfirmed": true
+    }
+  }
+}

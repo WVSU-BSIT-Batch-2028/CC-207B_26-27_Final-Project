@@ -28,6 +28,8 @@ export interface BuildingOptions {
   /** Dataset `name` values of the selected building's polygons (gold outline). Empty = none. */
   highlight: string[];
   onBuildingTap: (b: Building) => void;
+  replay?: number;
+  onPointTap?: (point: { lng: number; lat: number }) => void;
 }
 
 const CAMPUS_SRC = "wf-campus", FILL = "wf-buildings";
@@ -92,6 +94,7 @@ export function useMapLibre(container: React.RefObject<HTMLDivElement | null>, p
       });
     }
     map.on("click", (e) => {
+      if (optsRef.current?.onPointTap) { optsRef.current.onPointTap({ lng: e.lngLat.lng, lat: e.lngLat.lat }); return; }
       const b = pickBuilding(map, e.point, e.lngLat, buildingsRef.current, [FILL]);
       if (b) optsRef.current?.onBuildingTap(b);
     });
@@ -139,6 +142,32 @@ export function useMapLibre(container: React.RefObject<HTMLDivElement | null>, p
       map.fitBounds(b, { padding: { top: 60, left: 60, right: 60, bottom: 110 }, maxZoom: 18.5, duration: 500 });
     }
   }, [route, pins]);
+
+  const replay = opts?.replay ?? 0;
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !route || route.length < 2) return;
+    const icon = document.createElement("span");
+    icon.className = "walking-arrow";
+    icon.textContent = "➤";
+    icon.setAttribute("aria-hidden", "true");
+    const marker = new maplibregl.Marker({ element: icon, rotationAlignment: "map" }).setLngLat(route[0]).addTo(map);
+    const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    let frame = 0;
+    const start = performance.now();
+    const duration = Math.max(1200, Math.min(12000, (route.length - 1) * 800));
+    const animate = (now: number) => {
+      const progress = Math.max(0, Math.min(1, (now - start) / duration)) * (route.length - 1);
+      const index = Math.min(Math.floor(progress), route.length - 2);
+      const fraction = progress - index;
+      const [lng, lat] = route[index], [nextLng, nextLat] = route[index + 1];
+      marker.setLngLat([lng + (nextLng - lng) * fraction, lat + (nextLat - lat) * fraction]);
+      marker.setRotation(Math.atan2(lat - nextLat, (nextLng - lng) * Math.cos(lat * Math.PI / 180)) * 180 / Math.PI);
+      if (progress < route.length - 1) frame = requestAnimationFrame(animate);
+    };
+    if (reduced) animate(start + duration); else frame = requestAnimationFrame(animate);
+    return () => { cancelAnimationFrame(frame); marker.remove(); };
+  }, [route, replay]);
 
   const highlightKey = (opts?.highlight ?? []).join("|");
   useEffect(() => {

@@ -26,7 +26,7 @@ const clean = (s: string) => s.replace(/[*,()\\]/g, " ").trim();
 
 // ---- Places ------------------------------------------------------------------------------
 interface Row {
-  id: string; kind: Place["kind"]; name: string; short_name: string | null; room_code: string | null; room_label?: string | null;
+  id: string; kind: Place["kind"]; name: string; short_name: string | null; room_code: string | null; room_label?: string | null; aka?: string[] | null;
   floor: number | null; parent_id: string | null; lng: number | null; lat: number | null;
   status: Place["status"]; source: string | null; parent?: Row | null;
 }
@@ -51,8 +51,11 @@ export async function liveSearch(q: string): Promise<PlaceView[]> {
   if (looksLikeRoomCode(trimmed)) {
     return (await places(`room_code=eq.${encodeURIComponent(normalizeRoomCode(trimmed))}`)).map(toView);
   }
-  const n = encodeURIComponent(clean(trimmed));
-  return (await places(`or=(name.ilike.*${n}*,short_name.ilike.${n})&limit=25`)).map(toView);
+  const n = clean(trimmed).toLocaleLowerCase();
+  const direct = await places(`or=(name.ilike.*${encodeURIComponent(n)}*,short_name.ilike.${encodeURIComponent(n)})&limit=25`);
+  if (direct.length > 0) return direct.map(toView);
+  const rows = await places("order=id.asc&limit=500");
+  return rows.filter((row) => [row.room_label, ...(row.aka ?? [])].some((label) => label?.toLocaleLowerCase().includes(n))).slice(0, 25).map(toView);
 }
 
 export async function liveGetPlace(id: string): Promise<PlaceView | null> {
@@ -167,7 +170,7 @@ interface PlanRow { id: string; building_id: string; floor: number; label: strin
  */
 export const storageUrl = (u: string) => (/^(https?:)?\/\//.test(u) || u.startsWith("/") ? u : `${url}/storage/v1/object/public/${u.replace(/^\/+/, "")}`);
 const toPlan = (f: PlanRow): FloorPlan => ({
-  id: f.id, buildingId: f.building_id, floor: f.floor, label: f.label ?? undefined, imageUrl: storageUrl(f.image_url),
+  id: f.id, buildingId: f.building_id, floor: f.floor ?? null, label: f.label ?? undefined, imageUrl: storageUrl(f.image_url),
   width: f.width_px ?? undefined, height: f.height_px ?? undefined,
 });
 interface SpotRow { id: string; floor_plan_id: string; place_id: string; label: string; shape: RoomSpot["shape"]; x: number; y: number; w: number | null; h: number | null; points: [number, number][] | null }
@@ -188,8 +191,8 @@ export async function liveCampus(): Promise<CampusPaths> {
   const [entrances, nodes, edges, floorPlans, roomSpots] = await Promise.all([
     // select=* so position_source (proposed 0008) is picked up once it exists; until then every row is "survey".
     get<{ id: string; building_id: string; name: string; lng: number; lat: number; node_id: string | null; position_source?: string | null }[]>(`entrances?select=*&${v}`),
-    get<{ id: string; lng: number; lat: number }[]>(`walk_nodes?select=id,lng,lat&${v}`),
-    get<{ id: string; from_node: string; to_node: string; length_m: number | null }[]>(`walk_edges?select=id,from_node,to_node,length_m&${v}`),
+    get<{ id: string; lng: number; lat: number; landmark?: string | null }[]>(`walk_nodes?select=*&${v}`),
+    get<{ id: string; from_node: string; to_node: string; length_m: number | null; pedestrian_access?: string | null; way_name?: string | null; access_note?: string | null }[]>(`walk_edges?select=*&${v}`),
     // select=* so the 0007 width_px/height_px columns are picked up once they exist.
     get<PlanRow[]>(`floor_plans?select=*&${v}`),
     liveRoomSpots(),
@@ -199,8 +202,9 @@ export async function liveCampus(): Promise<CampusPaths> {
       id: e.id, buildingId: e.building_id, name: e.name, lng: e.lng, lat: e.lat, nodeId: e.node_id ?? undefined,
       positionSource: e.position_source === "map_estimate" ? "map_estimate" : "survey",
     })),
-    nodes,
-    edges: edges.map((e) => ({ id: e.id, from: e.from_node, to: e.to_node, lengthM: e.length_m ?? undefined })),
+    nodes: nodes.map((n) => ({ ...n, landmark: n.landmark ?? undefined })),
+    edges: edges.map((e) => ({ id: e.id, from: e.from_node, to: e.to_node, lengthM: e.length_m ?? undefined,
+      access: e.pedestrian_access ?? undefined, wayName: e.way_name ?? undefined, accessNote: e.access_note ?? undefined })),
     floorPlans: floorPlans.map(toPlan),
     roomSpots,
   };

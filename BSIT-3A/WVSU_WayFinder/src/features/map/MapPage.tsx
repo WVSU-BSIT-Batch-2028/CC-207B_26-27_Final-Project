@@ -8,7 +8,7 @@ import { DataBadge } from "../../components/PlaceCard";
 import { PinIcon, RouteIcon } from "../../components/Icons";
 import { getBuilding, getCampusPaths, getPlace, listPlaces } from "../../lib/data";
 import { accuracyLabel, CAMPUS_CENTER, CAMPUS_RADIUS_M, failureText, getLocation, type Fix, type LocationFailure } from "../../lib/location";
-import { distanceM, entrancesOf } from "../../lib/routing/graph";
+import { distanceM, entrancesOf, walkingInstructions } from "../../lib/routing/graph";
 import { prefixPointer } from "../../lib/campus/resolve";
 import { roomDisplay } from "../../lib/search";
 import { APPROX_ENTRANCE_LABEL, planTrip, POOR_ACCURACY_M, type NearBuilding, type TripDest, type TripStart } from "../../lib/trip/plan";
@@ -52,12 +52,15 @@ export default function MapPage() {
   const dest = useAsync(`dest:${to}`, async () => (to && !isMapKey(to) ? getPlace(to) : none));
   const paths = useAsync("paths", getCampusPaths);
   const all = useAsync("all-places", listPlaces);
-  const start = useAsync(`start:${from}`, async () => (from && from !== "gps" && !isMapKey(from) ? getPlace(from) : none));
+  const start = useAsync(`start:${from}`, async () => (from && from !== "gps" && from !== "pin" && !isMapKey(from) ? getPlace(from) : none));
 
   const [fix, setFix] = useState<Fix | null>(null);
   const [locFail, setLocFail] = useState<LocationFailure | null>(null);
   const [locating, setLocating] = useState(false);
-  const [picker, setPicker] = useState(false);
+  const [picker, setPicker] = useState<"start" | "destination" | null>(null);
+  const [pickingPin, setPickingPin] = useState(false);
+  const [pin, setPin] = useState<{ lng: number; lat: number } | null>(null);
+  const pickPin = () => { setPickingPin(true); setPin(null); };
   // Where the fix lies on the map: the outline containing it, and every outline its accuracy circle reaches.
   const [fixAt, setFixAt] = useState<{ inside?: string; nearby: NearBuilding[] }>({ nearby: [] });
 
@@ -117,7 +120,7 @@ export default function MapPage() {
   /** A start the student chose (picker or "I’m at …"): any pending or earlier GPS fix is dropped. */
   function startAt(id: string, closeCard = false) {
     locRequest.current++;
-    setPicker(false); setLocating(false); setFix(null); setLocFail(null); setFixAt({ nearby: [] });
+    setPicker(null); setLocating(false); setFix(null); setLocFail(null); setFixAt({ nearby: [] });
     setFrom(id, closeCard);
   }
 
@@ -137,7 +140,7 @@ export default function MapPage() {
   const offCampus = fix ? distanceM(fix, CAMPUS_CENTER) > CAMPUS_RADIUS_M : false;
 
   const tripDest: TripDest | null = destView ? { kind: "place", view: destView } : destMappedOnly ? { kind: "mapped", name: destMappedOnly.name } : null;
-  const tripStart: TripStart = from === "gps" ? { kind: "gps", fix, failure: locFail ?? undefined, insideBuildingId: fixAt.inside, nearby: fixAt.nearby }
+  const tripStart: TripStart = from === "gps" ? { kind: "gps", fix, failure: locFail ?? undefined, insideBuildingId: fixAt.inside, nearby: fixAt.nearby, requireExactNode: true }
     : startView ? { kind: "place", view: startView }
     : startMappedOnly ? { kind: "mapped", name: startMappedOnly.name }
     : { kind: "none" };
@@ -146,9 +149,10 @@ export default function MapPage() {
     [tripDest?.kind === "place" ? tripDest.view.place.id : tripDest?.name, from, fix, locFail, fixAt, startView?.place.id, startMappedOnly?.key, campus]);
   const destBuilding = trip?.destBuilding;
   const plan = trip?.route && trip.entrance ? { route: trip.route, entrance: trip.entrance } : null;
-  const routeProblem = trip && !plan ? trip.message ?? null : null;
+  const routeProblem = from === "pin" ? "Walking route unavailable. A walkable connection from this pin could not be established." : trip && !plan ? trip.message ?? null : null;
   const indoor = trip?.indoor;
   const destName = destBuilding?.name ?? destView?.place.name ?? destShape?.name;
+  const [replay, setReplay] = useState(0);
   const [planOpen, setPlanOpen] = useState(false);
   useEffect(() => setPlanOpen(false), [to]);
 
@@ -165,14 +169,18 @@ export default function MapPage() {
     if (approx) out.push({ id: approx.id, lng: approx.lng, lat: approx.lat, kind: "approx-entrance", title: APPROX_ENTRANCE_LABEL });
     if (destPoint?.lng !== undefined && destPoint.lat !== undefined) out.push({ id: "dest", lng: destPoint.lng, lat: destPoint.lat, kind: "dest", title: `Destination: ${destName}` });
     if (from === "gps" && fix) out.push({ id: "start", lng: fix.lng, lat: fix.lat, kind: "here", title: "You are here" });
+    else if (pin && (from === "pin" || pickingPin)) out.push({ id: "start", ...pin, kind: "start", title: "Picked start" });
     else {
       const sp = startView ? pointOf(startView) : undefined;
-      if (sp?.lng !== undefined && sp.lat !== undefined) out.push({ id: "start", lng: sp.lng, lat: sp.lat, kind: "start", title: "Start" });
+      if (plan?.route.coords[0]) {
+        const [lng, lat] = plan.route.coords[0];
+        out.push({ id: "start", lng, lat, kind: "start", title: "Start entrance" });
+      } else if (sp?.lng !== undefined && sp.lat !== undefined) out.push({ id: "start", lng: sp.lng, lat: sp.lat, kind: "start", title: "Start" });
       else if (startShape) out.push({ id: "start", ...centerOf(startShape), kind: "start", title: "Start" });
     }
     return out;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [places, campus, destBuilding?.id, destPoint?.lng, destPoint?.lat, destName, from, fix, startView, startShape?.key, plan === null, trip?.approxEntrance?.id]);
+  }, [places, campus, destBuilding?.id, destPoint?.lng, destPoint?.lat, destName, from, fix, startView, startShape?.key, pin, pickingPin, plan === null, trip?.approxEntrance?.id]);
 
   const setSelRef = useRef(setSel);
   setSelRef.current = setSel;
@@ -203,6 +211,8 @@ export default function MapPage() {
   const { basemapFailed, mapError, buildings, reveal } = useMapLibre(container, pins, plan?.route.coords ?? null, {
     highlight,
     onBuildingTap: (b) => setSelRef.current(b.key),
+    replay,
+    onPointTap: pickingPin ? setPin : undefined,
   });
   useEffect(() => setMapBuildings(buildings), [buildings]);
 
@@ -239,9 +249,15 @@ export default function MapPage() {
     <section className="map-page">
       <h1 className="page-title">Campus Map</h1>
       <SearchBar />
+      <a className="inline-link small" href="/campus-preview.html#/map">Open local campus preview</a>
       {demo && <Notice>Supabase is not configured. Showing DEMO places and walkways, not official WVSU information.</Notice>}
       {basemapFailed && !mapError && <Notice tone="info">{hasMapTiler ? "MapTiler basemap unavailable." : "No MapTiler key set."} Showing the campus overlay only.</Notice>}
       {mapError && <Notice>{mapError}</Notice>}
+      {pickingPin && <div className="actions">
+        <p role="status">{pin ? "Start pin placed." : "Tap or click the map to place your start."}</p>
+        <button className="btn primary" disabled={!pin} onClick={() => { startAt("pin"); setPickingPin(false); }}>Use this point</button>
+        <button className="btn ghost" onClick={() => { setPickingPin(false); setPin(null); }}>Cancel</button>
+      </div>}
 
       <div className="map-layout">
         <div className="map-wrap"><div ref={container} className="map" data-testid="map" /></div>
@@ -263,7 +279,8 @@ export default function MapPage() {
               {fix && offCampus && !gpsPoor && <Notice>You appear to be outside the campus.</Notice>}
               <div className="actions">
                 <button className="btn primary" onClick={useMyLocation} disabled={locating}>{locating ? "Locating…" : "Use my location"}</button>
-                <button className="btn ghost" onClick={() => setPicker(true)}>Choose starting point</button>
+                <button className="btn ghost" onClick={() => setPicker("start")}>Choose starting point</button>
+                <button className="btn ghost" disabled={pickingPin} onClick={pickPin}>Pick start on map</button>
               </div>
             </article>
           )}
@@ -272,6 +289,7 @@ export default function MapPage() {
             <article className="card dest-card" aria-label="Destination">
               <div className="card-head"><span className="kind"><PinIcon /> Destination</span>{destStatus ? <DataBadge status={destStatus} /> : <span className="badge unverified">Map only</span>}</div>
               <h2 className="place-name">{destName}</h2>
+              <button className="btn ghost" onClick={() => setPicker("destination")}>Change destination</button>
               {codePointer && "message" in codePointer && <p className="tbc" role="status">{codePointer.message}</p>}
               {indoor && destBuilding && <p className="muted small">Walk to this building, then go inside to {indoor.label}.</p>}
               {plan && <p className="muted small">Enter at: <strong>{plan.entrance.name}</strong></p>}
@@ -303,33 +321,49 @@ export default function MapPage() {
 
           {to && (destView || destMappedOnly) && (
             <article className="card route-card" aria-label="Directions">
-              <div className="card-head"><span className="kind"><RouteIcon /> Walking route</span></div>
-              {plan ? (
-                <p className="route-summary"><strong>{plan.route.minutes} min</strong> walk · {Math.round(plan.route.meters)} m <span className="muted small">(≈ estimate at 1.2 m/s, verified walkways only)</span></p>
-              ) : routeProblem ? <p className="muted">{routeProblem}</p> : paths.state === "loading" ? <p className="muted">Loading walkways…</p> : null}
+              <div className="card-head"><span className="kind"><RouteIcon /> {plan && !demo ? "Verified walking directions" : "Walking directions"}</span></div>
+              {plan?.route.coords.length === 1 ? <p>Arrive at the shared entrance.</p> : plan ? (
+                <>
+                  <p className="route-summary"><strong>{plan.route.minutes} min</strong> walk · {Math.round(plan.route.meters)} m <span className="muted small">(≈ estimate at 1.2 m/s)</span></p>
+                  <button className="btn ghost" onClick={() => setReplay((n) => n + 1)}>Replay</button>
+                  <details><summary>Walking steps</summary>
+                    <ol>
+                      <li>Start at the marked entrance</li>
+                      {walkingInstructions(plan.route).map((instruction, index) => <li key={index}>{instruction}</li>)}
+                      <li>Enter at {plan.entrance.name}</li>
+                    </ol>
+                  </details>
+                </>
+              ) : routeProblem ? <p className="muted">{from && trip && ["no-building", "no-entrance", "no-path", "start-no-entrance", "gps-off-walkway"].includes(trip.status) && from !== "pin" && <strong>Walking route unavailable. </strong>}{routeProblem}</p> : paths.state === "loading" ? <p className="muted">Loading walkways…</p> : null}
               {trip?.status === "gps-confirm" && destBuilding && (
                 <div className="actions" role="group" aria-label="Confirm where you are">
                   <button className="btn primary" onClick={() => startAt(destBuilding.id)}>I’m at {destBuilding.name}</button>
                   {(trip.confirmChoices ?? []).map((c) => (
                     <button key={c.placeId} className="btn ghost" onClick={() => startAt(c.placeId)}>I’m at {c.name}</button>
                   ))}
-                  <button className="btn ghost" onClick={() => setPicker(true)}>Somewhere else</button>
+                  <button className="btn ghost" onClick={() => setPicker("start")}>Somewhere else</button>
                 </div>
               )}
 
+              {from && from !== "gps" && from !== "pin" && (startView || startMappedOnly) &&
+                <button className="btn ghost" onClick={() => {
+                  const target = trip?.startBuilding?.id ?? startView?.parent?.id ?? startView?.place.id ?? from;
+                  navigate(`/map?${new URLSearchParams({ to: target, from: destBuilding?.id ?? to })}`);
+                }}>Swap</button>}
               <h3 className="sub-label">Starting from</h3>
               <p className="start-line">
                 {from === "gps" && fix ? <>You are here · accuracy ±{Math.round(fix.accuracy)} m <span className={`badge acc-${accuracyLabel(fix.accuracy).toLowerCase()}`}>{accuracyLabel(fix.accuracy)}</span></>
                   : startView ? <><strong>{startView.place.kind === "room" ? roomDisplay(startView.place) : startView.place.name}</strong>{startView.parent ? ` · ${startView.parent.name}` : ""}</>
                   : startMappedOnly ? <><strong>{startMappedOnly.name}</strong> <span className="muted small">(map only)</span></>
-                  : <span className="muted">Not set</span>}
+                  : <span className="muted">{from === "pin" ? "Point on the map" : "Not set"}</span>}
               </p>
               {locFail && <Notice>{failureText[locFail]} Choose a starting building or room instead.</Notice>}
               {fix && gpsPoor && <Notice>GPS accuracy is poor (±{Math.round(fix.accuracy)} m). Choose a starting building or room for reliable directions.</Notice>}
               {fix && offCampus && !gpsPoor && <Notice>You appear to be outside the campus. Choose a starting building or room.</Notice>}
               <div className="actions">
                 <button className="btn primary" onClick={useMyLocation} disabled={locating}>{locating ? "Locating…" : "Use my location"}</button>
-                <button className="btn ghost" onClick={() => setPicker(true)}>Choose starting point</button>
+                <button className="btn ghost" onClick={() => setPicker("start")}>Choose starting point</button>
+                <button className="btn ghost" disabled={pickingPin} onClick={pickPin}>Pick start on map</button>
               </div>
             </article>
           )}
@@ -343,7 +377,8 @@ export default function MapPage() {
       {planOpen && indoor?.plan && destBuilding && (
         <FloorPlanViewer plans={indoor.plans} building={destBuilding.name} highlight={indoor.spot} onClose={() => setPlanOpen(false)} />
       )}
-      {picker && <StartPicker places={places} mapBuildings={shapeList} onClose={() => setPicker(false)} onPick={startAt} />}
+      {picker && <StartPicker destination={picker === "destination"} places={places} mapBuildings={shapeList}
+        onClose={() => setPicker(null)} onPick={picker === "start" ? startAt : (id) => { setPicker(null); directionsTo(id); }} />}
     </section>
   );
 }

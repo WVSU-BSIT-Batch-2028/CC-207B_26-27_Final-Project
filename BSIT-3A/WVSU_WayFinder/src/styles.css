@@ -289,3 +289,5 @@ a { color: inherit; text-decoration: none; }
   .content:has(.directory), .content:has(.map-page), .content:has(.home), .content:has(.process-detail) { max-width: 1180px; }
   .sheet-backdrop { align-items: center; } .sheet { border-radius: 18px; }
 }
+
+.walking-arrow { color: #1d3f8c; background: #fff; border: 2px solid #1d3f8c; border-radius: 50%; width: 28px; height: 28px; display: grid; place-items: center; pointer-events: none; }

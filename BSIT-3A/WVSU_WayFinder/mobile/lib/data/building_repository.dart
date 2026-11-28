@@ -18,8 +18,8 @@ class BuildingDetails {
     required List<int> featureIds,
   })  : offices = (children.where((c) => c.kind == 'office').toList()..sort(_byLabel)),
         rooms = (children.where((c) => c.kind == 'room').toList()..sort(_byLabel)),
-        floorPlans = ([...floorPlans]..sort((a, b) => a.floor.compareTo(b.floor))),
-        floors = ({for (final c in children) if (c.floor != null) c.floor!, for (final f in floorPlans) f.floor}.toList()..sort()),
+        floorPlans = ([...floorPlans]..sort((a, b) => (a.floor ?? 0).compareTo(b.floor ?? 0))),
+        floors = ({for (final c in children) if (c.floor != null) c.floor!, for (final f in floorPlans) if (f.floor != null) f.floor!}.toList()..sort()),
         featureIds = (featureIds.toSet().toList()..sort());
 
   final Place place;

@@ -36,3 +36,19 @@ flutter:
     - assets/demo/building_links.json
     - assets/demo/floorplan-cict-2.png
     - assets/room_prefixes.json
+    - assets/wf/
+    - assets/wf/buildings/
+    - assets/wf/blueprints/
+    - assets/wf/floors/
+
+  fonts:
+    - family: Signika
+      fonts:
+        - asset: assets/wf/fonts/Signika.ttf
+    - family: Fira Sans
+      fonts:
+        - asset: assets/wf/fonts/FiraSans-Regular.ttf
+        - asset: assets/wf/fonts/FiraSans-SemiBold.ttf
+          weight: 600
+        - asset: assets/wf/fonts/FiraSans-Bold.ttf
+          weight: 700

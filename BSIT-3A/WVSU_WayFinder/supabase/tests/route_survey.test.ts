@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 // Each test builds a fresh Postgres with all migrations; under a full parallel run that can exceed the defaults.
 vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 });
+import { routeBetween, walkingTurns } from "../../src/lib/routing/graph";
 import { planTrip } from "../../src/lib/trip/plan";
 import type { CampusPaths, Place, PlaceView } from "../../src/lib/types";
 
@@ -118,4 +119,83 @@ describe("route survey: Main Gate → Quezon Hall", () => {
     expect(first).toContain(`'${shared}'`);
     expect(second).toContain(`'${shared}'`);
   });
+});
+
+describe("explicit campus survey endpoints", () => {
+  const survey = (first: string, last: string) => HEADER.trimEnd() + ",building_id,entrance_id\n" + [
+    `1,${first},start,Start,10.713100,122.561400,4,3,,test,2026-11-28,TEST-ONLY,bldg-${first},ent-${first}`,
+    "2,shared-bend-one,turn,,10.713200,122.561420,4,3,,test,2026-11-28,TEST-ONLY,,",
+    "3,shared-bend-two,turn,,10.713220,122.561320,4,3,,test,2026-11-28,TEST-ONLY,,",
+    `4,${last},entrance,Arrival,10.713420,122.561500,4,3,,test,2026-11-28,TEST-ONLY,bldg-${last},ent-${last}`,
+  ].join("\n") + "\n";
+
+  it("imports both entrances idempotently, reuses a segment and routes more than one pair", async () => {
+    const first = convert(survey("cict-building", "quezon-hall"), "synthetic-campus");
+    const second = convert(survey("dentistry", "administration").replace("10.713100,122.561400", "10.713110,122.561450")
+      .replace("10.713420,122.561500", "10.713430,122.561530"), "synthetic-second");
+    const { db } = await campus(false);
+    try {
+      await db.exec("reset role");
+      await db.exec(`insert into places (id, kind, name, status) values
+        ('bldg-cict-building','building','CICT Building','verified'),
+        ('bldg-dentistry','building','Dentistry','verified'),
+        ('bldg-administration','building','Administration','verified')`);
+      await db.exec(first);
+      await db.exec(first);
+      await db.exec(second);
+      await db.exec("set role anon");
+      expect((await db.query("select id from walk_edges")).rows).toEqual([]);
+      await db.exec("reset role");
+      await db.exec(uncomment(first, "-- Publish"));
+      await db.exec(uncomment(second, "-- Publish"));
+      await db.exec("set role anon");
+      const graph: CampusPaths = {
+        nodes: (await db.query<CampusPaths["nodes"][number]>("select id,lng,lat from walk_nodes")).rows,
+        edges: (await db.query<CampusPaths["edges"][number]>('select id,from_node as "from",to_node as "to" from walk_edges')).rows,
+        entrances: (await db.query<CampusPaths["entrances"][number]>('select id,building_id as "buildingId",name,lng,lat,node_id as "nodeId" from entrances')).rows,
+        floorPlans: [], roomSpots: [],
+      };
+      expect(graph.edges).toHaveLength(5);
+      expect(graph.nodes).toHaveLength(7); // Includes the isolated Coop fixture.
+      expect(graph.entrances).toHaveLength(5);
+      const pilotTrip = routeBetween(graph, { buildingId: "bldg-cict-building" }, "bldg-quezon-hall")!;
+      expect(pilotTrip.route.nodeIds).toEqual(["n-cict-building", "n-shared-bend-one", "n-shared-bend-two", "n-quezon-hall"]);
+      expect(walkingTurns(pilotTrip.route.coords).map((s) => s.instruction)).toEqual(["Turn left", "Turn right"]);
+      expect(routeBetween(graph, { buildingId: "bldg-quezon-hall" }, "bldg-cict-building")?.route.nodeIds)
+        .toEqual([...pilotTrip.route.nodeIds].reverse());
+      expect(routeBetween(graph, { buildingId: "bldg-dentistry" }, "bldg-administration")?.route.nodeIds)
+        .toEqual(["n-dentistry", "n-shared-bend-one", "n-shared-bend-two", "n-administration"]);
+      expect(routeBetween(graph, { buildingId: "bldg-coop" }, "bldg-quezon-hall")).toBeNull();
+    } finally { await db.close(); }
+  });
+
+  it("requires stable IDs on both endpoints and unique point IDs", () => {
+    expect(() => convert(survey("cict-building", "quezon-hall").replace("bldg-cict-building,", ","), "missing-building")).toThrow();
+    expect(() => convert(survey("cict-building", "quezon-hall").replace("shared-bend-two", "shared-bend-one"), "duplicate")).toThrow();
+  });
+});
+
+it("stores synthetic evidence and direction while excluding unknown links from publication", async () => {
+  const header = HEADER.trimEnd() + ",building_id,entrance_id,segment_access,segment_evidence,way_name,landmark,access_note\n";
+  const survey = header + [
+    "1,gate-main,start,Test Main Gate,10.714640,122.563180,4,3,,test,2026-11-28,TEST-ONLY,landmark-entrance-main-gate,ent-gate-main,,,,Test scanner,",
+    "2,j-test-crossing,junction,,10.714250,122.563000,4,3,,test,2026-11-28,TEST-ONLY,,,forward,test-photo,Test Road,Test sign,Yield at the crossing",
+    "3,qh-entrance-main,entrance,Test QH door,10.713700,122.562800,4,3,,test,2026-11-28,TEST-ONLY,bldg-quezon-hall,ent-qh-entrance-main,unknown,TEST requires another field check,,,",
+  ].join("\n") + "\n";
+  const sql = convert(survey, "synthetic-evidence");
+  const { db } = await campus(false);
+  try {
+    await db.exec("reset role");
+    await db.exec(read("supabase/migrations/0008_walk_evidence.sql"));
+    await db.exec(sql);
+    await db.exec(sql);
+    expect((await db.query("select pedestrian_access, way_name, pedestrian_evidence from walk_edges order by id")).rows)
+      .toEqual([
+        { pedestrian_access: "forward", way_name: "Test Road", pedestrian_evidence: "test-photo" },
+        { pedestrian_access: "unknown", way_name: null, pedestrian_evidence: "TEST requires another field check" },
+      ]);
+    await db.exec(uncomment(sql, "-- Publish"));
+    await db.exec("set role anon");
+    expect((await db.query("select id from walk_edges")).rows).toEqual([{ id: "w-gate-main--j-test-crossing" }]);
+  } finally { await db.close(); }
 });

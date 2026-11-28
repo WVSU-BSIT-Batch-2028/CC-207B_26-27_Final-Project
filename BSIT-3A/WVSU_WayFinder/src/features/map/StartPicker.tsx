@@ -7,7 +7,8 @@ import type { Building } from "./buildings";
  * Choose a starting building, room or office record, or any building drawn on the campus map
  * (indoors, poor GPS, or no permission). A map building is picked as `map:<polygon id>`.
  */
-export default function StartPicker({ places, mapBuildings = [], onPick, onClose }: { places: PlaceView[]; mapBuildings?: Building[]; onPick: (id: string) => void; onClose: () => void }) {
+export default function StartPicker({ places, mapBuildings = [], onPick, onClose, destination = false }: { destination?: boolean; places: PlaceView[]; mapBuildings?: Building[]; onPick: (id: string) => void; onClose: () => void }) {
+  const title = destination ? "Choose destination" : "Choose starting point";
   const [q, setQ] = useState("");
   // Escape closes the picker (same as Close): the start stays as it was.
   useEffect(() => {
@@ -24,18 +25,18 @@ export default function StartPicker({ places, mapBuildings = [], onPick, onClose
   }, [mapBuildings, places, needle]);
   const usable = useMemo(
     () => places.filter((v) => v.place.kind === "building" || v.place.kind === "room" || v.place.kind === "office")
-      .filter((v) => (v.place.lng !== undefined || v.parent?.lng !== undefined) || v.place.kind === "building")
+      .filter((v) => destination || (v.place.lng !== undefined || v.parent?.lng !== undefined) || v.place.kind === "building")
       .filter((v) => `${v.place.name} ${v.place.roomCode ?? ""} ${v.place.roomLabel ?? ""} ${v.parent?.name ?? ""}`.toLowerCase().includes(needle)),
-    [places, needle],
+    [places, needle, destination],
   );
   return (
     <div className="sheet-backdrop" onClick={onClose}>
-      <div className="sheet" role="dialog" aria-modal="true" aria-label="Choose starting point" onClick={(e) => e.stopPropagation()}>
+      <div className="sheet" role="dialog" aria-modal="true" aria-label={title} onClick={(e) => e.stopPropagation()}>
         <div className="sheet-head">
-          <h2>Choose starting point</h2>
+          <h2>{title}</h2>
           <button className="link-btn" onClick={onClose}>Close</button>
         </div>
-        <input className="sheet-search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Building, room code or office" aria-label="Filter starting points" autoFocus />
+        <input className="sheet-search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Building, room code or office" aria-label={destination ? "Filter destinations" : "Filter starting points"} autoFocus />
         {usable.length === 0 && mapped.length === 0 && <p className="muted">No building or room with a recorded location is available yet.</p>}
         <ul className="pick-list">
           {usable.map((v) => (

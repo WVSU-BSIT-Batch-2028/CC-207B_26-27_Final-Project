@@ -24,7 +24,7 @@ export type TripStart =
    * insideBuildingId: the building record whose map outline contains the fix (a polygon test, not a walkway).
    * nearby: every drawn outline the accuracy circle reaches, with its linked record id if any.
    */
-  | { kind: "gps"; fix: Fix | null; failure?: LocationFailure; insideBuildingId?: string; nearby?: NearBuilding[] };
+  | { kind: "gps"; fix: Fix | null; failure?: LocationFailure; insideBuildingId?: string; nearby?: NearBuilding[]; requireExactNode?: boolean };
 
 export interface NearBuilding { name: string; placeId?: string }
 
@@ -96,10 +96,9 @@ export function indoorStep(dest: PlaceView, building: Place | undefined, campus:
   const p = dest.place;
   if (p.kind === "building" || p.kind === "landmark") return undefined;
   const label = p.kind === "room" ? roomDisplay(p) : p.name;
-  if (p.floor === undefined) return { label, plans: [], note: "Floor not recorded yet." };
-  if (!campus || !building) return { label, floor: p.floor, plans: [] };
-  const plans = campus.floorPlans.filter((f) => f.buildingId === building.id && f.floor === p.floor);
-  if (!plans.length) return { label, floor: p.floor, plans, note: "No floor plan is available for this floor." };
+  if (!campus || !building) return { label, floor: p.floor, plans: [], note: p.floor === undefined ? "Floor not recorded yet." : undefined };
+  const plans = campus.floorPlans.filter((f) => f.buildingId === building.id && f.floor === (p.floor ?? null));
+  if (!plans.length) return { label, floor: p.floor, plans, note: p.floor === undefined ? "Floor not recorded yet." : "No floor plan is available for this floor." };
   const spot = campus.roomSpots.find((s) => s.placeId === p.id && plans.some((f) => f.id === s.floorPlanId));
   const plan = spot ? plans.find((f) => f.id === spot.floorPlanId) : plans[0];
   return { label, floor: p.floor, plans, plan, spot, note: spot ? undefined : `${label} isn’t marked on this floor plan yet.` };
@@ -143,7 +142,7 @@ export function planTrip(dest: TripDest, start: TripStart, campus: CampusPaths |
       if (start.fix.accuracy > POOR_ACCURACY_M) return { ...base, status: "gps-poor" };
       if (distanceM(start.fix, CAMPUS_CENTER) > CAMPUS_RADIUS_M) return { ...base, status: "gps-off-campus" };
       const node = snapToNode(campus, start.fix);
-      if (!node) return { ...base, status: "gps-off-walkway", message: "You’re not near a verified walkway. Choose a starting building or room instead." };
+      if (!node || (start.requireExactNode && node.meters > 0)) return { ...base, status: "gps-off-walkway", message: start.requireExactNode ? "Your location cannot be connected to a verified walkway. Choose a starting building or room instead." : "You’re not near a verified walkway. Choose a starting building or room instead." };
       const r = routeBetween(campus, { nodeId: node.node.id }, destBuilding.id);
       return r ? { ...base, status: "route", route: r.route, entrance: r.entrance } : noPath(base);
     }

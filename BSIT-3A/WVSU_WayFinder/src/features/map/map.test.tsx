@@ -104,7 +104,7 @@ describe("Campus Map (demo places + demo walkways)", () => {
     expect(loc.current).toContain("to=room-demo-cb-203");
   });
 
-  it("good GPS near a walkway → route from my location", async () => {
+  it("GPS near a walkway does not establish a walkable connection", async () => {
     Object.defineProperty(window, "isSecureContext", { value: true, configurable: true });
     Object.defineProperty(navigator, "geolocation", {
       configurable: true,
@@ -114,7 +114,7 @@ describe("Campus Map (demo places + demo walkways)", () => {
     await screen.findByRole("article", { name: "Destination" });
     await userEvent.click(screen.getByRole("button", { name: "Use my location" }));
     expect(await screen.findByText("Good")).toBeInTheDocument();
-    expect(await within(screen.getByRole("article", { name: "Directions" })).findByText(/min$/)).toBeInTheDocument();
+    expect(await within(screen.getByRole("article", { name: "Directions" })).findByText(/cannot be connected to a verified walkway/)).toBeInTheDocument();
     expect(screen.getByText(/You are here · accuracy/)).toBeInTheDocument();
   });
 
