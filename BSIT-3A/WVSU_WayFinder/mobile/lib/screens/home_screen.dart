@@ -150,6 +150,7 @@ class _NextClassCardState extends State<NextClassCard> {
                 const Text('Add your classes once to get the next room and directions.', style: TextStyle(color: muted)),
                 const SizedBox(height: 10),
                 SizedBox(width: double.infinity, child: FilledButton(onPressed: () => context.go('/schedule/new'), child: const Text('Add my schedule'))),
+                TextButton(onPressed: () => context.go('/schedule/import'), child: const Text('Upload schedule')),
               ]),
             ),
           );

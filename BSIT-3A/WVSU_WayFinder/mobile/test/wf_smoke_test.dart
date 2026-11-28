@@ -103,6 +103,20 @@ void main() {
     expect(find.text('Replay'), findsOneWidget);
     expect(find.text('Test Quezon Hall door'), findsOneWidget);
   });
+  testWidgets('changing destination keeps the start and red-line preview', (t) async {
+    await open(t, '/map/route?from=cict-building&to=quezon-hall&preview=1');
+    await t.tap(find.text('Change destination'));
+    await t.pumpAndSettle();
+    await t.enterText(find.byType(TextField), 'College of Dentistry');
+    await t.testTextInput.receiveAction(TextInputAction.search);
+    await t.pumpAndSettle();
+    await t.tap(find.text('College of Dentistry').first);
+    await t.pumpAndSettle();
+    expect(find.text('Route preview'), findsOneWidget);
+    expect(find.text('CICT Building'), findsOneWidget);
+    expect(find.text('Preview walk'), findsOneWidget);
+  });
+
   testWidgets('class reminder banner shows over Home', (t) async {
     await open(t, '/home?returning=1');
     await t.pump(const Duration(seconds: 4));

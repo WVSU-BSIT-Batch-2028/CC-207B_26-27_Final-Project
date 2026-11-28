@@ -39,7 +39,7 @@ Widget backPill(BuildContext context, String label, {String? to}) => Material(co
       child: Row(mainAxisSize: MainAxisSize.min, children: [const Icon(Ic.back, color: C.navy2), Text(label, style: const TextStyle(fontFamily: T.ui, fontWeight: FontWeight.w700, fontSize: 15, color: C.navy2))]))));
 
 /* ---------- 18–19 campus map + search ---------- */
-class MapHomeScreen extends StatefulWidget { const MapHomeScreen({super.key, this.q = '', this.guest = false, this.focus = false, this.routeFrom}); final String? routeFrom; final String q; final bool guest, focus; @override State<MapHomeScreen> createState() => _MapHomeState(); }
+class MapHomeScreen extends StatefulWidget { const MapHomeScreen({super.key, this.q = '', this.guest = false, this.focus = false, this.routeFrom, this.routePreview = false}); final String? routeFrom; final bool routePreview; final String q; final bool guest, focus; @override State<MapHomeScreen> createState() => _MapHomeState(); }
 class _MapHomeState extends State<MapHomeScreen> {
   late final tc = TextEditingController(text: widget.q);
   @override void initState() { super.initState(); if (widget.guest) context.wfr.signed = false; }
@@ -48,17 +48,18 @@ class _MapHomeState extends State<MapHomeScreen> {
     final s = context.wf, d = s.data, q = widget.q.trim().toLowerCase();
     final results = <(String, String, String, bool)>[];
     final routeFrom = widget.routeFrom;
+    final preview = widget.routePreview ? '&preview=1' : '';
     if (q.isNotEmpty) {
       final needle = normalizePlace(q);
       d.places.forEach((id, pl) {
         final name = pl['name'] as String;
         if ([name, ...(pl['aka'] as List? ?? [])].whereType<String>().any((v) => normalizePlace(v).contains(needle))) {
-          results.add((name, 'Building', routeFrom == null ? '/map/place/$id' : _routeHref(routeFrom, id), normalizePlace(name) == needle));
+          results.add((name, 'Building', routeFrom == null ? '/map/place/$id' : '${_routeHref(routeFrom, id)}$preview', normalizePlace(name) == needle));
         }
         (pl['rooms'] as Map? ?? {}).forEach((k, r) {
           if (matchesPlace(r as Map, pl as Map, q)) {
             final exact = [r['room_code'], r['label'], r['name']].whereType<String>().any((v) => normalizePlace(v) == needle);
-            results.add((roomTitle(r), '$name · ${floorLabel(r['floor'] as int?)}${r['rect'] == null ? ' · position not recorded' : ''}', routeFrom == null ? '/map/place/$id?room=${enc(k as String)}' : _routeHref(routeFrom, id, _destination(k as String, null)), exact));
+            results.add((roomTitle(r), '$name · ${floorLabel(r['floor'] as int?)}${r['rect'] == null ? ' · position not recorded' : ''}', routeFrom == null ? '/map/place/$id?room=${enc(k as String)}' : '${_routeHref(routeFrom, id, _destination(k as String, null))}$preview', exact));
           }
         });
       });
@@ -68,7 +69,7 @@ class _MapHomeState extends State<MapHomeScreen> {
       top: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         if (!s.signed) ...[Row(children: [backPill(context, 'Welcome', to: '/login'), const Spacer(), Btn('Sign in', small: true, onTap: () => context.go('/google'))]), const SizedBox(height: 8)],
         Material(elevation: 6, shadowColor: const Color(0x3C3C2800), borderRadius: BorderRadius.circular(16), child: TextField(controller: tc, autofocus: widget.focus, textInputAction: TextInputAction.search,
-          onSubmitted: (v) => context.replace('/map?q=${enc(v)}${routeFrom == null ? '' : '&routeFrom=${enc(routeFrom)}'}'), decoration: fieldDeco('Search buildings, rooms, offices', prefix: const Icon(Ic.search, color: C.navy2)).copyWith(enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: BorderSide.none)))),
+          onSubmitted: (v) => context.replace('/map?q=${enc(v)}${routeFrom == null ? '' : '&routeFrom=${enc(routeFrom)}'}$preview'), decoration: fieldDeco('Search buildings, rooms, offices', prefix: const Icon(Ic.search, color: C.navy2)).copyWith(enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: BorderSide.none)))),
         if (q.isNotEmpty) ...[const SizedBox(height: 8), ConstrainedBox(constraints: const BoxConstraints(maxHeight: 460), child: SingleChildScrollView(child: ListBox(hits.isEmpty
           ? [Padding(padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text('No place called “${widget.q}” yet', style: T.h3), const Text('Try a building name, a room like QH 1, or an office like Registrar.', style: T.small)]))]
           : [for (final h in hits) Row2(title: h.$1, sub: h.$2, to: h.$3)])))],
@@ -367,7 +368,7 @@ class _RouteScreenState extends State<RouteScreen> {
           Text(preview ? 'Route preview' : 'Walking directions', style: T.h2), const SizedBox(height: 8), Text(message, style: T.body), const SizedBox(height: 12),
           if (snapshot.hasError) Btn('Retry', kind: BK.outline, onTap: () => setState(() => loading = LiveCampusRepository(config).load())),
           Btn('Change start', kind: BK.outline, to: '/map/start?for=$to$query'),
-          Btn('Change destination', kind: BK.outline, to: '/map?focus=1&routeFrom=${enc(from)}'),
+          Btn('Change destination', kind: BK.outline, to: '/map?focus=1&routeFrom=${enc(from)}${preview ? '&preview=1' : ''}'),
           if (start != null && from != to) Btn('Swap', kind: BK.outline, to: '${_routeHref(to, from)}${preview ? '&preview=1' : ''}'),
           if (!preview && sketch != null)
             Btn('Open route preview', kind: BK.outline, to: '${_routeHref(from, to, query)}&preview=1'),
@@ -461,7 +462,7 @@ class _RouteState extends State<_RouteWalk> with SingleTickerProviderStateMixin 
             if (state != 'play') Row(children: [
               if (d.places[r['from']] != null) Expanded(child: Btn('Swap', kind: BK.outline, to: "${_routeHref(r['to'] as String, r['from'] as String)}${r['verified'] == true ? '' : '&preview=1'}")),
               const SizedBox(width: 8),
-              Expanded(child: Btn('Change destination', kind: BK.outline, to: '/map?focus=1&routeFrom=${enc(r['from'] as String)}')),
+              Expanded(child: Btn('Change destination', kind: BK.outline, to: '/map?focus=1&routeFrom=${enc(r['from'] as String)}${r['verified'] == true ? '' : '&preview=1'}')),
             ]),
             if (state != 'play') TextButton(onPressed: () => _showSteps(context), child: const Text('Walking steps')),
             if (state == 'play') Btn('Skip to entrance', kind: BK.outline, wide: true, onTap: () { a.value = 1; setState(() => state = 'done'); })

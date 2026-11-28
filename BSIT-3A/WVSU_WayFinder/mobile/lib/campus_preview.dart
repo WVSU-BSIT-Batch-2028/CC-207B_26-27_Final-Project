@@ -6,5 +6,5 @@ import 'wf/app.dart';
 /// The previous app (lib/app.dart, WayFinderApp) is kept for its tests and live-data code.
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  runApp(await WFApp.boot(initial: '/map/route?from=cict-building&to=quezon-hall&preview=1'));
+  runApp(await WFApp.boot(localPreview: true, initial: '/map/route?from=cict-building&to=quezon-hall&preview=1'));
 }

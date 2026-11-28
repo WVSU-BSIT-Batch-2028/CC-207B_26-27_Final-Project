@@ -186,7 +186,7 @@ it("stores synthetic evidence and direction while excluding unknown links from p
   const { db } = await campus(false);
   try {
     await db.exec("reset role");
-    await db.exec(read("supabase/migrations/0008_walk_evidence.sql"));
+    await db.exec(read("supabase/migrations/0009_walk_evidence.sql"));
     await db.exec(sql);
     await db.exec(sql);
     expect((await db.query("select pedestrian_access, way_name, pedestrian_evidence from walk_edges order by id")).rows)

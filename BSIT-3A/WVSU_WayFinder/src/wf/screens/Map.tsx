@@ -179,15 +179,16 @@ export function MapHome() {
     set((d) => { d.toast = `<b>${metaOf(name).full}</b><span> · no details recorded yet</span>`; }); };
   useEffect(() => { if (p.get("guest")) set((d) => { d.signed = false; }); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const routeFrom = p.get("routeFrom");
+  const previewMode = p.get("preview") === "1" ? "&preview=1" : "";
   const guest = !S.signed, raw = p.get("q") || "", q = raw.trim().toLowerCase();
   const results = q ? [
     ...Object.entries(W.places).filter(([, pl]: [string, any]) => [pl.name, ...(pl.aka ?? [])].some((s) => normalize(s).includes(normalize(q))))
-      .map(([id, pl]: [string, any]) => ({ name: pl.name as string, sub: "Building", href: routeFrom ? routeHref(routeFrom, id) : `/map/place/${id}`, exact: normalize(pl.name) === normalize(q) })),
+      .map(([id, pl]: [string, any]) => ({ name: pl.name as string, sub: "Building", href: routeFrom ? routeHref(routeFrom, id) + previewMode : `/map/place/${id}`, exact: normalize(pl.name) === normalize(q) })),
     ...Object.entries(W.places).flatMap(([pid, pl]: [string, any]) => Object.values(pl.rooms || {}).filter((r) => matchCatalogRoom(r, pl, q)).map((r: any) => ({ name: roomTitle(r) as string,
-      sub: `${pl.name} · ${floorLabel(r.floor)}${r.rect ? "" : " · position not recorded"}`, href: routeFrom ? routeHref(routeFrom, pid, r.id) : `/map/place/${pid}?room=${enc(r.id)}`,
+      sub: `${pl.name} · ${floorLabel(r.floor)}${r.rect ? "" : " · position not recorded"}`, href: routeFrom ? routeHref(routeFrom, pid, r.id) + previewMode : `/map/place/${pid}?room=${enc(r.id)}`,
       exact: [r.name, r.label, r.room_code].some((s) => s && normalize(s) === normalize(q)) }))),
   ].sort((a, b) => Number(b.exact) - Number(a.exact)) : [];
-  const submit = (e: FormEvent<HTMLFormElement>) => { e.preventDefault(); nav(`/map?q=${enc(String(new FormData(e.currentTarget).get("q") || ""))}${routeFrom ? `&routeFrom=${enc(routeFrom)}` : ""}`, { replace: true }); };
+  const submit = (e: FormEvent<HTMLFormElement>) => { e.preventDefault(); nav(`/map?q=${enc(String(new FormData(e.currentTarget).get("q") || ""))}${routeFrom ? `&routeFrom=${enc(routeFrom)}` : ""}${previewMode}`, { replace: true }); };
   return (
     <section className={`view${guest ? "" : " has-tabs"}`}>
       <div className="map-wrap home-map"><CampusMap overview={guest ? -99 : -38} pad={wide ? PANEL_PAD : undefined} reserve={wide ? [PANEL_KEEP] : [{ x: 0, y: 0, w: 9999, h: guest ? 124 : 70 }, { x: 0, y: -(guest ? 200 : 278), w: 9999, h: 400 }]} sel={pick} cat={cat} flyTo={fly} start={S.start ? { pt: startPt(S) } : null} startShape={S.start?.shape} onTapShape={go} onTapMap={() => setPick(null)} /></div>
@@ -589,7 +590,7 @@ export function RouteView() {
 function RouteChoices({ from, to, query, preview }: { from: string; to: string; query: string; preview: boolean }) {
   return <div className="route-actions">
     <Link className="btn outline" to={`/map/start?for=${to}${query}`}>Change start</Link>
-    <Link className="btn outline" to={`/map?focus=1&routeFrom=${enc(from)}`}>Change destination</Link>
+    <Link className="btn outline" to={`/map?focus=1&routeFrom=${enc(from)}${preview ? "&preview=1" : ""}`}>Change destination</Link>
     {W.places[from] && from !== to && <Link className="btn outline" to={`${routeHref(to, from)}${preview ? "&preview=1" : ""}`}>Swap</Link>}
   </div>;
 }
