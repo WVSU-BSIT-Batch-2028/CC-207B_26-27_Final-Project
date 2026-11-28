@@ -1,15 +1,13 @@
 // A student's phone: Back button, timetable upload (synthetic COR image), one class from add to delete,
 // and small screens with large text and the keyboard open. DEMO places; no network.
-import 'dart:io';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:image_picker/image_picker.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:wvsu_wayfinder/core/config.dart';
 import 'package:wvsu_wayfinder/core/time.dart';
 import 'package:wvsu_wayfinder/data/schedule.dart';
-import 'package:wvsu_wayfinder/screens/schedule_screens.dart';
+import 'package:wvsu_wayfinder/screens/import_schedule_screen.dart';
+import 'package:wvsu_wayfinder/data/schedule_import.dart';
 import 'package:wvsu_wayfinder/screens/shell.dart';
 
 import 'helpers.dart';
@@ -54,7 +52,7 @@ void main() {
   setUp(() => appClock = () => monday8am);
   tearDown(() {
     appClock = DateTime.now;
-    ScheduleScreen.debugPicker = null;
+    ImportScheduleScreen.debugImport = null;
 
   });
 
@@ -92,36 +90,20 @@ void main() {
     });
   });
 
-  testWidgets('timetable upload (synthetic COR image): pick, preview, enter classes, save, reopen after restart, private', (t) async {
-    final bytes = File('test/fixtures/synthetic-cor-timetable.png').readAsBytesSync();
-    ScheduleScreen.debugPicker = () async => XFile.fromData(bytes, name: 'cor.png', mimeType: 'image/png');
-    final store = await pumpApp(t, initial: '/schedule', size: tall);
-    expect(find.textContaining('saved on this device only'), findsOneWidget);
-    await tapText(t, 'Upload timetable');
-    expect(find.bySemanticsLabel('Your uploaded timetable'), findsOneWidget);
-    // Today: no automatic extraction. The image is a reference; the student types each class.
-    expect(find.textContaining('doesn’t read the image automatically'), findsOneWidget);
+  testWidgets('import a reviewed class and reopen it after restart', (t) async {
+    ImportScheduleScreen.debugImport = () async => parseScheduleText(
+      'CC 207 Applications Development | M | 8:00-9:30 AM | ICT 201 | Professor: Demo Prof. A');
+    final store = await pumpApp(t, initial: '/schedule/import', size: tall);
+    await tapText(t, 'Upload a photo, screenshot or PDF');
     expect(store.classes, isEmpty);
-
-    // Enter the first row of the image, with a typo, then correct it.
-    await tapText(t, 'Add class');
-    await fill(t, subject: 'CC 207 Aplications Development', start: '08:00', end: '09:30', room: 'ICT 201', prof: 'Demo Prof. A');
-    await tapText(t, 'CC 207 Aplications Development');
-    await fill(t, subject: 'CC 207 Applications Development');
-    expect(find.text('CC 207 Applications Development'), findsOneWidget);
+    await tapText(t, 'Confirm 1 class');
     expect(store.classes.single.roomCodeRaw, 'ICT 201');
 
-    // "Restart": a fresh store reads only what was saved on the device, and the app shows it again.
     final reopened = ScheduleStore();
     await reopened.load();
     expect(reopened.classes.single.subject, 'CC 207 Applications Development');
-    expect(reopened.imageBase64, isNotNull);
     final prefs = await SharedPreferences.getInstance();
-    final saved = prefs.getKeys();
-    await pumpApp(t, initial: '/schedule', size: tall, schedule: reopened);
-    expect(find.text('CC 207 Applications Development'), findsOneWidget);
-    expect(find.bySemanticsLabel('Your uploaded timetable'), findsOneWidget);
-    expect(saved.every((k) => k.startsWith('wf.')), isTrue, reason: 'stored only in this app\'s local preferences');
+    expect(prefs.getKeys().every((key) => key.startsWith('wf.')), isTrue);
   });
 
   testWidgets('one class, whole lifecycle: add → Home + Find room → edit room/time → Home + Find room update → delete', (t) async {
