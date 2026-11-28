@@ -142,7 +142,8 @@ class _ChangePasswordScreenState extends ConsumerState<ChangePasswordScreen> {
             if (context.canPop()) {
               context.pop();
             } else {
-              context.go('/profile');
+              final type = account?.accountType;
+              context.go(type == 'admin' ? '/overview' : '/profile');
             }
           },
         ),

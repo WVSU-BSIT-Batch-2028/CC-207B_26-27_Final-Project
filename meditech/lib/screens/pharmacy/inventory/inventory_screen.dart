@@ -500,10 +500,12 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
                               : const StatusBadge('Inactive'),
                           _actionsCell(item),
                         ],
-                        emptyState: const Center(
+                        emptyState: Center(
                           child: Text(
-                            'No matching medicines found.',
-                            style: TextStyle(color: AppColors.textMuted),
+                            all.isEmpty
+                                ? 'No inventory entries yet. Add your first medicine.'
+                                : 'No matching medicines found.',
+                            style: const TextStyle(color: AppColors.textMuted),
                           ),
                         ),
                       ),
@@ -858,6 +860,7 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
       mainAxisSize: MainAxisSize.min,
       children: [
         _editIconButton(item, drawerOpen: false),
+        const SizedBox(width: 4),
         TextButton(
           onPressed: _busy ? null : () => _setActive([item], !item.isActive),
           style: TextButton.styleFrom(
@@ -870,25 +873,9 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
             tapTargetSize: MaterialTapTargetSize.shrinkWrap,
             textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
           ),
-          const SizedBox(width: 4),
-          TextButton(
-            onPressed: _busy ? null : () => _setActive([item], !item.isActive),
-            style: TextButton.styleFrom(
-              visualDensity: VisualDensity.compact,
-              foregroundColor: item.isActive
-                  ? AppColors.danger
-                  : AppColors.primary,
-              padding: const EdgeInsets.symmetric(horizontal: 6),
-              minimumSize: const Size(0, 32),
-              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-              textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
-            ),
-            child: Text(
-              item.isActive ? 'Deactivate' : 'Activate',
-            ),
-          ),
-        ],
-      ),
+          child: Text(item.isActive ? 'Deactivate' : 'Activate'),
+        ),
+      ],
     );
 
     return SizedBox(

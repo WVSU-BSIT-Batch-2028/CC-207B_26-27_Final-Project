@@ -20,7 +20,7 @@ class PharmacyDashboardRoute extends ConsumerWidget {
       _ => 'Staff',
     };
     final profile = ref.watch(pharmacyStaffProfileProvider).value;
-    final displayName = profile?.displayName?.trim();
+    final displayName = profile?.displayName.trim();
 
     return PharmacyDashboardScreen(
       staffRoleLabel: roleLabel,

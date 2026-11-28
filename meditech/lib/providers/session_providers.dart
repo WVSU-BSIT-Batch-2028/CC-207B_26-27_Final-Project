@@ -80,10 +80,10 @@ final sessionProvider =
 SignedInAccount? signedInAccountFromStoredSession() =>
     _tryRestoreFromSupabase();
 
-SignedInAccount? _tryRestoreFromSupabase() {
+/// Parses custom claims from a Supabase JWT access token.
+SignedInAccount? signedInAccountFromAccessToken(String? token) {
+  if (token == null || token.isEmpty) return null;
   try {
-    final token = Supabase.instance.client.auth.currentSession?.accessToken;
-    if (token == null || token.isEmpty) return null;
     final parts = token.split('.');
     if (parts.length < 2) return null;
     final payload =
@@ -91,6 +91,15 @@ SignedInAccount? _tryRestoreFromSupabase() {
     final decoded = jsonDecode(payload);
     if (decoded is! Map) return null;
     return SignedInAccount.fromJson(Map<String, dynamic>.from(decoded));
+  } catch (_) {
+    return null;
+  }
+}
+
+SignedInAccount? _tryRestoreFromSupabase() {
+  try {
+    final token = Supabase.instance.client.auth.currentSession?.accessToken;
+    return signedInAccountFromAccessToken(token);
   } catch (_) {
     return null;
   }
