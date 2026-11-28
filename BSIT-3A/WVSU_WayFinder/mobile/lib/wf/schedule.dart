@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
 import 'core.dart';
+import 'map_catalog.dart';
 import 'ui.dart';
 
 /* ---------- class reminder banner (slides in from the top) ---------- */
@@ -17,7 +18,7 @@ class _PushHostState extends State<PushHost> {
     final s = context.wf;
     if (s.pushStamp != 0 && s.pushStamp != seen) { seen = s.pushStamp; show = true; t?.cancel(); t = Timer(const Duration(seconds: 12), () { if (mounted) setState(() => show = false); }); }
     final r = s.data.reminder, x = s.saved?.where((c) => c.code == r['code']).firstOrNull;
-    final m = x?.m[r['meeting'] as int], b = m == null ? null : s.data.places[buildingOf(m.room)];
+    final m = x?.m[r['meeting'] as int], b = m == null ? null : s.data.places[s.data.catalog.buildingFor(m.room)];
     void go(String to) { setState(() => show = false); widget.go(to); }
     return Stack(children: [widget.child,
       if (x != null && m != null) AnimatedPositioned(duration: const Duration(milliseconds: 600), curve: show ? Curves.easeOutBack : Curves.easeIn, left: 10, right: 10, top: show ? MediaQuery.of(context).padding.top + 10 : -220,
@@ -31,7 +32,7 @@ class _PushHostState extends State<PushHost> {
               rich('Moved to **${m.room}**, ${b?['name'] ?? ''}.', style: const TextStyle(fontFamily: T.ui, fontSize: 14, height: 1.35, color: C.body)),
               const SizedBox(height: 10),
               Row(children: [
-                Expanded(child: Btn('Show on map', icon: Ic.map, small: true, onTap: () => go('/map/route?from=${r['from']}&to=${buildingOf(m.room)}&room=${enc(r['room'] as String)}'))), const SizedBox(width: 8),
+                Expanded(child: Btn('Show on map', icon: Ic.map, small: true, onTap: () => go('/map/route?from=${r['from']}&to=${s.data.catalog.buildingFor(m.room)}&room=${enc(r['room'] as String)}'))), const SizedBox(width: 8),
                 Expanded(child: Btn('View class', kind: BK.ghost, small: true, onTap: () => go('/class/${enc(x.code)}/${r['meeting']}'))),
               ]),
             ])),
@@ -60,7 +61,7 @@ class _HomeState extends State<HomeScreen> {
     final startsIn = next == null ? 0 : mins(next.m.start) - now, moved = next == null ? null : s.movedNote(next.x.code, next.mi);
     final hour = now ~/ 60, greet = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
     var free = 0; List<int>? freeAt; for (var i = 1; i < list.length; i++) { final g = mins(list[i].m.start) - mins(list[i - 1].m.end); if (g > 0) { free += g; freeAt ??= [mins(list[i - 1].m.end), mins(list[i].m.start)]; } }
-    final week = s.saved?.fold<int>(0, (a, x) => a + x.m.length) ?? 0, b = next == null ? null : d.places[buildingOf(next.m.room)], me = s.me;
+    final week = s.saved?.fold<int>(0, (a, x) => a + x.m.length) ?? 0, b = next == null ? null : d.places[d.catalog.buildingFor(next.m.room)], me = s.me;
     final nextCard = next != null ? Container(margin: const EdgeInsets.only(top: 14), padding: const EdgeInsets.all(16), decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(22), boxShadow: const [BoxShadow(color: Color(0x47132D6B), blurRadius: 40, offset: Offset(0, 18), spreadRadius: -12)]),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Row(children: [const Tag('NEXT CLASS', gold: true, leading: Needle(size: 14)), const Spacer(), TextButton(onPressed: () => context.go('/schedule'), child: const Row(children: [Text('My schedule', style: TextStyle(fontFamily: T.ui, fontWeight: FontWeight.w700, fontSize: 14.5, color: C.navy2)), Icon(Ic.chev, size: 18, color: C.navy2)]))]),
@@ -74,10 +75,10 @@ class _HomeState extends State<HomeScreen> {
         Container(padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12), decoration: BoxDecoration(borderRadius: BorderRadius.circular(16), gradient: const LinearGradient(colors: [C.goldSoft, Color(0xFFFFF6E2)]), border: Border.all(color: C.goldLine)),
           child: IntrinsicHeight(child: Row(children: [Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.center, children: [const Text('ROOM', style: T.label), Text(next.m.room, style: T.room())]),
             const VerticalDivider(color: C.goldLine, width: 32), Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.center, children: [const Text('BUILDING', style: T.label), Text(b?['name'] ?? 'Not recorded', style: T.h3),
-              Text(b != null && (b['rooms'] as Map)[next.m.room] != null ? 'Floor ${b['rooms'][next.m.room]['floor']}' : 'Floor not confirmed', style: T.small)]))]))),
+              Text(floorLabel(resolveRoom(b as Map?, next.m.room)?['floor'] as int?), style: T.small)]))]))),
         const SizedBox(height: 14),
         Btn('Find classroom', icon: Ic.pin, wide: true, to: '/class/${enc(next.x.code)}/${next.mi}'),
-        if (moved != null) ...[const SizedBox(height: 10), Btn('Show the way from CICT', kind: BK.outline, icon: Ic.route, wide: true, to: '/map/route?from=${d.reminder['from']}&to=${buildingOf(next.m.room)}&room=${enc(next.m.room)}')],
+        if (moved != null) ...[const SizedBox(height: 10), Btn('Show the way from CICT', kind: BK.outline, icon: Ic.route, wide: true, to: '/map/route?from=${d.reminder['from']}&to=${d.catalog.buildingFor(next.m.room)}&room=${enc(next.m.room)}')],
       ]))
       : Container(margin: const EdgeInsets.only(top: 14), padding: const EdgeInsets.all(16), decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(22), boxShadow: const [BoxShadow(color: Color(0x47132D6B), blurRadius: 40, offset: Offset(0, 18), spreadRadius: -12)]),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [const Tag('GET STARTED', icon: Ic.cal), const SizedBox(height: 12), const Text('Add your class schedule', style: T.h2), const SizedBox(height: 6),
@@ -115,7 +116,7 @@ class _HomeState extends State<HomeScreen> {
       const SizedBox(height: 22),
       const Padding(padding: EdgeInsets.symmetric(horizontal: 20), child: Text('Get around campus', style: T.h2)), const SizedBox(height: 10),
       SizedBox(height: 262, child: PageView(controller: suite, padEnds: false, onPageChanged: (i) => setState(() => card = i), children: [
-        _Suite(title: 'Walk to Quezon Hall', sub: 'Preview the path from CICT, turn by turn.', tag: 'WALK', to: '/map/route?from=cict-building&to=quezon-hall', preview: const MiniRoute()),
+        _Suite(title: 'Walk to Quezon Hall', sub: 'Preview the path from CICT, turn by turn.', tag: 'WALK', to: '/map/route?from=cict-building&to=quezon-hall&preview=1', preview: const MiniRoute()),
         _Suite(title: 'Directory', sub: 'Find an office and see which building and floor.', tag: 'FIND', to: '/directory', preview: Container(color: const Color(0xFFEEF3FC), padding: const EdgeInsets.all(12), child: const Column(mainAxisAlignment: MainAxisAlignment.center, children: [
           _ScRow('Registrar', 'Admin · F1', first: true), SizedBox(height: 6), _ScRow('Admission Office', 'Admin · F1'), SizedBox(height: 6), _ScRow('CAS-SC Office', 'Student’s Center · F2')]))),
         _Suite(title: 'Ask WayFinder', sub: 'Ask where and when your classes meet.', tag: 'ASK', onTap: () => openAsk(context), preview: Container(color: const Color(0xFFEEF3FC), padding: const EdgeInsets.all(12), child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
@@ -400,7 +401,7 @@ class ClassScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = context.wf, d = s.data, list = s.saved ?? s.copySchedule(), x = list.where((c) => c.code == code).firstOrNull ?? list[1];
-    final m = mi < x.m.length ? x.m[mi] : x.m.first, bid = buildingOf(m.room), b = d.places[bid], mv = s.movedNote(x.code, mi);
+    final m = mi < x.m.length ? x.m[mi] : x.m.first, bid = d.catalog.buildingFor(m.room), b = d.places[bid], mv = s.movedNote(x.code, mi);
     Widget tile(String l, Widget v) => Expanded(child: TweenAnimationBuilder<Color?>(key: ValueKey('$mi$l'), tween: ColorTween(begin: flash ? C.goldSoft : Colors.white, end: Colors.white), duration: const Duration(milliseconds: 900),
         builder: (_, c, child) => Container(padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14), decoration: BoxDecoration(color: c, borderRadius: BorderRadius.circular(18), border: Border.all(color: C.line)), child: child),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(l, style: T.label), const SizedBox(height: 6), v])));

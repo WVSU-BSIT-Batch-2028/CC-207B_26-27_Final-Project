@@ -6,6 +6,7 @@ import { WF } from "./data/data";
 import { CAMPUS } from "./data/campus";
 import { WF_BUILDINGS } from "./data/buildings";
 import { WF_FLOORS } from "./data/floors";
+import { catalog, mergeMapCatalog, normalize, resolveRoom } from "./data/mapCatalog";
 
 export const W = WF;
 export { CAMPUS };
@@ -15,16 +16,10 @@ for (const b of WF_BUILDINGS as any[]) {
   const pl = W.places[b.id] || (W.places[b.id] = { name: b.name, shape: b.shape, kind: "Building", floors: [], about: null, entrance: "none", rooms: {} });
   pl.photo = b.photo; pl.blueprints = b.blueprints; if (b.note) pl.note = b.note; if (!pl.name) pl.name = b.name;
 }
-for (const [id, fp] of Object.entries(WF_FLOORS as Record<string, any>)) {
-  const pl = W.places[id]; if (!pl) continue;
-  const before = pl.rooms || {};
-  pl.plans = fp.plans; pl.floors = Object.keys(fp.plans).map(Number).sort((a, b) => a - b); pl.rooms = {};
-  for (const [k, r] of Object.entries(fp.rooms as Record<string, any>)) pl.rooms[k] = { ...r, verified: r.confirmed, where: `Floor ${r.floor}` };
-  for (const [k, r] of Object.entries(before as Record<string, any>)) pl.rooms[k] = { ...(pl.rooms[k] || {}), ...r, confirmed: true };
-}
+mergeMapCatalog(W.places, WF_FLOORS);
 for (const [oid, key] of Object.entries(W.officeRooms || {})) {
-  const o = W.offices[oid], pl = o && W.places[o.place], r = pl && pl.rooms && pl.rooms[key as string];
-  if (r && r.confirmed) { o.room = key; o.floor = r.floor; }
+  const o = W.offices[oid], r = o && resolveRoom(W.places[o.place], key as string);
+  if (r) { o.room = r.id; o.floor = r.floor; }
 }
 
 /* ---------- types ---------- */
@@ -55,7 +50,12 @@ export const range = (a: string, b: string) => { const [x, am] = a.split(" "), [
 export const mins = (t: string) => { const [hm, ap] = t.split(" "); let [h, m] = hm.split(":").map(Number); if (ap === "PM" && h !== 12) h += 12; if (ap === "AM" && h === 12) h = 0; return h * 60 + (m || 0); };
 export const fmtMin = (m: number) => { let h = Math.floor(m / 60); const mm = m % 60, ap = h >= 12 ? "PM" : "AM"; h = h % 12 || 12; return `${h}${mm ? ":" + String(mm).padStart(2, "0") : ""} ${ap}`; };
 export const fmtShort = (m: number) => { let h = Math.floor(m / 60); const mm = m % 60; h = h % 12 || 12; return mm ? `${h}:${String(mm).padStart(2, "0")}` : `${h}`; };
-export const buildingOf = (room: string) => (/^ICT/i.test(room) ? "cict-building" : /^QH/i.test(room) ? "quezon-hall" : null);
+export const buildingOf = (room: string) => {
+  const code = normalize(room).toUpperCase();
+  const id = catalog.rooms.find((r) => r.room_code === code)?.building_id
+    ?? catalog.prefixes.find((r) => r.prefix === /^[A-Z]+/.exec(code)?.[0])?.building_id;
+  return catalog.buildings.find((b) => b.id === id)?.app ?? null;
+};
 export const enc = encodeURIComponent;
 /** Wide browser windows get the web layout (sidebar, side panels, centred columns); phones keep the app layout. */
 export const WIDE_QUERY = "(min-width: 960px)";
@@ -129,7 +129,13 @@ const KEY = "wf-state-v1";
 interface Ctx { S: State; set: (fn: (d: State) => void) => void; reset: () => void; reduced: boolean }
 const StoreCtx = createContext<Ctx | null>(null);
 function load(): State {
-  try { const raw = localStorage.getItem(KEY); if (raw) return { ...fresh(), ...JSON.parse(raw), toast: null, pfErr: null }; } catch { /* ignore */ }
+  try {
+    const raw = localStorage.getItem(KEY);
+    if (raw) {
+      const stored = JSON.parse(raw);
+      return { ...fresh(), ...stored, start: stored.start?.kind === "named" ? stored.start : null, pinPt: null, toast: null, pfErr: null };
+    }
+  } catch { /* ignore */ }
   return fresh();
 }
 export function StoreProvider({ children }: { children: ReactNode }) {
@@ -139,7 +145,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     const d = structuredClone(ref.current); fn(d); ref.current = d; setS(d);
   }, []);
   const reset = useCallback(() => { ref.current = fresh(); setS(ref.current); }, []);
-  useEffect(() => { try { const { toast: _t, pfErr: _e, ...keep } = S; localStorage.setItem(KEY, JSON.stringify(keep)); } catch { /* ignore */ } }, [S]);
+  useEffect(() => {
+    try {
+      const { toast: _t, pfErr: _e, start, pinPt: _pin, ...keep } = S;
+      localStorage.setItem(KEY, JSON.stringify({ ...keep, start: start?.kind === "named" ? start : null }));
+    } catch { /* ignore */ }
+  }, [S]);
   const reduced = useMemo(() => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches, []);
   return <StoreCtx.Provider value={{ S, set, reset, reduced }}>{children}</StoreCtx.Provider>;
 }

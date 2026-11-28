@@ -156,18 +156,25 @@ class LiveCampusRepository implements CampusRepository {
 
   @override
   Future<CampusPaths> load() async {
+    final r = await Future.wait([loadGraph(), _get('floor_plans?select=id,building_id,floor,label,image_url&floor=not.is.null')]);
+    final graph = r[0] as CampusPaths;
+    final plans = r[1] as List<Map<String, dynamic>>;
+    return CampusPaths(graph.entrances, graph.nodes, graph.edges,
+      [for (final f in plans) FloorPlan(f['id'], f['building_id'], f['floor'] as int, f['label'], f['image_url'])]);
+  }
+
+  Future<CampusPaths> loadGraph() async {
     final r = await Future.wait([
       _get('entrances?select=id,building_id,name,lng,lat,node_id'),
       _get('walk_nodes?select=id,lng,lat'),
       _get('walk_edges?select=id,from_node,to_node,length_m'),
-      _get('floor_plans?select=id,building_id,floor,label,image_url'),
     ]);
     double d(dynamic x) => (x as num).toDouble();
     return CampusPaths(
       [for (final e in r[0]) Entrance(e['id'], e['building_id'], e['name'], d(e['lng']), d(e['lat']), e['node_id'])],
       [for (final n in r[1]) WalkNode(n['id'], d(n['lng']), d(n['lat']))],
       [for (final e in r[2]) WalkEdge(e['id'], e['from_node'], e['to_node'], (e['length_m'] as num?)?.toDouble())],
-      [for (final f in r[3]) FloorPlan(f['id'], f['building_id'], f['floor'] as int, f['label'], f['image_url'])],
+      [],
     );
   }
 }

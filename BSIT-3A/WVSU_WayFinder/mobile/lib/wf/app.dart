@@ -38,7 +38,7 @@ GoRouter buildWFRouter(WFState s, {String? initial}) {
     GoRoute(path: '/map/blueprint/:id', builder: (_, st) => BlueprintScreen(id: st.pathParameters['id']!, qp: q(st))),
     GoRoute(path: '/map/start', builder: (_, st) => StartScreen(qp: q(st))),
     GoRoute(path: '/map/pin', builder: (_, st) => PinScreen(qp: q(st))),
-    GoRoute(path: '/map/route', builder: (_, st) => RouteScreen(key: ValueKey('${q(st)['from']}>${q(st)['to']}'), qp: q(st))),
+    GoRoute(path: '/map/route', builder: (_, st) => RouteScreen(key: ValueKey(st.uri.toString()), qp: q(st))),
     GoRoute(path: '/map/stops', builder: (_, st) => StopsScreen(pid: q(st)['pid'])),
     GoRoute(path: '/directory', builder: (_, st) => DirectoryScreen(key: ValueKey(st.uri.toString()), tab: q(st)['tab'] ?? 'offices', q: q(st)['q'] ?? '')),
     GoRoute(path: '/directory/office/:id', builder: (_, st) => OfficeScreen(id: st.pathParameters['id']!)),

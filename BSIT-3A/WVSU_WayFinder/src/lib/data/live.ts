@@ -117,18 +117,23 @@ export async function liveProcess(id: string): Promise<ProcessGuide | null> {
 }
 
 // ---- Campus paths (0005_campus_paths.sql) ------------------------------------------------
-export async function liveCampus(): Promise<CampusPaths> {
+export async function liveWalkGraph(): Promise<Omit<CampusPaths, "floorPlans">> {
   const v = "status=eq.verified";
-  const [entrances, nodes, edges, floorPlans] = await Promise.all([
+  const [entrances, nodes, edges] = await Promise.all([
     get<{ id: string; building_id: string; name: string; lng: number; lat: number; node_id: string | null }[]>(`entrances?select=id,building_id,name,lng,lat,node_id&${v}`),
     get<{ id: string; lng: number; lat: number }[]>(`walk_nodes?select=id,lng,lat&${v}`),
     get<{ id: string; from_node: string; to_node: string; length_m: number | null }[]>(`walk_edges?select=id,from_node,to_node,length_m&${v}`),
-    get<{ id: string; building_id: string; floor: number; label: string | null; image_url: string }[]>(`floor_plans?select=id,building_id,floor,label,image_url&${v}`),
   ]);
   return {
     entrances: entrances.map((e) => ({ id: e.id, buildingId: e.building_id, name: e.name, lng: e.lng, lat: e.lat, nodeId: e.node_id ?? undefined })),
     nodes,
     edges: edges.map((e) => ({ id: e.id, from: e.from_node, to: e.to_node, lengthM: e.length_m ?? undefined })),
-    floorPlans: floorPlans.map((f) => ({ id: f.id, buildingId: f.building_id, floor: f.floor, label: f.label ?? undefined, imageUrl: f.image_url })),
   };
+}
+
+export async function liveCampus(): Promise<CampusPaths> {
+  const [graph, floorPlans] = await Promise.all([liveWalkGraph(),
+    get<{ id: string; building_id: string; floor: number; label: string | null; image_url: string }[]>("floor_plans?select=id,building_id,floor,label,image_url&status=eq.verified&floor=not.is.null"),
+  ]);
+  return { ...graph, floorPlans: floorPlans.map((f) => ({ id: f.id, buildingId: f.building_id, floor: f.floor, label: f.label ?? undefined, imageUrl: f.image_url })) };
 }

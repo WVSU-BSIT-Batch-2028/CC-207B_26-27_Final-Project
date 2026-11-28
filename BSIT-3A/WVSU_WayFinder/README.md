@@ -23,10 +23,13 @@ Both apps follow the WayFinder design in `~/Downloads/WayFinder-SVGs` (exported 
 
 - **Web:** `src/App.tsx` routes to the redesigned screens in `src/wf/`. The prototype stylesheet is `src/wf/app.css`, and its data is in `src/wf/data/`. Logos, building photos, blueprints and floor plans are in `public/wf/`.
 - **Mobile:** `lib/main.dart` runs `lib/wf/` (`WFApp`). It uses the same routes, `assets/wf/wayfinder.json` (generated from the prototype data), and the Signika and Fira Sans fonts.
-- **Content:** screens use the prototype's sample student, schedule and campus records. Sign-in, the timetable scan and Ask WayFinder answers are simulated.
+- **Content:** sign-in, the timetable scan and Ask WayFinder answers are simulated. The redesigned Map and Rooms directory in both apps use the same verified SQL catalog and bundled floor-plan images.
 - **Previous UI:** the old screens (`src/LegacyApp.tsx` and `src/features/`, `mobile/lib/app.dart` and `mobile/lib/screens/`) and the live Supabase/AI Guide data layer are kept and still tested, but no longer routed.
 
 ## Data rules
+
+- **Submitted room catalog:** `node scripts/build-map-catalog.mjs` evaluates the migrations and room seed in local PGlite and generates the shared web/Flutter catalog. Run it after updating the reviewed seed. Use `node scripts/build-map-catalog.mjs --check` to verify the catalog and images and audit older drafts. Draft SQL is replayed in a separate local database for the audit and excluded from the catalog.
+- **Redesigned directions:** use the configured Supabase project's verified entrance and walkway graph, or the verified graph bundled from SQL when offline. With no connected entrance, the app leaves the floor plan available. The CICT showcase walk is an explicit prototype preview.
 
 - **Live mode:** live data is used when Supabase is configured. Students only see published, verified rows. A failed request shows an error with **Retry**; it never substitutes demo data.
 - **Demo mode:** labeled demo fixtures (`src/data/demo/*.json`) are used only when Supabase is not configured. They are invented placeholders, not WVSU information.

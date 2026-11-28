@@ -6,23 +6,23 @@ import 'package:http/http.dart' as http;
 import '../core/config.dart';
 import 'places_repository.dart' show PlacesException;
 
-/// A row from public.faculty_directory (published + verified only).
+/// A row from public.faculty_directory (verified only). The live view exposes college_id codes,
+/// office_id and no department, so collegeUnit/department stay null until the view adds them.
 class Faculty {
   const Faculty({required this.recordId, required this.fullName, this.collegeUnit, this.collegeCode, this.department, this.positionTitle, this.officePlaceId, this.isDemo = false});
   final String recordId;
   final String fullName;
   final String? collegeUnit, collegeCode, department, positionTitle;
-  /// Only set when a VERIFIED office link exists. The live table has no office-link column yet.
+  /// Set from the live office_id column (a places.id).
   final String? officePlaceId;
   final bool isDemo;
 
   factory Faculty.fromRow(Map<String, dynamic> r) => Faculty(
-        recordId: '${r['record_id']}',
+        recordId: '${r['id']}',
         fullName: r['full_name'] as String,
-        collegeUnit: r['college_unit'] as String?,
-        collegeCode: r['college_code'] as String?,
-        department: r['department'] as String?,
+        collegeCode: r['college_id'] as String?,
         positionTitle: r['position_title'] as String?,
+        officePlaceId: r['office_id'] as String?,
       );
 }
 
@@ -32,27 +32,35 @@ abstract class FacultyRepository {
   Future<Faculty?> get(String recordId);
 }
 
-/// Named columns only (never select=*); publication rule: is_published = true AND review_status = 'verified'.
+/// Named columns only (never select=*); publication rule: status = 'verified'. Pages through every match.
 class LiveFacultyRepository implements FacultyRepository {
   LiveFacultyRepository(this.config, {http.Client? client}) : _client = client ?? http.Client();
   final AppConfig config;
   final http.Client _client;
-  static const columns = 'record_id,full_name,college_unit,college_code,department,position_title';
-  static const published = 'is_published=eq.true&review_status=eq.verified';
+  static const columns = 'id,full_name,college_id,position_title,office_id';
+  static const published = 'status=eq.verified';
+  static const pageSize = 500;
 
   @override
   bool get isDemo => false;
 
   Future<List<Faculty>> _get(String filter) async {
-    final uri = Uri.parse('${config.restBase}/faculty_directory?select=$columns&$published$filter&order=full_name.asc&limit=100');
-    final http.Response res;
-    try {
-      res = await _client.get(uri, headers: {'apikey': config.supabasePublishableKey, 'Accept': 'application/json'});
-    } catch (_) {
-      throw PlacesException('network error');
+    final out = <Faculty>[];
+    for (var offset = 0; ; offset += pageSize) {
+      // Stable order (name, then id) so pages don't skip or repeat rows that share a name.
+      final uri = Uri.parse('${config.restBase}/faculty_directory?select=$columns&$published$filter&order=full_name.asc,id.asc&limit=$pageSize&offset=$offset');
+      final http.Response res;
+      try {
+        res = await _client.get(uri, headers: {'apikey': config.supabasePublishableKey, 'Accept': 'application/json'});
+      } catch (_) {
+        throw PlacesException('network error');
+      }
+      if (res.statusCode != 200) throw PlacesException('HTTP ${res.statusCode}');
+      final rows = (jsonDecode(res.body) as List).cast<Map<String, dynamic>>();
+      out.addAll(rows.map(Faculty.fromRow));
+      if (rows.length < pageSize) break;
     }
-    if (res.statusCode != 200) throw PlacesException('HTTP ${res.statusCode}');
-    return (jsonDecode(res.body) as List).cast<Map<String, dynamic>>().map(Faculty.fromRow).toList();
+    return out;
   }
 
   @override
@@ -62,7 +70,7 @@ class LiveFacultyRepository implements FacultyRepository {
   }
 
   @override
-  Future<Faculty?> get(String recordId) async => (await _get('&record_id=eq.${Uri.encodeQueryComponent(recordId)}')).firstOrNull;
+  Future<Faculty?> get(String recordId) async => (await _get('&id=eq.${Uri.encodeQueryComponent(recordId)}')).firstOrNull;
 }
 
 /// DEMO teachers (copy of the web fixture), same publication rule. Only when Supabase is not configured.
