@@ -12,7 +12,36 @@ final authServiceProvider = Provider<AuthService>((ref) {
 
 class SessionNotifier extends Notifier<SignedInAccount?> {
   @override
-  SignedInAccount? build() => null;
+  SignedInAccount? build() {
+    final restored = _tryRestoreFromSupabase();
+    _listenToSupabaseAuth();
+    return restored;
+  }
+
+  void _listenToSupabaseAuth() {
+    try {
+      final sub = Supabase.instance.client.auth.onAuthStateChange.listen(
+        (data) {
+          switch (data.event) {
+            case AuthChangeEvent.signedOut:
+              state = null;
+            case AuthChangeEvent.signedIn:
+            case AuthChangeEvent.tokenRefreshed:
+            case AuthChangeEvent.initialSession:
+            case AuthChangeEvent.userUpdated:
+              state = _tryRestoreFromSupabase();
+            case AuthChangeEvent.passwordRecovery:
+              break;
+            default:
+              break;
+          }
+        },
+      );
+      ref.onDispose(sub.cancel);
+    } catch (_) {
+      // Supabase is not initialized (e.g. some widget tests).
+    }
+  }
 
   Future<void> signIn({
     required String identifier,
@@ -48,7 +77,10 @@ final sessionProvider =
     NotifierProvider<SessionNotifier, SignedInAccount?>(SessionNotifier.new);
 
 /// Reads JWT claims from a persisted Supabase session (after browser refresh).
-SignedInAccount? signedInAccountFromStoredSession() {
+SignedInAccount? signedInAccountFromStoredSession() =>
+    _tryRestoreFromSupabase();
+
+SignedInAccount? _tryRestoreFromSupabase() {
   try {
     final token = Supabase.instance.client.auth.currentSession?.accessToken;
     if (token == null || token.isEmpty) return null;
