@@ -157,6 +157,10 @@ final pharmacyRouterProvider = Provider<GoRouter>((ref) {
         builder: (context, state) => const ChangePasswordScreen(),
       ),
       GoRoute(
+        path: '/profile/change-password',
+        builder: (context, state) => const ChangePasswordScreen(),
+      ),
+      GoRoute(
         path: '/activity-log',
         builder: (context, state) => const ActivityLogScreen(),
       ),

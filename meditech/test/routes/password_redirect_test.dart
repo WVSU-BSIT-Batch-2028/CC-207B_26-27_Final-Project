@@ -104,6 +104,18 @@ void main() {
     expect(redirectForPharmacySession(active, '/application-status'), '/dashboard');
   });
 
+  test('voluntary pharmacy change password route allows active staff and forces temp password', () {
+    const active = SignedInAccount(
+      accountType: 'staff',
+      state: 'active',
+      role: 'pharmacist',
+      mustChangePassword: false,
+    );
+    expect(redirectForPharmacySession(active, '/profile/change-password'), null);
+    expect(redirectForPharmacySession(staff, '/profile/change-password'), '/change-password');
+    expect(redirectForPharmacySession(null, '/profile/change-password'), '/');
+  });
+
   // Approved admins open overview; guests cannot open admin shell routes
   test('active admins open overview shell', () {
     const admin = SignedInAccount(
