@@ -14,6 +14,7 @@ const _pharmacyShellPaths = {
   '/notifications',
   '/profile',
   '/profile/edit',
+  '/profile/change-password',
 };
 
 const _adminShellPaths = {

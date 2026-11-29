@@ -171,7 +171,7 @@ class _PharmacyProfileScreenState extends ConsumerState<PharmacyProfileScreen> {
                         leading: const Icon(Icons.lock_outline, color: AppColors.primary),
                         title: const Text('Change Password'),
                         trailing: const Icon(Icons.chevron_right),
-                        onTap: () => context.push('/change-password'),
+                        onTap: () => context.push('/profile/change-password'),
                       ),
                     ),
                     const SizedBox(height: AppSpacing.xl),
