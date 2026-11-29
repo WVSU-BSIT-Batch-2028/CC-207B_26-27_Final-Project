@@ -17,8 +17,9 @@ Future<void> showMedicineActivatedModal(
       content: Text(
         firstApproval
             ? '$brandName is now active in the MediTech catalogue. '
-                'Pharmacies can add it to inventory and customers can search for it.'
-            : '$brandName is active again in search and the pharmacy catalogue picker.',
+                'Pharmacies have been notified and can add it to inventory; customers can search for it.'
+            : '$brandName is active again in search and the pharmacy catalogue picker. '
+                'Pharmacies have been notified.',
       ),
       actions: [
         FilledButton(

@@ -17,6 +17,14 @@ void main() {
     expect(Validators.name('', optional: true), isNull);
   });
 
+  test('FDA LTO digit rules', () {
+    expect(Validators.ltoDigits('1234567890123'), isNull);
+    expect(Validators.ltoDigits('123456789012'), isNotNull);
+    expect(Validators.ltoDigits(''), 'Required.');
+    expect(Validators.ltoFullNumber('1234567890123'), 'LTO-1234567890123');
+    expect(Validators.ltoDigitsFromStored('LTO-1234567890123'), '1234567890123');
+  });
+
   // Passwords need a letter and a number
   test('password rules', () {
     expect(Validators.password('Test1234'), isNull);

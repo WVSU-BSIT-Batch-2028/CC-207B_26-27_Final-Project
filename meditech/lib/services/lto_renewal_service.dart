@@ -84,6 +84,7 @@ class LtoRenewalService {
     // Sending a renewal
     if (text.contains('NOT_INACTIVE')) return 'Your pharmacy is already online.';
     if (text.contains('LTO_EXPIRED')) return 'This LTO has already expired.';
+    if (text.contains('LTO_FORMAT')) return 'Enter the 13-digit LTO number (LTO- prefix added automatically).';
     if (text.contains('BAD_DOCUMENT_PATH')) return 'The file could not be saved. Please try again.';
     if (text.contains('one_pending_renewal')) return 'A renewal is already waiting for review.';
 

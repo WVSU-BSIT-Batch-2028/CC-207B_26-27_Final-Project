@@ -70,15 +70,26 @@ class _PharmaciesScreenState extends ConsumerState<PharmaciesScreen> {
     super.dispose();
   }
 
+  String get _activeFilter =>
+      widget.drawerInShell ? ref.watch(pharmacyListFilterProvider) : _filter;
+
+  void _setFilter(String value) {
+    if (widget.drawerInShell) {
+      ref.read(pharmacyListFilterProvider.notifier).set(value);
+    } else {
+      setState(() => _filter = value);
+    }
+  }
+
   List<PharmacySummary> _filtered(List<PharmacySummary> all) {
     final today = DateTime.now();
     final q = _search.text.trim().toLowerCase();
 
     return all.where((p) {
-      final filterOk = switch (_filter) {
+      final filterOk = switch (_activeFilter) {
         'all' => true,
         'lto_expiring' => isLtoExpiringSoon(p, today),
-        _ => p.status == _filter,
+        _ => p.status == _activeFilter,
       };
       if (!filterOk) return false;
       if (q.isEmpty) return true;
@@ -106,7 +117,7 @@ class _PharmaciesScreenState extends ConsumerState<PharmaciesScreen> {
               child: Text('Filters', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
             ),
             RadioGroup<String>(
-              groupValue: _filter,
+              groupValue: _activeFilter,
               onChanged: (v) {
                 if (v != null) Navigator.pop(context, v);
               },
@@ -125,7 +136,7 @@ class _PharmaciesScreenState extends ConsumerState<PharmaciesScreen> {
         ),
       ),
     );
-    if (picked != null) setState(() => _filter = picked);
+    if (picked != null) _setFilter(picked);
   }
 
   void _openRow(String id) {
@@ -205,11 +216,11 @@ class _PharmaciesScreenState extends ConsumerState<PharmaciesScreen> {
                       OutlinedButton.icon(
                         onPressed: _openFilters,
                         icon: const Icon(Icons.filter_list, size: 18),
-                        label: Text(_filter == 'all' ? 'Filters' : 'Filters (1)'),
+                        label: Text(_activeFilter == 'all' ? 'Filters' : 'Filters (1)'),
                         style: TabletControls.toolbarOutlined(
-                          border: _filter == 'all' ? AppColors.border : AppColors.primary,
-                          foreground: _filter == 'all' ? AppColors.text : AppColors.primary,
-                          background: _filter == 'all' ? Colors.white : AppColors.primaryLight,
+                          border: _activeFilter == 'all' ? AppColors.border : AppColors.primary,
+                          foreground: _activeFilter == 'all' ? AppColors.text : AppColors.primary,
+                          background: _activeFilter == 'all' ? Colors.white : AppColors.primaryLight,
                         ),
                       ),
                     if (!widget.drawerInShell)

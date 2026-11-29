@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../models/pharmacy_application.dart';
+import '../../../utils/validators.dart';
 
 // Opening hours for one day while the form is being filled in
 class DayHoursDraft {
@@ -86,7 +87,7 @@ class RegistrationDraft {
     pharmacyEmail.text = j['pharmacy_email'] as String? ?? '';
     latitude.text = (j['latitude'] as num).toStringAsFixed(6);
     longitude.text = (j['longitude'] as num).toStringAsFixed(6);
-    ltoNumber.text = j['lto_number'] as String? ?? '';
+    ltoNumber.text = Validators.ltoDigitsFromStored(j['lto_number'] as String?);
     ltoExpiry = DateTime.parse(j['lto_expiry'] as String);
     firstName.text = j['first_name'] as String? ?? '';
     middleName.text = j['middle_name'] as String? ?? '';
@@ -112,7 +113,7 @@ class RegistrationDraft {
         'latitude': double.parse(latitude.text),
         'longitude': double.parse(longitude.text),
         'hours': hours.map((h) => h.toJson()).toList(),
-        'lto_number': ltoNumber.text.trim(),
+        'lto_number': Validators.ltoFullNumber(ltoNumber.text.trim()),
         'lto_expiry': ltoExpiry!.toIso8601String().substring(0, 10),
         'first_name': firstName.text.trim(),
         'middle_name': middleName.text.trim(),
@@ -130,7 +131,7 @@ class RegistrationDraft {
         latitude: double.parse(latitude.text),
         longitude: double.parse(longitude.text),
         hours: hours,
-        ltoNumber: ltoNumber.text,
+        ltoNumber: Validators.ltoFullNumber(ltoNumber.text.trim()),
         ltoExpiry: ltoExpiry!,
         ltoFile: ltoFile!,
         storefrontFile: storefrontFile!,

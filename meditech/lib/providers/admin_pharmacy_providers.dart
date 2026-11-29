@@ -35,6 +35,17 @@ class SelectedPharmacyController extends Notifier<String?> {
 
 final selectedPharmacyProvider = NotifierProvider<SelectedPharmacyController, String?>(SelectedPharmacyController.new);
 
+// Status chip on the pharmacies list (set from the overview shortcuts)
+class PharmacyListFilterController extends Notifier<String> {
+  @override
+  String build() => 'all';
+
+  void set(String filter) => state = filter;
+}
+
+final pharmacyListFilterProvider =
+    NotifierProvider<PharmacyListFilterController, String>(PharmacyListFilterController.new);
+
 // One application's details, for the drawer
 final applicationDetailsProvider = FutureProvider.autoDispose.family<ApplicationDetails?, String>(
   (ref, id) => ref.read(adminPharmacyServiceProvider).details(id),

@@ -9,6 +9,7 @@ import '../../../providers/lto_renewal_providers.dart';
 import '../../../services/lto_renewal_service.dart';
 import '../../../widgets/dialogs/confirm_dialog.dart';
 import '../../../widgets/dialogs/reason_dialog.dart';
+import '../../../widgets/dialogs/success_modal.dart';
 import '../../../widgets/tablet/tablet_controls.dart';
 import '../../../widgets/tablet/tablet_dialogs.dart';
 import '../../../widgets/theme/app_colors.dart';
@@ -63,9 +64,21 @@ class _RenewalReviewBoxState extends ConsumerState<RenewalReviewBox> {
     try {
       await ref.read(ltoRenewalServiceProvider).review(r.id, accept: accept, reason: reason);
       _refresh();
-      _tell(accept
-          ? 'Renewal accepted. Record a "Matched" FDA check, then activate the pharmacy.'
-          : 'Renewal rejected. The owner was told why.');
+      if (!mounted) return;
+      if (accept) {
+        await showSuccessModal(
+          context,
+          title: 'LTO renewal accepted',
+          message: 'LTO ${r.ltoNumber} is now on file. Record a "Matched and valid" FDA check, '
+              'then activate the pharmacy.',
+        );
+      } else {
+        await showSuccessModal(
+          context,
+          title: 'LTO renewal rejected',
+          message: 'The owner was notified with your reason.',
+        );
+      }
     } catch (e) {
       _tell(LtoRenewalService.friendlyError(e));
     } finally {

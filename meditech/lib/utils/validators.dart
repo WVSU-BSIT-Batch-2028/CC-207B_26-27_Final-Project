@@ -6,6 +6,21 @@ class Validators {
   static final _email = RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$');
   static final _username = RegExp(r'^[A-Za-z0-9_]{4,20}$');
   static final _password = RegExp(r'^(?=.*[A-Za-z])(?=.*[0-9]).{8,}$');
+  static final _ltoDigits = RegExp(r'^\d{13}$');
+
+  /// FDA LTO is stored as `LTO-` plus exactly 13 digits.
+  static const ltoPrefix = 'LTO-';
+
+  static String ltoFullNumber(String digits) => '$ltoPrefix$digits';
+
+  /// Strips a stored `LTO-…` value down to the digits shown in the form.
+  static String ltoDigitsFromStored(String? stored) {
+    final s = stored?.trim() ?? '';
+    if (s.length >= ltoPrefix.length && s.toUpperCase().startsWith(ltoPrefix)) {
+      return s.substring(ltoPrefix.length);
+    }
+    return s;
+  }
 
   // Anything that must be filled in
   static String? required(String? value, [String message = 'Required.']) {
@@ -58,5 +73,12 @@ class Validators {
   static String? confirmPassword(String? value, String password) {
     if (value == null || value.isEmpty) return 'Required.';
     return value.trim() == password.trim() ? null : 'Passwords do not match.';
+  }
+
+  // FDA LTO: 13 digits (the form adds the LTO- prefix)
+  static String? ltoDigits(String? value) {
+    final v = value?.trim() ?? '';
+    if (v.isEmpty) return 'Required.';
+    return _ltoDigits.hasMatch(v) ? null : 'Enter exactly 13 digits.';
   }
 }

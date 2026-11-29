@@ -7,9 +7,13 @@ import '../../../models/medicine_request.dart';
 import '../../../providers/catalogue_providers.dart';
 import '../../../providers/medicine_request_providers.dart';
 import '../../../services/medicine_request_service.dart';
+import '../../../widgets/common/app_chip.dart';
 import '../../../widgets/common/async_view.dart';
 import '../../../widgets/common/status_badge.dart';
+import '../../../widgets/dialogs/confirm_dialog.dart';
 import '../../../widgets/dialogs/reason_dialog.dart';
+import '../../../widgets/dialogs/success_modal.dart';
+import '../../../widgets/tablet/tablet_controls.dart';
 import '../../../widgets/theme/app_colors.dart';
 import '../../../widgets/theme/app_spacing.dart';
 
@@ -21,9 +25,17 @@ StatusBadge requestStatusBadge(String status) => switch (status) {
     };
 
 // Admin review of pharmacies' medicine requests (wireframe A-13)
-class MedicineRequestsScreen extends ConsumerWidget {
-  const MedicineRequestsScreen({super.key});
+class MedicineRequestsScreen extends ConsumerStatefulWidget {
+  const MedicineRequestsScreen({super.key, this.embeddedInShell = false});
 
+  /// When true, no nested [Scaffold]/[AppBar] — used inside [AdminShellScreen].
+  final bool embeddedInShell;
+
+  @override
+  ConsumerState<MedicineRequestsScreen> createState() => _MedicineRequestsScreenState();
+}
+
+class _MedicineRequestsScreenState extends ConsumerState<MedicineRequestsScreen> {
   static const _tabs = <(String, String?)>[
     ('Open', 'open'),
     ('Added', 'added'),
@@ -31,56 +43,136 @@ class MedicineRequestsScreen extends ConsumerWidget {
     ('All', null),
   ];
 
+  final _search = TextEditingController();
+
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
+  List<MedicineRequest> _filter(List<MedicineRequest> all) {
+    final q = ref.watch(requestSearchProvider).toLowerCase();
+    if (q.isEmpty) return all;
+    return all.where((r) {
+      return r.genericName.toLowerCase().contains(q) ||
+          (r.brandName?.toLowerCase().contains(q) ?? false) ||
+          r.pharmacyName.toLowerCase().contains(q) ||
+          r.branchName.toLowerCase().contains(q) ||
+          r.requestedBy.toLowerCase().contains(q) ||
+          r.displayId.toLowerCase().contains(q);
+    }).toList();
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final status = ref.watch(requestStatusProvider);
     final rows = ref.watch(requestListProvider);
 
-    return Scaffold(
-      appBar: AppBar(title: const Text('Medicine requests')),
-      body: Padding(
-        padding: const EdgeInsets.all(AppSpacing.lg),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
+    final content = Padding(
+      padding: const EdgeInsets.all(AppSpacing.lg),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (!widget.embeddedInShell) ...[
             const Text(
-              'Medicines pharmacies asked for that aren\'t in the catalogue yet. '
-              'Add the medicine in the catalogue first, then mark the request as added.',
-              style: TextStyle(color: AppColors.textMuted),
+              'Medicine requests',
+              style: TextStyle(fontSize: 30, fontWeight: FontWeight.w800),
             ),
-            const SizedBox(height: AppSpacing.md),
+            const SizedBox(height: AppSpacing.xs),
+          ],
+          const Text(
+            'Medicines pharmacies asked for that aren\'t in the catalogue yet. '
+            'Add the medicine in the catalogue first, then mark the request as added.',
+            style: TextStyle(color: AppColors.textMuted),
+          ),
+          const SizedBox(height: AppSpacing.md),
 
-            // Status tabs
-            Wrap(spacing: AppSpacing.sm, children: [
+          SizedBox(
+            height: TabletControls.toolbarHeight,
+            child: TextField(
+              controller: _search,
+              onChanged: (v) {
+                ref.read(requestSearchProvider.notifier).set(v);
+                setState(() {});
+              },
+              textInputAction: TextInputAction.search,
+              decoration: TabletControls.searchDecoration(
+                hint: 'Search generic, brand, pharmacy, or request ID',
+                suffixIcon: _search.text.isEmpty
+                    ? null
+                    : IconButton(
+                        icon: const Icon(Icons.clear, size: 18),
+                        onPressed: () {
+                          _search.clear();
+                          ref.read(requestSearchProvider.notifier).set('');
+                          setState(() {});
+                        },
+                      ),
+              ),
+            ),
+          ),
+          const SizedBox(height: AppSpacing.md),
+
+          Wrap(
+            spacing: AppSpacing.sm,
+            runSpacing: AppSpacing.sm,
+            children: [
               for (final (label, value) in _tabs)
-                ChoiceChip(
-                  label: Text(label),
+                AppChip(
+                  label: label,
                   selected: status == value,
                   onSelected: (_) => ref.read(requestStatusProvider.notifier).set(value),
                 ),
-            ]),
-            const SizedBox(height: AppSpacing.md),
+            ],
+          ),
+          const SizedBox(height: AppSpacing.md),
 
-            // The list
-            Expanded(
-              child: Card(
-                child: AsyncView<List<MedicineRequest>>(
-                  value: rows,
-                  onRetry: () => ref.invalidate(requestListProvider),
-                  isEmpty: (list) => list.isEmpty,
-                  emptyMessage: status == 'open' ? 'No open requests. All caught up!' : 'No requests here.',
-                  builder: (list) => ListView.separated(
-                    itemCount: list.length,
-                    separatorBuilder: (_, _) => const Divider(),
-                    itemBuilder: (_, i) => _RequestRow(request: list[i]),
-                  ),
-                ),
+          Expanded(
+            child: Card(
+              clipBehavior: Clip.antiAlias,
+              child: AsyncView<List<MedicineRequest>>(
+                value: rows,
+                onRetry: () => ref.invalidate(requestListProvider),
+                isEmpty: (list) => _filter(list).isEmpty,
+                emptyMessage: status == 'open' ? 'No open requests. All caught up!' : 'No requests here.',
+                builder: (list) {
+                  final filtered = _filter(list);
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(
+                          AppSpacing.lg,
+                          AppSpacing.md,
+                          AppSpacing.lg,
+                          AppSpacing.sm,
+                        ),
+                        child: Text(
+                          '${filtered.length} of ${list.length} requests',
+                          style: const TextStyle(color: AppColors.textMuted, fontSize: 13),
+                        ),
+                      ),
+                      const Divider(height: 1),
+                      Expanded(
+                        child: ListView.separated(
+                          itemCount: filtered.length,
+                          separatorBuilder: (_, _) => const Divider(height: 1),
+                          itemBuilder: (_, i) => _RequestRow(request: filtered[i]),
+                        ),
+                      ),
+                    ],
+                  );
+                },
               ),
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
+
+    if (widget.embeddedInShell) return content;
+    return Scaffold(appBar: AppBar(title: const Text('Medicine requests')), body: content);
   }
 }
 
@@ -102,13 +194,37 @@ class _RequestRowState extends ConsumerState<_RequestRow> {
   void _tell(String message) =>
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
 
-  // Run an action, then reload the list
-  Future<void> _run(Future<void> Function() action, String success) async {
+  Future<void> _markAdded() async {
+    final medicine = await showDialog<CatalogueMedicine>(
+      context: context,
+      builder: (_) => _PickMedicineDialog(search: r.brandName ?? r.genericName),
+    );
+    if (medicine == null || !mounted) return;
+
+    final confirmed = await showConfirmDialog(
+      context,
+      title: 'Mark request as added?',
+      subject: '${r.genericName} → ${medicine.brandName}',
+      whatWillHappen: const [
+        'The request is closed and linked to this catalogue medicine.',
+        'The pharmacy that asked is notified.',
+        'They can add the medicine to inventory once it is active.',
+      ],
+      actionLabel: 'Mark as added',
+    );
+    if (!confirmed || !mounted) return;
+
     setState(() => _busy = true);
     try {
-      await action();
+      await ref.read(medicineRequestServiceProvider).markAdded(r.id, medicine.id);
       ref.invalidate(requestListProvider);
-      _tell(success);
+      if (!mounted) return;
+      await showSuccessModal(
+        context,
+        title: 'Request marked as added',
+        message: '${r.pharmacyName} was notified that ${medicine.brandName} '
+            '(${medicine.displayId}) is linked to their request.',
+      );
     } catch (e) {
       _tell(MedicineRequestService.friendlyError(e));
     } finally {
@@ -116,21 +232,17 @@ class _RequestRowState extends ConsumerState<_RequestRow> {
     }
   }
 
-  // Pick the catalogue medicine, then mark the request as added
-  Future<void> _markAdded() async {
-    final medicine = await showDialog<CatalogueMedicine>(
-      context: context,
-      builder: (_) => _PickMedicineDialog(search: r.brandName ?? r.genericName),
-    );
-    if (medicine == null) return;
-    await _run(
-      () => ref.read(medicineRequestServiceProvider).markAdded(r.id, medicine.id),
-      'Request marked as added. The pharmacy was notified.',
-    );
-  }
-
-  // Dismiss with a reason
   Future<void> _dismiss() async {
+    final confirmed = await showConfirmDialog(
+      context,
+      title: 'Dismiss this request?',
+      subject: '${r.genericName} · ${r.displayId}',
+      message: '${r.pharmacyName} will see your reason.',
+      actionLabel: 'Continue',
+      destructive: true,
+    );
+    if (!confirmed || !mounted) return;
+
     final reason = await showReasonDialog(
       context,
       title: 'Dismiss ${r.displayId}?',
@@ -139,10 +251,22 @@ class _RequestRowState extends ConsumerState<_RequestRow> {
       hint: 'e.g. Already listed under the brand Keflex.',
     );
     if (reason == null) return;
-    await _run(
-      () => ref.read(medicineRequestServiceProvider).dismiss(r.id, reason),
-      'Request dismissed. The pharmacy was notified.',
-    );
+
+    setState(() => _busy = true);
+    try {
+      await ref.read(medicineRequestServiceProvider).dismiss(r.id, reason);
+      ref.invalidate(requestListProvider);
+      if (!mounted) return;
+      await showSuccessModal(
+        context,
+        title: 'Request dismissed',
+        message: '${r.pharmacyName} was notified with your reason.',
+      );
+    } catch (e) {
+      _tell(MedicineRequestService.friendlyError(e));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
   }
 
   @override
@@ -150,9 +274,8 @@ class _RequestRowState extends ConsumerState<_RequestRow> {
     final date = DateFormat('MMM d, yyyy · h:mm a');
 
     return Padding(
-      padding: const EdgeInsets.all(AppSpacing.md),
+      padding: const EdgeInsets.all(AppSpacing.lg),
       child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        // What was asked for, and by whom
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Row(children: [
@@ -177,18 +300,17 @@ class _RequestRowState extends ConsumerState<_RequestRow> {
               Text('Dismissed: ${r.dismissReason}', style: const TextStyle(color: AppColors.danger)),
           ]),
         ),
-
-        // Actions, only while open
         if (r.status == 'open')
           Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
             FilledButton(
               onPressed: _busy ? null : _markAdded,
+              style: TabletControls.actionFilled(),
               child: const Text('Mark as added'),
             ),
             const SizedBox(height: AppSpacing.sm),
-            TextButton(
+            OutlinedButton(
               onPressed: _busy ? null : _dismiss,
-              style: TextButton.styleFrom(foregroundColor: AppColors.danger),
+              style: TabletControls.dangerOutlined(),
               child: const Text('Dismiss'),
             ),
           ]),
@@ -211,7 +333,6 @@ class _PickMedicineDialogState extends ConsumerState<_PickMedicineDialog> {
   late final _search = TextEditingController(text: widget.search);
   late Future<List<CatalogueMedicine>> _results = _find();
 
-  // Look up catalogue medicines matching the search
   Future<List<CatalogueMedicine>> _find() =>
       ref.read(catalogueServiceProvider).list(search: _search.text.trim());
 
@@ -232,12 +353,20 @@ class _PickMedicineDialogState extends ConsumerState<_PickMedicineDialog> {
             const Text('Which catalogue medicine is it?',
                 style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
             const SizedBox(height: AppSpacing.sm),
-            TextField(
-              controller: _search,
-              textInputAction: TextInputAction.search,
-              onSubmitted: (_) => setState(() => _results = _find()),
-              decoration: const InputDecoration(prefixIcon: Icon(Icons.search),
-                  hintText: 'Search the catalogue'),
+            SizedBox(
+              height: TabletControls.toolbarHeight,
+              child: TextField(
+                controller: _search,
+                textInputAction: TextInputAction.search,
+                onSubmitted: (_) => setState(() => _results = _find()),
+                decoration: TabletControls.searchDecoration(
+                  hint: 'Search the catalogue',
+                  suffixIcon: IconButton(
+                    icon: const Icon(Icons.search, size: 18),
+                    onPressed: () => setState(() => _results = _find()),
+                  ),
+                ),
+              ),
             ),
             const SizedBox(height: AppSpacing.md),
             Expanded(
@@ -271,7 +400,11 @@ class _PickMedicineDialogState extends ConsumerState<_PickMedicineDialog> {
             ),
             Align(
               alignment: Alignment.centerRight,
-              child: TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+              child: OutlinedButton(
+                onPressed: () => Navigator.pop(context),
+                style: TabletControls.toolbarOutlined(),
+                child: const Text('Cancel'),
+              ),
             ),
           ]),
         ),

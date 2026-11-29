@@ -21,6 +21,7 @@ class AppTextField extends StatelessWidget {
     this.suffix,
     this.maxLength,
     this.inputFormatters,
+    this.prefixText,
   });
 
   final String label;
@@ -37,6 +38,7 @@ class AppTextField extends StatelessWidget {
   final Widget? suffix;
   final int? maxLength; // most characters allowed
   final List<TextInputFormatter>? inputFormatters; // e.g. digits only
+  final String? prefixText; // fixed text before the input, e.g. LTO-
 
   @override
   Widget build(BuildContext context) {
@@ -61,6 +63,7 @@ class AppTextField extends StatelessWidget {
           decoration: InputDecoration(
             hintText: hint,
             errorText: errorText,
+            prefixText: prefixText,
             suffixIcon: suffix,
             counterText: maxLength != null ? '' : null, // hide the "0/11" counter
           ),

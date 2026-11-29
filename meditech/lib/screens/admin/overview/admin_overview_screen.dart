@@ -18,8 +18,8 @@ import '../requests/medicine_requests_screen.dart';
 class AdminOverviewScreen extends ConsumerWidget {
   const AdminOverviewScreen({super.key, this.onOpen, this.onSignOut, this.showHeader = true});
 
-  // Routing can take these over; until then the screen handles them itself
-  final void Function(String kind, String id)? onOpen;
+  // When set (admin shell), navigate with go_router instead of pushing a bare screen
+  final void Function(String kind, [String? id])? onOpen;
   final VoidCallback? onSignOut;
 
   // Turn off when Emman's admin frame already shows a header
@@ -32,7 +32,10 @@ class AdminOverviewScreen extends ConsumerWidget {
     // Open the right screen for a card, shortcut, or to-do item, filtered to
     // what was tapped (and with that item's drawer open, for to-do items)
     void open(String kind, [String? id]) {
-      if (onOpen != null && id != null) return onOpen!(kind, id);
+      if (onOpen != null) {
+        onOpen!(kind, id);
+        return;
+      }
 
       final Widget screen;
       switch (kind) {

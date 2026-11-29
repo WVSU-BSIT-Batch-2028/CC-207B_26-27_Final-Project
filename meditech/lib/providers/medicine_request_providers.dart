@@ -20,6 +20,17 @@ class RequestStatusController extends Notifier<String?> {
 final requestStatusProvider =
     NotifierProvider<RequestStatusController, String?>(RequestStatusController.new);
 
+// Filter chip + search on the admin requests screen (client-side on loaded rows)
+class RequestSearchController extends Notifier<String> {
+  @override
+  String build() => '';
+
+  void set(String query) => state = query.trim();
+}
+
+final requestSearchProvider =
+    NotifierProvider<RequestSearchController, String>(RequestSearchController.new);
+
 // The admin's request list; reloads when the tab changes
 final requestListProvider = FutureProvider.autoDispose<List<MedicineRequest>>((ref) {
   final status = ref.watch(requestStatusProvider);

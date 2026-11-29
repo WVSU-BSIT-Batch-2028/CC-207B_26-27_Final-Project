@@ -17,7 +17,7 @@ PharmacyApplication sample() => PharmacyApplication(
       latitude: 10.72,
       longitude: 122.56,
       hours: List.generate(7, (d) => DayHours(weekday: d, opensAt: '08:00', closesAt: '20:00')),
-      ltoNumber: 'LTO-1',
+      ltoNumber: 'LTO-1234567890123',
       ltoExpiry: DateTime(2028, 2, 28),
       ltoFile: PickedDocument(name: 'lto.pdf', bytes: Uint8List(10), mimeType: 'application/pdf'),
       storefrontFile: PickedDocument(name: 's.jpg', bytes: Uint8List(10), mimeType: 'image/jpeg'),

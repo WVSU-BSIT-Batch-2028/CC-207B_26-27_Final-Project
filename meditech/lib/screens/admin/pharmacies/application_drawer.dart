@@ -7,6 +7,8 @@ import '../../../models/application_details.dart';
 import '../../../providers/admin_pharmacy_providers.dart';
 import '../../../services/admin_pharmacy_service.dart';
 import '../../../widgets/common/async_view.dart';
+import '../../../widgets/dialogs/confirm_dialog.dart';
+import '../../../widgets/dialogs/success_modal.dart';
 import '../../../widgets/tablet/tablet_controls.dart';
 import '../../../widgets/tablet/tablet_dialogs.dart';
 import '../../../widgets/theme/app_colors.dart';
@@ -93,14 +95,27 @@ class _DrawerContentState extends ConsumerState<_DrawerContent> {
   }
 
   Future<void> _sendReminder() async {
+    final confirmed = await showConfirmDialog(
+      context,
+      title: 'Send LTO reminder?',
+      subject: '${d.pharmacyName} · ${d.branchName}',
+      whatWillHappen: const [
+        'The owner receives one in-app notification about the expiring license.',
+        'You can only send one reminder per LTO cycle.',
+      ],
+      actionLabel: 'Send reminder',
+    );
+    if (!confirmed || !mounted) return;
+
     setState(() => _sendingReminder = true);
     try {
       await ref.read(adminPharmacyServiceProvider).sendLtoReminder(d.id);
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Reminder sent to the owner.')),
-        );
-      }
+      if (!mounted) return;
+      await showSuccessModal(
+        context,
+        title: 'Reminder sent',
+        message: 'The owner of ${d.pharmacyName} was notified about their LTO.',
+      );
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(

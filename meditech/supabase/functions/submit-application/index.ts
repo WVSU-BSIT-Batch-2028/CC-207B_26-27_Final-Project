@@ -32,7 +32,7 @@ const rules: Record<string, [RegExp, string]> = {
   address: [/^.{5,200}$/, "Enter the address as written on the LTO."],
   contact_number: [/^0[0-9]{9,10}$/, "Use digits only, like 0333201234 or 09171234567."],
   pharmacy_email: [/^[^@\s]+@[^@\s]+\.[^@\s]+$/, "Enter a valid pharmacy email."],
-  lto_number: [/^.{3,40}$/, "Enter the FDA LTO number."],
+  lto_number: [/^LTO-[0-9]{13}$/, "Enter the 13-digit FDA LTO number."],
   lto_expiry: [/^\d{4}-\d{2}-\d{2}$/, "Pick the LTO expiry date."],
   first_name: [/^[A-Za-zÑñ .'-]{2,50}$/, "First name: 2 to 50 letters."],
   last_name: [/^[A-Za-zÑñ .'-]{2,50}$/, "Last name: 2 to 50 letters."],

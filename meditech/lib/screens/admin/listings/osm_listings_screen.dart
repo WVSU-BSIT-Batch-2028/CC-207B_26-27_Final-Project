@@ -6,7 +6,9 @@ import '../../../providers/osm_listing_providers.dart';
 import '../../../widgets/common/app_chip.dart';
 import '../../../widgets/common/async_view.dart';
 import '../../../widgets/common/status_badge.dart';
+import '../../../widgets/dialogs/confirm_dialog.dart';
 import '../../../widgets/dialogs/reason_dialog.dart';
+import '../../../widgets/dialogs/success_modal.dart';
 import '../../../widgets/tablet/tablet_controls.dart';
 import '../../../widgets/theme/app_colors.dart';
 import '../../../widgets/theme/app_spacing.dart';
@@ -98,16 +100,24 @@ class _OsmListingsScreenState extends ConsumerState<OsmListingsScreen> {
   }
 
   Future<void> _onSync() async {
+    final confirmed = await showConfirmDialog(
+      context,
+      title: 'Sync OpenStreetMap listings?',
+      message: 'Pull the latest pharmacy pins from OpenStreetMap for Iloilo.',
+      actionLabel: 'Sync now',
+    );
+    if (!confirmed || !mounted) return;
+
     setState(() => _syncing = true);
     try {
       final count = await ref
           .read(adminOsmListingsProvider.notifier)
           .syncFromOpenStreetMap();
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Synced $count OpenStreetMap listings for Iloilo.'),
-        ),
+      await showSuccessModal(
+        context,
+        title: 'Sync complete',
+        message: 'Imported or updated $count OpenStreetMap listings for Iloilo.',
       );
     } catch (e) {
       if (!mounted) return;
@@ -139,8 +149,10 @@ class _OsmListingsScreenState extends ConsumerState<OsmListingsScreen> {
           .read(adminOsmListingsProvider.notifier)
           .hideListing(listingId: listing.id, reason: reason);
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('${listing.name} is now hidden from patients.')),
+      await showSuccessModal(
+        context,
+        title: 'Listing hidden',
+        message: '${listing.name} is hidden from patients.',
       );
     } catch (e) {
       if (!mounted) return;
@@ -152,14 +164,25 @@ class _OsmListingsScreenState extends ConsumerState<OsmListingsScreen> {
   }
 
   Future<void> _onShowAgain(OsmListing listing) async {
+    final confirmed = await showConfirmDialog(
+      context,
+      title: 'Show listing again?',
+      subject: listing.name,
+      message: 'Patients will see this OpenStreetMap pin on the map again.',
+      actionLabel: 'Show listing',
+    );
+    if (!confirmed || !mounted) return;
+
     setState(() => _busyId = listing.id);
     try {
       await ref
           .read(adminOsmListingsProvider.notifier)
           .showListingAgain(listingId: listing.id);
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('${listing.name} is shown to patients again.')),
+      await showSuccessModal(
+        context,
+        title: 'Listing restored',
+        message: '${listing.name} is visible to patients again.',
       );
     } catch (e) {
       if (!mounted) return;

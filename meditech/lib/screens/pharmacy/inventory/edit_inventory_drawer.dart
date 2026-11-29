@@ -5,6 +5,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../models/inventory_item.dart';
 import '../../../providers/inventory_providers.dart';
 import '../../../providers/stock_alerts_providers.dart';
+import '../../../widgets/common/app_text_field.dart';
+import '../../../widgets/tablet/tablet_controls.dart';
+import '../../../widgets/dialogs/confirm_dialog.dart';
+import '../../../widgets/dialogs/success_modal.dart';
 import '../../../widgets/theme/app_colors.dart';
 import '../../../widgets/theme/app_spacing.dart';
 
@@ -170,6 +174,14 @@ class _EditInventoryDrawerState
       return;
     }
 
+    final confirmed = await showConfirmDialog(
+      context,
+      title: 'Save inventory changes?',
+      subject: '${item.brandName} ${item.strength}',
+      actionLabel: 'Save changes',
+    );
+    if (!confirmed || !mounted) return;
+
     setState(() => _isSaving = true);
 
     try {
@@ -192,10 +204,10 @@ class _EditInventoryDrawerState
 
       _closeDrawer();
 
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Inventory entry updated successfully.'),
-        ),
+      await showSuccessModal(
+        context,
+        title: 'Inventory updated',
+        message: '${item.brandName} ${item.strength} was saved.',
       );
     } catch (error) {
       if (!mounted) return;
@@ -218,54 +230,14 @@ class _EditInventoryDrawerState
     List<TextInputFormatter>? inputFormatters,
     String? prefix,
   }) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          label,
-          style: const TextStyle(
-            fontWeight: FontWeight.w600,
-            fontSize: 13,
-            color: AppColors.text,
-          ),
-        ),
-        const SizedBox(height: AppSpacing.xs),
-        TextFormField(
-          controller: controller,
-          keyboardType: keyboardType,
-          inputFormatters: inputFormatters,
-          validator: validator,
-          onChanged: (_) => setState(() {}),
-          decoration: InputDecoration(
-            prefixText: prefix,
-            filled: true,
-            fillColor: AppColors.surface,
-            contentPadding: const EdgeInsets.symmetric(
-              horizontal: 14,
-              vertical: 13,
-            ),
-            border: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(10),
-              borderSide: const BorderSide(
-                color: AppColors.border,
-              ),
-            ),
-            enabledBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(10),
-              borderSide: const BorderSide(
-                color: AppColors.border,
-              ),
-            ),
-            focusedBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(10),
-              borderSide: const BorderSide(
-                color: AppColors.primary,
-                width: 1.5,
-              ),
-            ),
-          ),
-        ),
-      ],
+    return AppTextField(
+      label: label,
+      controller: controller,
+      validator: validator,
+      keyboardType: keyboardType,
+      inputFormatters: inputFormatters,
+      prefixText: prefix,
+      onChanged: (_) => setState(() {}),
     );
   }
 
@@ -468,16 +440,10 @@ class _EditInventoryDrawerState
                       ),
                       const SizedBox(height: AppSpacing.lg),
                       SizedBox(
-                        height: 46,
+                        height: TabletControls.actionHeight,
                         child: FilledButton(
                           onPressed: _isSaving ? null : _save,
-                          style: FilledButton.styleFrom(
-                            backgroundColor: AppColors.primary,
-                            foregroundColor: Colors.white,
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(10),
-                            ),
-                          ),
+                          style: TabletControls.actionFilled(),
                           child: _isSaving
                               ? const SizedBox(
                                   height: 20,
@@ -487,12 +453,7 @@ class _EditInventoryDrawerState
                                     color: Colors.white,
                                   ),
                                 )
-                              : const Text(
-                                  'Save',
-                                  style: TextStyle(
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
+                              : const Text('Save changes'),
                         ),
                       ),
                     ],

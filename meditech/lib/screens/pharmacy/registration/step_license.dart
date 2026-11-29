@@ -1,5 +1,6 @@
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../../models/pharmacy_application.dart';
 import '../../../utils/validators.dart';
@@ -171,8 +172,13 @@ class _StepLicenseState extends State<StepLicense> {
         AppTextField(
           label: 'FDA LTO number',
           controller: d.ltoNumber,
+          prefixText: Validators.ltoPrefix,
+          hint: '13 digits',
+          keyboardType: TextInputType.number,
+          maxLength: 13,
+          inputFormatters: [FilteringTextInputFormatter.digitsOnly],
           errorText: e['lto_number'],
-          validator: (v) => Validators.required(v),
+          validator: Validators.ltoDigits,
         ),
         gap,
 

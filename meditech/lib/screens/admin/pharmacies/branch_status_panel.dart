@@ -7,6 +7,7 @@ import '../../../providers/admin_pharmacy_providers.dart';
 import '../../../services/admin_pharmacy_service.dart';
 import '../../../widgets/dialogs/confirm_dialog.dart';
 import '../../../widgets/dialogs/reason_dialog.dart';
+import '../../../widgets/dialogs/success_modal.dart';
 import '../../../widgets/tablet/tablet_controls.dart';
 import '../../../widgets/theme/app_colors.dart';
 import '../../../widgets/theme/app_spacing.dart';
@@ -40,12 +41,17 @@ class _BranchStatusPanelState extends ConsumerState<BranchStatusPanel> {
   }
 
   // Run an action with a spinner and a friendly error
-  Future<void> _run(Future<void> Function() action, String success) async {
+  Future<void> _run(
+    Future<void> Function() action, {
+    required String successTitle,
+    required String successMessage,
+  }) async {
     setState(() => _busy = true);
     try {
       await action();
       _refresh();
-      _tell(success);
+      if (!mounted) return;
+      await showSuccessModal(context, title: successTitle, message: successMessage);
     } catch (e) {
       _tell(AdminPharmacyService.friendlyError(e));
     } finally {
@@ -73,8 +79,12 @@ class _BranchStatusPanelState extends ConsumerState<BranchStatusPanel> {
       hint: 'e.g. The License to Operate has expired.',
     );
     if (reason == null) return;
-    await _run(() => ref.read(adminPharmacyServiceProvider).deactivate(d.id, reason),
-        'Pharmacy deactivated.');
+    await _run(
+      () => ref.read(adminPharmacyServiceProvider).deactivate(d.id, reason),
+      successTitle: 'Pharmacy deactivated',
+      successMessage: '${d.pharmacyName} · ${d.branchName} is offline. '
+          'The owner and patients with open reservations were notified.',
+    );
   }
 
   // Ask first, then bring it back online
@@ -87,7 +97,11 @@ class _BranchStatusPanelState extends ConsumerState<BranchStatusPanel> {
       cancelLabel: 'Cancel',
     );
     if (ok) {
-      await _run(() => ref.read(adminPharmacyServiceProvider).activate(d.id), 'Pharmacy activated.');
+      await _run(
+        () => ref.read(adminPharmacyServiceProvider).activate(d.id),
+        successTitle: 'Pharmacy activated',
+        successMessage: '${d.pharmacyName} · ${d.branchName} is back online and visible to customers.',
+      );
     }
   }
 

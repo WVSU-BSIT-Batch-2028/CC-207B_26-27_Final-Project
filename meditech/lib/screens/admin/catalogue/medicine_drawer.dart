@@ -14,11 +14,13 @@ import '../../../utils/public_media_urls.dart';
 import '../../../utils/validators.dart';
 import '../../../widgets/common/app_text_field.dart';
 import '../../../widgets/common/status_badge.dart';
+import '../../../widgets/dialogs/confirm_dialog.dart';
 import '../../../widgets/dialogs/reason_dialog.dart';
 import '../../../widgets/theme/app_colors.dart';
 import '../../../widgets/theme/app_spacing.dart';
 import 'catalogue_screen.dart';
 import 'medicine_activated_modal.dart';
+import 'medicine_added_modal.dart';
 
 // Product FDA check results and how they look
 const _results = <String, (String, BadgeTone)>{
@@ -130,12 +132,12 @@ class _MedicineDrawerState extends ConsumerState<MedicineDrawer> {
   }
 
   // Reload everything that may have changed
-  void _refresh(String? registrationId) {
-    ref.invalidate(catalogueListProvider);
+  Future<void> _refresh(String? registrationId) async {
+    await ref.refresh(catalogueListProvider.future);
     if (registrationId != null) {
       ref.invalidate(registrationProvider(registrationId));
       ref.invalidate(registrationChecksProvider(registrationId));
-      ref.invalidate(registrationMatchProvider(registrationId));
+      await ref.refresh(registrationMatchProvider(registrationId).future);
     }
   }
 
@@ -157,12 +159,37 @@ class _MedicineDrawerState extends ConsumerState<MedicineDrawer> {
   // Save the registration, then the catalogue entry
   Future<void> _save() async {
     if (!(_form.currentState?.validate() ?? false)) return;
-    String? regId = m?.registrationId;
-    String? medId = m?.id;
+
+    final isNew = m == null;
+    final label = _brand.text.trim().isEmpty ? _generic.text.trim() : _brand.text.trim();
+
+    final confirmed = await showConfirmDialog(
+      context,
+      title: isNew ? 'Add to catalogue?' : 'Save changes?',
+      subject: isNew ? label : '${m!.brandName} · ${m!.displayId}',
+      whatWillHappen: isNew
+          ? const [
+              'The medicine is saved as Pending review.',
+              'Record an FDA check, then approve and activate it for pharmacies.',
+              'Active pharmacies are notified that a new catalogue entry was added.',
+            ]
+          : const [
+              'Registration and catalogue details are updated.',
+              'If the registration number changes, record a new FDA check before activating.',
+            ],
+      actionLabel: isNew ? 'Add to catalogue' : 'Save changes',
+    );
+    if (!confirmed) return;
+
     final pendingImage = _pendingImageBytes;
     final pendingImageName = _pendingImageFileName;
+    late final String savedMedId;
+    late final String savedRegId;
 
-    final ok = await _run(() async {
+    setState(() => _busy = true);
+    try {
+      var regId = m?.registrationId;
+      final medId = m?.id;
       regId ??= await _service.registrationIdByNumber(_regNumber.text);
       regId = await _service.saveRegistration({
         'id': regId,
@@ -174,18 +201,21 @@ class _MedicineDrawerState extends ConsumerState<MedicineDrawer> {
         'manufacturer': _manufacturer.text,
         'is_rx': _isRx,
       });
-      medId = await _service.saveMedicine({
+      savedRegId = regId!;
+      savedMedId = await _service.saveMedicine({
         'id': medId,
-        'registration_id': regId,
+        'registration_id': savedRegId,
         'brand_name': _brand.text,
         'unit_sold_id': _unitId,
         'pack_description': _pack.text,
         if (_imagePath != null && pendingImage == null) 'image_path': _imagePath,
       });
-    }, 'Medicine saved.');
-
-    if (!ok || medId == null) return;
-    final savedMedId = medId!;
+    } catch (e) {
+      _tell(CatalogueService.friendlyError(e));
+      return;
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
 
     if (pendingImage != null) {
       try {
@@ -196,7 +226,7 @@ class _MedicineDrawerState extends ConsumerState<MedicineDrawer> {
         );
         await _service.saveMedicine({
           'id': savedMedId,
-          'registration_id': regId,
+          'registration_id': savedRegId,
           'brand_name': _brand.text,
           'unit_sold_id': _unitId,
           'pack_description': _pack.text,
@@ -217,9 +247,33 @@ class _MedicineDrawerState extends ConsumerState<MedicineDrawer> {
       }
     }
 
-    if (mounted) setState(() {});
-    _refresh(regId);
+    await _refresh(savedRegId);
     ref.read(selectedMedicineProvider.notifier).select(savedMedId);
+    if (!mounted) return;
+
+    final row = ref.read(catalogueListProvider).value?.where((r) => r.id == savedMedId).firstOrNull;
+    final displayId = row?.displayId ?? savedMedId.substring(0, 8).toUpperCase();
+    final modalLabel = row?.brandName ?? label;
+
+    if (isNew) {
+      await showMedicineAddedModal(context, label: modalLabel, displayId: displayId);
+    } else {
+      await showDialog<void>(
+        context: context,
+        barrierDismissible: false,
+        builder: (dialogContext) => AlertDialog(
+          icon: const Icon(Icons.check_circle, color: AppColors.primary, size: 48),
+          title: const Text('Changes saved'),
+          content: Text('$modalLabel ($displayId) was updated.'),
+          actions: [
+            FilledButton(
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: const Text('Done'),
+            ),
+          ],
+        ),
+      );
+    }
   }
 
   Future<void> _openPortal() async {
@@ -248,25 +302,42 @@ class _MedicineDrawerState extends ConsumerState<MedicineDrawer> {
         _result = null;
         _notes.clear();
       });
-      _refresh(registrationId);
+      await _refresh(registrationId);
     }
   }
 
   // Make it live for pharmacies and customers
   Future<void> _activate() async {
-    final medicine = m!;
+    final medicine = m;
+    if (medicine == null) return;
+
     final wasDraft = medicine.status == 'draft';
-    final brandName = medicine.brandName;
-    final regId = medicine.registrationId;
+    final confirmed = await showConfirmDialog(
+      context,
+      title: wasDraft ? 'Approve and activate?' : 'Reactivate medicine?',
+      subject: '${medicine.brandName} · ${medicine.displayId}',
+      whatWillHappen: wasDraft
+          ? const [
+              'The medicine becomes Active in search and the pharmacy catalogue picker.',
+              'Active pharmacies are notified they can add it to inventory.',
+              'The action is saved in the audit records.',
+            ]
+          : const [
+              'The medicine is Active again in search and the catalogue picker.',
+              'Active pharmacies are notified.',
+            ],
+      actionLabel: wasDraft ? 'Approve and activate' : 'Reactivate',
+    );
+    if (!confirmed) return;
 
     setState(() => _busy = true);
     try {
       await _service.setStatus(medicine.id, 'active');
-      _refresh(regId);
+      await _refresh(medicine.registrationId);
       if (!mounted) return;
       await showMedicineActivatedModal(
         context,
-        brandName: brandName,
+        brandName: medicine.brandName,
         firstApproval: wasDraft,
       );
     } catch (e) {
@@ -291,7 +362,7 @@ class _MedicineDrawerState extends ConsumerState<MedicineDrawer> {
     );
     if (reason == null) return;
     final ok = await _run(() => _service.setStatus(m!.id, 'inactive', reason), 'Medicine deactivated.');
-    if (ok) _refresh(m!.registrationId);
+    if (ok) await _refresh(m!.registrationId);
   }
 
   @override
@@ -573,11 +644,12 @@ class _MedicineDrawerState extends ConsumerState<MedicineDrawer> {
           ),
       ]),
       const SizedBox(height: AppSpacing.sm),
-      TextField(
+      AppTextField(
+        label: 'Notes (optional)',
         controller: _notes,
         maxLength: 500,
         maxLines: 2,
-        decoration: const InputDecoration(hintText: 'Notes (optional)'),
+        hint: 'What you checked on the FDA portal',
       ),
       Align(
         alignment: Alignment.centerRight,

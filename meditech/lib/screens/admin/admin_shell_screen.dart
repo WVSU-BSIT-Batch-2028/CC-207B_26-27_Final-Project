@@ -10,6 +10,7 @@ import '../../providers/audit_providers.dart';
 import 'audit/audit_drawer.dart';
 import 'audit/audit_list_screen.dart';
 import '../../providers/catalogue_providers.dart';
+import '../../providers/medicine_request_providers.dart';
 import 'catalogue/catalogue_medicine_shell_drawer.dart';
 import 'catalogue/catalogue_screen.dart';
 import 'overview/admin_overview_screen.dart';
@@ -31,6 +32,31 @@ class AdminShellScreen extends ConsumerWidget {
         ref.read(selectedPharmacyProvider.notifier).select(null);
       case 'audit':
         ref.read(selectedAuditProvider.notifier).select(null);
+      default:
+        break;
+    }
+  }
+
+  void _openFromOverview(BuildContext context, WidgetRef ref, String kind, [String? id]) {
+    switch (kind) {
+      case 'application' || 'active_pharmacies' || 'lto_expiring':
+        final chip = switch (kind) {
+          'application' => 'pending_approval',
+          'active_pharmacies' => 'active',
+          _ => 'lto_expiring',
+        };
+        ref.read(pharmacyListFilterProvider.notifier).set(chip);
+        ref.read(selectedPharmacyProvider.notifier).select(id);
+        context.go('/pharmacies');
+      case 'medicine':
+        ref.read(catalogueFilterProvider.notifier).showOnly('draft');
+        ref.read(selectedMedicineProvider.notifier).select(id);
+        context.go('/catalogue');
+      case 'request':
+        ref.read(requestStatusProvider.notifier).set('open');
+        ref.read(selectedPharmacyProvider.notifier).select(null);
+        ref.read(selectedMedicineProvider.notifier).select(null);
+        context.go('/requests');
       default:
         break;
     }
@@ -95,9 +121,12 @@ class AdminShellScreen extends ConsumerWidget {
     final body = switch (selected) {
       'pharmacies' => const PharmaciesScreen(drawerInShell: true),
       'catalogue' => const CatalogueScreen(drawerInShell: true),
-      'requests' => const MedicineRequestsScreen(),
+      'requests' => const MedicineRequestsScreen(embeddedInShell: true),
       'audit' => const AuditListScreen(drawerInShell: true),
-      _ => const AdminOverviewScreen(showHeader: false),
+      _ => AdminOverviewScreen(
+          showHeader: false,
+          onOpen: (kind, [id]) => _openFromOverview(context, ref, kind, id),
+        ),
     };
 
     return AdminFrame(

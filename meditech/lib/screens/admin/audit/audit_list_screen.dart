@@ -11,6 +11,7 @@ import '../../../providers/audit_providers.dart';
 import '../../../utils/app_failure.dart';
 import '../../../widgets/common/async_view.dart';
 import '../../../widgets/common/status_badge.dart';
+import '../../../widgets/dialogs/success_modal.dart';
 import '../../../widgets/tablet/tablet_controls.dart';
 import '../../../widgets/theme/app_colors.dart';
 import '../../../widgets/theme/app_spacing.dart';
@@ -140,8 +141,10 @@ class _AuditListScreenState extends ConsumerState<AuditListScreen> {
       if (!mounted) return;
 
       if (kIsWeb || savedPath != null) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('CSV saved successfully.')),
+        await showSuccessModal(
+          context,
+          title: 'Export complete',
+          message: 'Audit records were saved as CSV.',
         );
       }
     } on AppFailure catch (error) {

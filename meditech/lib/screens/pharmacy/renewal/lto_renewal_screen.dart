@@ -1,5 +1,6 @@
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
@@ -7,7 +8,10 @@ import '../../../models/lto_renewal.dart';
 import '../../../models/pharmacy_application.dart';
 import '../../../providers/lto_renewal_providers.dart';
 import '../../../services/lto_renewal_service.dart';
+import '../../../utils/validators.dart';
 import '../../../widgets/common/app_text_field.dart';
+import '../../../widgets/dialogs/confirm_dialog.dart';
+import '../../../widgets/dialogs/success_modal.dart';
 import '../../../widgets/common/async_view.dart';
 import '../../../widgets/theme/app_colors.dart';
 import '../../../widgets/theme/app_spacing.dart';
@@ -249,6 +253,20 @@ class _RenewalFormState extends ConsumerState<_RenewalForm> {
       setState(() => _error = 'Fill in the LTO number, expiry date, and file.');
       return;
     }
+
+    final ltoFull = Validators.ltoFullNumber(_ltoNumber.text.trim());
+    final confirmed = await showConfirmDialog(
+      context,
+      title: 'Send renewed LTO?',
+      subject: ltoFull,
+      whatWillHappen: const [
+        'An administrator reviews your new license and document.',
+        'Your pharmacy stays offline until the renewal is accepted and the branch is reactivated.',
+      ],
+      actionLabel: 'Send renewal',
+    );
+    if (!confirmed || !mounted) return;
+
     setState(() {
       _sending = true;
       _error = null;
@@ -256,11 +274,18 @@ class _RenewalFormState extends ConsumerState<_RenewalForm> {
     try {
       await ref.read(ltoRenewalServiceProvider).submit(
             branchId: widget.branchId,
-            ltoNumber: _ltoNumber.text,
+            ltoNumber: ltoFull,
             ltoExpiry: _expiry!,
             file: _file!,
           );
       ref.invalidate(latestRenewalProvider(widget.branchId)); // shows "waiting for review"
+      if (!mounted) return;
+      await showSuccessModal(
+        context,
+        title: 'Renewed LTO sent',
+        message: 'Your submission is waiting for administrator review. '
+            'You will be notified when it is accepted or if changes are needed.',
+      );
     } catch (e) {
       setState(() => _error = LtoRenewalService.friendlyError(e));
     } finally {
@@ -293,7 +318,12 @@ class _RenewalFormState extends ConsumerState<_RenewalForm> {
         AppTextField(
           label: 'New FDA LTO number',
           controller: _ltoNumber,
-          validator: (v) => (v == null || v.trim().length < 3) ? 'Enter the LTO number.' : null,
+          prefixText: Validators.ltoPrefix,
+          hint: '13 digits',
+          keyboardType: TextInputType.number,
+          maxLength: 13,
+          inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+          validator: Validators.ltoDigits,
         ),
         const SizedBox(height: AppSpacing.md),
 

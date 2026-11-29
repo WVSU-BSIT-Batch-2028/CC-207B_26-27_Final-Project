@@ -57,7 +57,7 @@ class TabletControls {
       );
 
   static ButtonStyle dangerOutlined() => OutlinedButton.styleFrom(
-        minimumSize: const Size.fromHeight(actionHeight),
+        minimumSize: const Size(64, actionHeight),
         foregroundColor: AppColors.danger,
         side: const BorderSide(color: AppColors.danger),
         textStyle: const TextStyle(
