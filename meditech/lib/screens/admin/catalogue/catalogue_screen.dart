@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../models/catalogue_medicine.dart';
+import '../../../providers/admin_overview_providers.dart';
 import '../../../providers/catalogue_providers.dart';
 import '../../../widgets/common/app_chip.dart';
 import '../../../widgets/common/async_view.dart';
@@ -47,6 +48,16 @@ class CatalogueScreen extends ConsumerStatefulWidget {
 class _CatalogueScreenState extends ConsumerState<CatalogueScreen> {
   final _search = TextEditingController();
   Timer? _debounce;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final q = ref.read(catalogueFilterProvider).search;
+      if (_search.text != q) _search.text = q;
+    });
+  }
 
   @override
   void dispose() {
@@ -105,12 +116,20 @@ class _CatalogueScreenState extends ConsumerState<CatalogueScreen> {
 
   @override
   Widget build(BuildContext context) {
+    ref.listen(catalogueFilterProvider, (_, next) {
+      if (_search.text != next.search) {
+        _search.text = next.search;
+        setState(() {});
+      }
+    });
+
     final filter = ref.watch(catalogueFilterProvider);
     final selected = ref.watch(selectedMedicineProvider);
     final rows = ref.watch(catalogueListProvider);
     final view = rows.whenData((all) => CatalogueView.of(all, filter));
 
     final total = rows.value?.length;
+    final openRequests = ref.watch(adminOverviewProvider).value?.openRequests ?? 0;
     final shellDrawerOpen = widget.drawerInShell &&
         selected != null &&
         MediaQuery.sizeOf(context).width >= 900;
@@ -147,10 +166,15 @@ class _CatalogueScreenState extends ConsumerState<CatalogueScreen> {
                 ),
                 if (widget.drawerInShell) ...[
                   const SizedBox(width: AppSpacing.sm),
-                  OutlinedButton(
-                    onPressed: () => context.go('/requests'),
-                    style: TabletControls.toolbarOutlined(),
-                    child: Text(compact ? 'Requests' : 'Medicine requests'),
+                  Badge(
+                    isLabelVisible: openRequests > 0,
+                    label: Text('$openRequests'),
+                    backgroundColor: AppColors.warning,
+                    child: OutlinedButton(
+                      onPressed: () => context.go('/requests'),
+                      style: TabletControls.toolbarOutlined(),
+                      child: Text(compact ? 'Requests' : 'Medicine requests'),
+                    ),
                   ),
                 ],
                 const SizedBox(width: AppSpacing.sm),
@@ -714,11 +738,13 @@ class _Table extends ConsumerWidget {
     }
 
     return LayoutBuilder(builder: (context, constraints) {
-      return SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        child: ConstrainedBox(
-          constraints: BoxConstraints(minWidth: constraints.maxWidth),
-          child: DataTable(
+      return Scrollbar(
+        child: SingleChildScrollView(
+          child: SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: ConstrainedBox(
+              constraints: BoxConstraints(minWidth: constraints.maxWidth),
+              child: DataTable(
             showCheckboxColumn: false,
             columnSpacing: AppSpacing.xl,
             horizontalMargin: AppSpacing.lg,
@@ -777,6 +803,8 @@ class _Table extends ConsumerWidget {
                   ],
                 ),
             ],
+              ),
+            ),
           ),
         ),
       );

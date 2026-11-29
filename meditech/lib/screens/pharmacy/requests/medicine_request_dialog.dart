@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../models/drug_registration.dart';
+import '../../../providers/catalogue_providers.dart';
 import '../../../providers/medicine_request_providers.dart';
 import '../../../services/medicine_request_service.dart';
 import '../../../widgets/common/app_text_field.dart';
@@ -45,28 +47,35 @@ class _MedicineRequestDialogState extends ConsumerState<_MedicineRequestDialog> 
   late final _generic = TextEditingController(text: widget.searchedName ?? '');
   final _brand = TextEditingController();
   final _strength = TextEditingController();
-  final _dosageForm = TextEditingController();
   final _registration = TextEditingController();
   final _notes = TextEditingController();
+  final _dosageFormFallback = TextEditingController();
+  int? _dosageFormId;
   bool _sending = false;
   String? _error;
 
   @override
   void dispose() {
-    for (final c in [_generic, _brand, _strength, _dosageForm, _registration, _notes]) {
+    for (final c in [_generic, _brand, _strength, _registration, _notes, _dosageFormFallback]) {
       c.dispose();
     }
     super.dispose();
   }
 
-  Map<String, String> _payload() => {
-        'generic_name': _generic.text.trim(),
-        'brand_name': _brand.text.trim(),
-        'strength': _strength.text.trim(),
-        'dosage_form': _dosageForm.text.trim(),
-        'registration_number': _registration.text.trim(),
-        'notes': _notes.text.trim(),
-      };
+  Map<String, String> _payload(List<LookupItem>? forms) {
+    String formName = _dosageFormFallback.text.trim();
+    if (forms != null && _dosageFormId != null) {
+      formName = forms.where((f) => f.id == _dosageFormId).firstOrNull?.name ?? formName;
+    }
+    return {
+      'generic_name': _generic.text.trim(),
+      'brand_name': _brand.text.trim(),
+      'strength': _strength.text.trim(),
+      'dosage_form': formName,
+      'registration_number': _registration.text.trim(),
+      'notes': _notes.text.trim(),
+    };
+  }
 
   String get _summaryLabel {
     final brand = _brand.text.trim();
@@ -75,7 +84,7 @@ class _MedicineRequestDialogState extends ConsumerState<_MedicineRequestDialog> 
   }
 
   // Send the request
-  Future<void> _send() async {
+  Future<void> _send(List<LookupItem>? forms) async {
     if (!(_form.currentState?.validate() ?? false)) return;
 
     final confirmed = await showConfirmDialog(
@@ -96,7 +105,9 @@ class _MedicineRequestDialogState extends ConsumerState<_MedicineRequestDialog> 
       _error = null;
     });
     try {
-      final number = await ref.read(medicineRequestServiceProvider).submit(_payload());
+      final number = await ref.read(medicineRequestServiceProvider).submit(_payload(forms));
+      ref.invalidate(pharmacyMyMedicineRequestsProvider);
+      ref.invalidate(pharmacyOpenMedicineRequestsCountProvider);
       if (mounted) Navigator.pop(context, number);
     } catch (e) {
       setState(() => _error = MedicineRequestService.friendlyError(e));
@@ -105,9 +116,37 @@ class _MedicineRequestDialogState extends ConsumerState<_MedicineRequestDialog> 
     }
   }
 
+  Widget _dosageFormField(List<LookupItem> forms) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text(
+          'Dosage form (optional)',
+          style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+        ),
+        const SizedBox(height: AppSpacing.xs),
+        DropdownButtonFormField<int>(
+          initialValue: _dosageFormId,
+          isExpanded: true,
+          decoration: const InputDecoration(
+            isDense: true,
+            contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+            border: OutlineInputBorder(),
+          ),
+          hint: const Text('e.g. Capsule, Tablet'),
+          items: [
+            for (final f in forms) DropdownMenuItem(value: f.id, child: Text(f.name)),
+          ],
+          onChanged: (v) => setState(() => _dosageFormId = v),
+        ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     const gap = SizedBox(height: AppSpacing.md);
+    final formsAsync = ref.watch(dosageFormsProvider);
 
     return Dialog(
       child: ConstrainedBox(
@@ -140,25 +179,52 @@ class _MedicineRequestDialogState extends ConsumerState<_MedicineRequestDialog> 
                 gap,
                 AppTextField(label: 'Brand name (optional)', hint: 'e.g. Keflex', controller: _brand),
                 gap,
-                Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Expanded(
-                    child: AppTextField(label: 'Strength (optional)', hint: 'e.g. 500 mg',
-                        controller: _strength),
-                  ),
-                  const SizedBox(width: AppSpacing.md),
-                  Expanded(
-                    child: AppTextField(label: 'Dosage form (optional)', hint: 'e.g. Capsule',
-                        controller: _dosageForm),
-                  ),
-                ]),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: AppTextField(
+                        label: 'Strength (optional)',
+                        hint: 'e.g. 500 mg',
+                        controller: _strength,
+                      ),
+                    ),
+                    const SizedBox(width: AppSpacing.md),
+                    Expanded(
+                      child: formsAsync.when(
+                        loading: () => const Padding(
+                          padding: EdgeInsets.only(top: 24),
+                          child: Center(child: SizedBox(
+                            width: 24,
+                            height: 24,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )),
+                        ),
+                        error: (_, _) => AppTextField(
+                          label: 'Dosage form (optional)',
+                          hint: 'e.g. Capsule',
+                          controller: _dosageFormFallback,
+                        ),
+                        data: _dosageFormField,
+                      ),
+                    ),
+                  ],
+                ),
                 gap,
-                AppTextField(label: 'FDA registration number (optional)',
-                    hint: 'If you know it, e.g. DR-XY12345', controller: _registration),
+                AppTextField(
+                  label: 'FDA registration number (optional)',
+                  hint: 'If you know it, e.g. DR-XY12345',
+                  controller: _registration,
+                ),
                 gap,
-                AppTextField(label: 'Notes (optional)', hint: 'e.g. Patients ask for this often',
-                    controller: _notes, maxLines: 3, maxLength: 500),
+                AppTextField(
+                  label: 'Notes (optional)',
+                  hint: 'e.g. Patients ask for this often',
+                  controller: _notes,
+                  maxLines: 3,
+                  maxLength: 500,
+                ),
 
-                // A problem from the server
                 if (_error != null) ...[
                   gap,
                   Text(_error!, style: const TextStyle(color: AppColors.danger)),
@@ -176,7 +242,9 @@ class _MedicineRequestDialogState extends ConsumerState<_MedicineRequestDialog> 
                   const SizedBox(width: AppSpacing.md),
                   Expanded(
                     child: FilledButton(
-                      onPressed: _sending ? null : _send,
+                      onPressed: _sending || formsAsync.isLoading
+                          ? null
+                          : () => _send(formsAsync.asData?.value),
                       style: TabletControls.actionFilled(),
                       child: _sending
                           ? const SizedBox(

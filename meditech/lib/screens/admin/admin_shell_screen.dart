@@ -17,6 +17,7 @@ import 'catalogue/catalogue_screen.dart';
 import 'overview/admin_overview_screen.dart';
 import 'pharmacies/application_drawer.dart';
 import 'pharmacies/pharmacies_screen.dart';
+import 'requests/medicine_request_shell_drawer.dart';
 import 'requests/medicine_requests_screen.dart';
 
 // Approved admins land in the tablet shell instead of the sign-in page
@@ -33,6 +34,8 @@ class AdminShellScreen extends ConsumerWidget {
         ref.read(selectedPharmacyProvider.notifier).select(null);
       case 'audit':
         ref.read(selectedAuditProvider.notifier).select(null);
+      case 'requests':
+        ref.read(selectedMedicineRequestProvider.notifier).select(null);
       default:
         break;
     }
@@ -57,7 +60,15 @@ class AdminShellScreen extends ConsumerWidget {
         ref.read(requestStatusProvider.notifier).set('open');
         ref.read(selectedPharmacyProvider.notifier).select(null);
         ref.read(selectedMedicineProvider.notifier).select(null);
+        ref.read(selectedMedicineRequestProvider.notifier).select(null);
         context.go('/requests');
+        if (id != null) {
+          ref.read(requestListProvider.future).then((rows) {
+            final match = rows.where((r) => r.id == id).firstOrNull;
+            if (match != null) openMedicineRequestInCatalogueDrawer(ref, match);
+            ref.read(selectedMedicineRequestProvider.notifier).select(match);
+          });
+        }
       default:
         break;
     }
@@ -87,8 +98,6 @@ class AdminShellScreen extends ConsumerWidget {
         context.go('/listings');
       case 'catalogue':
         context.go('/catalogue');
-      case 'requests':
-        context.go('/requests');
       case 'audit':
         context.go('/audit');
       default:
@@ -99,7 +108,7 @@ class AdminShellScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final unread = ref.watch(unreadNotificationCountProvider);
-    final overview = ref.watch(adminOverviewProvider).valueOrNull;
+    final overview = ref.watch(adminOverviewProvider).value;
     final selected = switch (section) {
       'overview' ||
       'pharmacies' ||
@@ -119,6 +128,8 @@ class AdminShellScreen extends ConsumerWidget {
     final selectedAudit = selected == 'audit' && wide ? ref.watch(selectedAuditProvider) : null;
     final selectedMedicine =
         selected == 'catalogue' && wide ? ref.watch(selectedMedicineProvider) : null;
+    final selectedRequest =
+        selected == 'requests' && wide ? ref.watch(selectedMedicineRequestProvider) : null;
 
     final body = switch (selected) {
       'pharmacies' => const PharmaciesScreen(drawerInShell: true),
@@ -166,15 +177,23 @@ class AdminShellScreen extends ConsumerWidget {
                     onClose: () => ref.read(selectedMedicineProvider.notifier).select(null),
                   ),
                 )
-              : selectedAudit != null
+              : selectedRequest != null
                   ? SizedBox(
-                      width: 420,
-                      child: AuditDrawer(
-                        recordId: selectedAudit,
-                        onClose: () => ref.read(selectedAuditProvider.notifier).select(null),
+                      width: 460,
+                      child: MedicineRequestShellDrawer(
+                        request: selectedRequest,
+                        onClose: () => closeMedicineRequestDrawer(ref),
                       ),
                     )
-                  : null,
+                  : selectedAudit != null
+                      ? SizedBox(
+                          width: 420,
+                          child: AuditDrawer(
+                            recordId: selectedAudit,
+                            onClose: () => ref.read(selectedAuditProvider.notifier).select(null),
+                          ),
+                        )
+                      : null,
     );
   }
 }

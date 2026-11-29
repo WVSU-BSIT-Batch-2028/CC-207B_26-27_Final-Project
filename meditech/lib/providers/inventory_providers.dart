@@ -3,6 +3,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../models/inventory_item.dart';
 import '../services/inventory_service.dart';
+import 'notification_providers.dart';
 import 'session_providers.dart';
 
 final inventoryServiceProvider = Provider<InventoryService>((ref) {
@@ -76,7 +77,23 @@ class InventoryNotifier extends AsyncNotifier<List<InventoryItem>> {
   }
 }
 
-// Medicines a pharmacy may pick from when adding inventory
+/// After tapping a catalogue notification, open Add inventory with this medicine pre-selected.
+class PendingInventoryCataloguePickController extends Notifier<String?> {
+  @override
+  String? build() => null;
+
+  void pick(String medicineId) => state = medicineId;
+
+  void clear() => state = null;
+}
+
+final pendingInventoryCataloguePickProvider =
+    NotifierProvider<PendingInventoryCataloguePickController, String?>(
+  PendingInventoryCataloguePickController.new,
+);
+
+// Medicines a pharmacy may pick from when adding inventory (reloads when notifications refresh).
 final catalogueProvider = FutureProvider<List<CatalogueMedicine>>((ref) {
+  ref.watch(notificationListProvider);
   return ref.watch(inventoryServiceProvider).loadCatalogue();
 });

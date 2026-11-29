@@ -6,6 +6,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../../models/catalogue_medicine.dart';
 import '../../../models/drug_registration.dart';
+import '../../../providers/admin_overview_providers.dart';
 import '../../../providers/catalogue_providers.dart';
 import '../../../providers/medicine_request_providers.dart';
 import '../../../providers/official_link_providers.dart';
@@ -307,7 +308,8 @@ class _MedicineDrawerState extends ConsumerState<MedicineDrawer> {
           try {
             await ref.read(medicineRequestServiceProvider).markAdded(pendingRequestId, savedMedId);
             ref.read(pendingRequestLinkProvider.notifier).clear();
-            ref.invalidate(requestListProvider);
+            refreshMedicineRequestCounts(ref);
+            ref.read(selectedMedicineRequestProvider.notifier).select(null);
             if (mounted) {
               await showSuccessModal(
                 context,
@@ -360,13 +362,27 @@ class _MedicineDrawerState extends ConsumerState<MedicineDrawer> {
       _tell('Choose a result first.');
       return;
     }
-    final ok = await _run(() => _service.recordCheck(registrationId, result, _notes.text), 'FDA check recorded.');
-    if (ok) {
+    setState(() => _busy = true);
+    try {
+      await _service.recordCheck(registrationId, result, _notes.text);
       setState(() {
         _result = null;
         _notes.clear();
       });
       await _refresh(registrationId);
+      if (!mounted) return;
+      final label = _results[result]!.$1;
+      await showSuccessModal(
+        context,
+        title: 'FDA check saved',
+        message: result == 'matched'
+            ? '$label — you can approve and activate this medicine when you are ready.'
+            : '$label — the check is on file. Update the registration details if needed before activating.',
+      );
+    } catch (e) {
+      _tell(CatalogueService.friendlyError(e));
+    } finally {
+      if (mounted) setState(() => _busy = false);
     }
   }
 
@@ -404,6 +420,27 @@ class _MedicineDrawerState extends ConsumerState<MedicineDrawer> {
         brandName: medicine.brandName,
         firstApproval: wasDraft,
       );
+      final pendingRequestId = ref.read(pendingRequestLinkProvider);
+      if (pendingRequestId != null && wasDraft) {
+        try {
+          await ref.read(medicineRequestServiceProvider).markAdded(pendingRequestId, medicine.id);
+          ref.read(pendingRequestLinkProvider.notifier).clear();
+          ref.read(medicineRequestCataloguePrefillProvider.notifier).clear();
+          refreshMedicineRequestCounts(ref);
+          ref.read(selectedMedicineRequestProvider.notifier).select(null);
+          if (mounted) {
+            await showSuccessModal(
+              context,
+              title: 'Request approved',
+              message:
+                  'The pharmacy was notified that ${medicine.brandName} (${medicine.displayId}) '
+                  'is now active in the catalogue.',
+            );
+          }
+        } catch (e) {
+          _tell(MedicineRequestService.friendlyError(e));
+        }
+      }
     } catch (e) {
       _tell(CatalogueService.friendlyError(e));
     } finally {

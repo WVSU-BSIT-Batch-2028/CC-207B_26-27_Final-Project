@@ -8,6 +8,7 @@ const _pharmacyShellPaths = {
   '/dashboard',
   '/reservations',
   '/inventory',
+  '/medicine-requests',
   '/stock-alerts',
   '/settings',
   '/employees',

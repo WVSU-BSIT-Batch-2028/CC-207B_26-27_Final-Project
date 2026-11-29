@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../providers/inventory_providers.dart';
 import '../providers/session_providers.dart';
 import '../screens/pharmacy/activity_log/activity_log_screen.dart';
 import '../screens/pharmacy/employees/employees_screen.dart';
@@ -19,6 +20,7 @@ import '../screens/customer/forgot_password/check_email_screen.dart';
 import '../screens/customer/forgot_password/forgot_password_route_extra.dart';
 import '../screens/customer/forgot_password/forgot_password_screen.dart';
 import '../screens/customer/forgot_password/reset_password_screen.dart';
+import '../screens/pharmacy/requests/pharmacy_medicine_requests_screen.dart';
 import '../screens/pharmacy/stock_alerts/stock_alerts_screen.dart';
 import '../screens/shared/change_password_screen.dart';
 import '../screens/shared/notification_list_screen.dart';
@@ -99,6 +101,10 @@ final pharmacyRouterProvider = Provider<GoRouter>((ref) {
             builder: (context, state) => const InventoryScreen(),
           ),
           GoRoute(
+            path: '/medicine-requests',
+            builder: (context, state) => const PharmacyMedicineRequestsScreen(),
+          ),
+          GoRoute(
             path: '/stock-alerts',
             builder: (context, state) => const StockAlertsScreen(),
           ),
@@ -122,7 +128,18 @@ final pharmacyRouterProvider = Provider<GoRouter>((ref) {
           ),
           GoRoute(
             path: '/notifications',
-            builder: (context, state) => const NotificationListScreen(embedded: true),
+            builder: (context, state) => Consumer(
+              builder: (context, ref, _) => NotificationListScreen(
+                embedded: true,
+                onOpen: (item) {
+                  final medId = item.catalogueMedicineId;
+                  if (medId == null) return;
+                  ref.read(pendingInventoryCataloguePickProvider.notifier).pick(medId);
+                  ref.invalidate(catalogueProvider);
+                  context.go('/inventory');
+                },
+              ),
+            ),
           ),
         ],
       ),

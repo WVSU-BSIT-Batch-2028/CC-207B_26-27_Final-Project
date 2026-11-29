@@ -35,7 +35,10 @@ void main() {
 
     expect(find.text('Cefalexin'), findsOneWidget);
     expect(find.text('Keflex · 500 mg'), findsOneWidget);
-    expect(find.text('Mark as added'), findsOneWidget);
-    expect(find.text('Dismiss'), findsOneWidget);
+    await tester.tap(find.text('Review'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Generic name'), findsOneWidget);
+    expect(find.text('Dismiss request'), findsOneWidget);
   });
 }

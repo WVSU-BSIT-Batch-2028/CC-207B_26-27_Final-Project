@@ -10,6 +10,7 @@ import '../../../services/admin_pharmacy_service.dart';
 import '../../../widgets/common/app_chip.dart';
 import '../../../widgets/common/app_text_field.dart';
 import '../../../widgets/common/status_badge.dart';
+import '../../../widgets/dialogs/success_modal.dart';
 import '../../../widgets/tablet/tablet_controls.dart';
 import '../../../widgets/theme/app_colors.dart';
 import '../../../widgets/theme/app_spacing.dart';
@@ -91,12 +92,19 @@ class _LtoFdaCheckSectionState extends ConsumerState<LtoFdaCheckSection> {
     try {
       await _service.recordCheck(widget.branchId, result, _notes.text);
       _refresh();
-      _tell('FDA check recorded.');
       if (mounted) {
         setState(() {
           _result = null;
           _notes.clear();
         });
+        final label = ltoFdaCheckResults[result]!.$1;
+        await showSuccessModal(
+          context,
+          title: 'FDA check saved',
+          message: result == 'matched'
+              ? '$label — you can approve this application when you are ready.'
+              : '$label — the check is on file. Update the LTO details if needed before approving.',
+        );
       }
     } catch (e) {
       _tell(AdminPharmacyService.friendlyError(e));

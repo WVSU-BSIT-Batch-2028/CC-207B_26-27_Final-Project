@@ -34,6 +34,28 @@ class _AddInventoryDrawerState extends ConsumerState<AddInventoryDrawer> {
   String? _error;
 
   @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      ref.invalidate(catalogueProvider);
+      final pickId = ref.read(pendingInventoryCataloguePickProvider);
+      if (pickId == null || !mounted) return;
+      try {
+        final list = await ref.read(catalogueProvider.future);
+        final med = list.where((m) => m.id == pickId).firstOrNull;
+        if (med != null && mounted) {
+          setState(() {
+            _selectedMedicine = med;
+            _searchController.text = med.brandName;
+          });
+        }
+      } finally {
+        ref.read(pendingInventoryCataloguePickProvider.notifier).clear();
+      }
+    });
+  }
+
+  @override
   void dispose() {
     _searchController.dispose();
     _stockController.dispose();

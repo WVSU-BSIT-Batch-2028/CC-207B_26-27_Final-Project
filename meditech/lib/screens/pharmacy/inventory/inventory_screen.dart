@@ -1,6 +1,7 @@
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
 
@@ -10,6 +11,7 @@ import 'import/inventory_import_upload_screen.dart';
 
 import '../../../models/inventory_item.dart';
 import '../../../providers/inventory_providers.dart';
+import '../../../providers/medicine_request_providers.dart';
 import '../../../providers/stock_alerts_providers.dart';
 import '../../../widgets/common/async_view.dart';
 import '../../../widgets/common/status_badge.dart';
@@ -290,6 +292,14 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
 
   @override
   Widget build(BuildContext context) {
+    ref.listen(pendingInventoryCataloguePickProvider, (prev, next) {
+      if (next != null && next != prev) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _openAddEntry();
+        });
+      }
+    });
+
     final inventory = ref.watch(inventoryProvider);
 
     return AsyncView<List<InventoryItem>>(
@@ -606,6 +616,7 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
   }) {
     final stacked = drawerOpen || maxWidth < 720;
     final compactActions = drawerOpen || maxWidth < 560;
+    final openRequests = ref.watch(pharmacyOpenMedicineRequestsCountProvider).value ?? 0;
 
     final title = Text(
       'Inventory',
@@ -667,6 +678,33 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
       ),
     );
 
+    final requestsButton = SizedBox(
+      height: buttonHeight,
+      child: Badge(
+        isLabelVisible: openRequests > 0,
+        label: Text('$openRequests'),
+        backgroundColor: AppColors.warning,
+        child: OutlinedButton.icon(
+          onPressed: () => context.go('/medicine-requests'),
+          icon: Icon(Icons.assignment_outlined, size: drawerOpen ? 16 : 18),
+          label: Text(
+            compactActions ? 'Requests' : 'My requests',
+            style: GoogleFonts.inter(
+              fontSize: labelSize,
+              fontWeight: FontWeight.w600,
+              color: const Color(0xFF1A2E22),
+            ),
+          ),
+          style: OutlinedButton.styleFrom(
+            backgroundColor: Colors.white,
+            side: const BorderSide(color: Color(0xFFD8E8DE), width: 1.2),
+            padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+          ),
+        ),
+      ),
+    );
+
     final addButton = SizedBox(
       height: buttonHeight,
       child: ElevatedButton.icon(
@@ -694,7 +732,7 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
       spacing: 10,
       runSpacing: 8,
       alignment: WrapAlignment.end,
-      children: [importButton, addButton],
+      children: [requestsButton, importButton, addButton],
     );
 
     if (stacked) {
@@ -723,6 +761,8 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
             ],
           ),
         ),
+        const SizedBox(width: 12),
+        requestsButton,
         const SizedBox(width: 12),
         importButton,
         const SizedBox(width: 12),

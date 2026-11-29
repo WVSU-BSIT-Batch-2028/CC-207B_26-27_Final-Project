@@ -19,6 +19,31 @@ class MedicineRequestService {
     return rows.map((r) => MedicineRequest.fromJson(r as Map<String, dynamic>)).toList();
   }
 
+  /// This branch's requests (RLS limits rows to [my_branch_id]).
+  Future<List<MedicineRequest>> listMine({String? status}) async {
+    var query = _client.from('medicine_requests').select(
+      'id, display_id, generic_name, brand_name, strength, dosage_form, '
+      'registration_number, notes, status, dismiss_reason, requested_by_label, created_at, '
+      'branches!inner(pharmacy_name, branch_name)',
+    );
+    if (status != null) {
+      query = query.eq('status', status);
+    }
+    final rows = await query.order('created_at', ascending: false);
+    return [
+      for (final row in rows) _fromBranchJson(Map<String, dynamic>.from(row as Map)),
+    ];
+  }
+
+  static MedicineRequest _fromBranchJson(Map<String, dynamic> json) {
+    final branch = json['branches'] as Map<String, dynamic>?;
+    return MedicineRequest.fromJson({
+      ...json,
+      'pharmacy_name': branch?['pharmacy_name'] ?? '',
+      'branch_name': branch?['branch_name'] ?? '',
+    });
+  }
+
   // Link the request to the medicine that was added to the catalogue
   Future<void> markAdded(String requestId, String medicineId) async {
     await _client.rpc('mark_request_added', params: {
