@@ -6,9 +6,10 @@ import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
 
 if (typeof maplibregl.setWorkerUrl === "function") maplibregl.setWorkerUrl(workerUrl);
 import { CAMPUS_BOUNDS } from "../../lib/location";
+import { appMode } from "../../config/runtimeMode";
 import { buildingAt, buildingOfFeature, campusDatasetOnce, panToReveal, parseBuildings, styleCopiesOfDataset, type Building, type CampusCollection } from "./buildings";
 
-const MAPTILER_KEY = import.meta.env.VITE_MAPTILER_KEY;
+const MAPTILER_KEY = appMode === "live" ? import.meta.env.VITE_MAPTILER_KEY : undefined;
 export const hasMapTiler = Boolean(MAPTILER_KEY);
 const BLANK_STYLE: StyleSpecification = {
   version: 8,

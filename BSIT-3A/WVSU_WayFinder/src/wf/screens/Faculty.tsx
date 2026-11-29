@@ -1,7 +1,6 @@
 import { useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
-import { getFaculty, searchFaculty } from "../../lib/data";
-import type { Faculty } from "../../lib/types";
+import type { DataResult, Faculty } from "../../lib/types";
 import { useAsync } from "../../lib/usePlaces";
 import { I, W, enc, useWF } from "../core";
 import { BUNDLED_ROOMS } from "../data/roomDirectory";
@@ -13,7 +12,13 @@ function FacultyLoadError({ retry }: { retry: () => void }) {
 }
 
 export function FacultyList({ query }: { query: string }) {
-  const result = useAsync(query, () => searchFaculty(query));
+  const { services: { faculty } } = useWF();
+  if (!faculty) return <p role="status">Faculty directory requires a Supabase connection.</p>;
+  return <FacultyResults query={query} search={faculty.search} />;
+}
+
+function FacultyResults({ query, search }: { query: string; search: (query: string) => Promise<DataResult<Faculty[]>> }) {
+  const result = useAsync(query, () => search(query));
   if (result.state === "error") return <FacultyLoadError retry={result.reload} />;
   if (result.state !== "done") return <p role="status">Loading faculty…</p>;
   const { data, mode } = result.result;
@@ -30,6 +35,7 @@ export function FacultyList({ query }: { query: string }) {
 }
 
 function FacultyDetails({ faculty }: { faculty: Faculty }) {
+  const { demo } = useWF();
   const [copyResult, setCopyResult] = useState("");
   const { office, officialEmail } = faculty;
   const parentId = office?.parent?.id;
@@ -53,7 +59,7 @@ function FacultyDetails({ faculty }: { faculty: Faculty }) {
     {(faculty.collegeUnit || faculty.collegeCode) && <p>{faculty.collegeUnit || faculty.collegeCode}</p>}
     {officialEmail && <div className="stack gap-8">
       <h2 className="h3">Official email</h2>
-      <a className="link" style={{ overflowWrap: "anywhere" }} href={`mailto:${encodeURIComponent(officialEmail).replace("%40", "@")}`}>{officialEmail}</a>
+      {demo ? <p>{officialEmail}</p> : <a className="link" style={{ overflowWrap: "anywhere" }} href={`mailto:${encodeURIComponent(officialEmail).replace("%40", "@")}`}>{officialEmail}</a>}
       <button className="btn sm outline" type="button" onClick={() => void copyEmail(officialEmail)}>Copy email</button>
       {copyResult && <p className="small" role="status">{copyResult}</p>}
     </div>}
@@ -65,7 +71,7 @@ function FacultyDetails({ faculty }: { faculty: Faculty }) {
   </div>;
 }
 
-function Profile({ id }: { id: string }) {
+function Profile({ id, getFaculty }: { id: string; getFaculty: (id: string) => Promise<DataResult<Faculty | null>> }) {
   const result = useAsync(id, () => getFaculty(id));
   if (result.state === "error") return <FacultyLoadError retry={result.reload} />;
   if (result.state !== "done") return <p role="status">Loading faculty profile…</p>;
@@ -76,10 +82,12 @@ export function FacultyProfile() {
   const { id = "" } = useParams();
   const [params] = useSearchParams();
   const query = params.get("q");
-  const { S } = useWF();
+  const { S, services: { faculty } } = useWF();
   return <section className={`view${S.signed ? " has-tabs" : ""}`}>
     <Bar title="Faculty profile" back={`/directory?tab=faculty${query ? `&q=${enc(query)}` : ""}`} backLabel="Faculty" />
-    <div className="scroll" style={{ top: 60 }}><div className="pad"><Profile key={id} id={id} /></div></div>
+    <div className="scroll" style={{ top: 60 }}><div className="pad">{faculty
+      ? <Profile key={id} id={id} getFaculty={faculty.get} />
+      : <p role="status">Faculty directory requires a Supabase connection.</p>}</div></div>
     {S.signed && <Tabs on="Directory" />}
   </section>;
 }

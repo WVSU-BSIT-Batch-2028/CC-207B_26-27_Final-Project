@@ -3,9 +3,10 @@
 import { looksLikeRoomCode, normalizeRoomCode } from "../search";
 import type { BuildingDetails, BuildingRef, CampusPaths, Faculty, FloorPlan, Place, PlaceView, ProcessGuide, RoomSpot } from "../types";
 import { assembleBuilding } from "./building";
+import { appMode } from "../../config/runtimeMode";
 
-const url = import.meta.env.VITE_SUPABASE_URL?.replace(/\/$/, "");
-const key = import.meta.env.VITE_SUPABASE_ANON_KEY;
+const url = appMode === "live" ? import.meta.env.VITE_SUPABASE_URL?.replace(/\/$/, "") : undefined;
+const key = appMode === "live" ? import.meta.env.VITE_SUPABASE_ANON_KEY : undefined;
 
 export const isLiveConfigured = Boolean(url && key);
 export const functionsUrl = url ? `${url}/functions/v1` : "";
@@ -16,6 +17,7 @@ export class RestError extends Error {
 }
 
 async function get<T>(path: string): Promise<T> {
+  if (!isLiveConfigured) throw new Error("Live Supabase access is unavailable.");
   const res = await fetch(`${url}/rest/v1/${path}`, {
     headers: { apikey: key!, Authorization: `Bearer ${key}`, Accept: "application/json" },
   });

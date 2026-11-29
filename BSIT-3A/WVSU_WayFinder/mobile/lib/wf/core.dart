@@ -8,9 +8,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'map_catalog.dart';
-import '../core/config.dart';
+import '../core/mode.dart';
 import '../data/campus.dart' show CampusPaths, shortestPath;
 import '../data/faculty_repository.dart';
+import 'demo/schedule.dart';
+import 'services.dart';
 
 /* ---------- tokens ---------- */
 class C {
@@ -201,15 +203,29 @@ class Start { Start(this.kind, this.label, {this.id, this.shape, this.pt}); fina
 
 /* ---------- app state (persisted on the device) ---------- */
 class WFState extends ChangeNotifier {
-  WFState(this.data, {SharedPreferences? prefs, FacultyRepository? facultyRepository})
-      : _prefs = prefs,
-        faculty = facultyRepository ?? createFacultyRepository(AppConfig.fromEnvironment()) {
+  WFState(this.data, {this.mode = appMode, SharedPreferences? prefs, FacultyRepository? facultyRepository})
+      : _prefs = prefs {
+    services = servicesFor(mode);
+    faculty = facultyRepository ?? services.faculty;
     now = data.todayMinutes;
-    weekDay = data.todayDay;
+    weekDay = todayDay;
     _restore();
   }
   final WFData data; final SharedPreferences? _prefs;
-  final FacultyRepository faculty;
+  final AppMode mode;
+  bool get demo => mode == AppMode.demo;
+  late final WayFinderServices services;
+  late final FacultyRepository? faculty;
+  int get todayDay => demo ? data.todayDay : DateTime.now().weekday;
+  int get currentMinutes {
+    if (demo) return now;
+    final time = DateTime.now();
+    return time.hour * 60 + time.minute;
+  }
+  Map? processFor(String? id) {
+    final process = data.processes[id] as Map?;
+    return !demo && process?['sample'] == true ? null : process;
+  }
   bool signed = false, firstTime = false, notified = false, introPlayed = false, orgOpen = false;
   List<Subject>? saved, draft;
   ({String key, Meeting prev, String label})? lastEdit;
@@ -223,7 +239,7 @@ class WFState extends ChangeNotifier {
   Map<String, List<int>> procDone = {};
   String? toast; int pushStamp = 0;
 
-  List<Subject> copySchedule() => [for (final s in data.schedule) Subject.from(s as Map)];
+  List<Subject> copySchedule() => demo ? sampleSchedule(data) : [];
   void update(void Function() fn) { fn(); _persist(); notifyListeners(); }
   void reset() { signed = false; firstTime = false; notified = false; saved = null; draft = null; lastEdit = null; openSubj = []; start = null; pinPt = null; ask = []; profile = null; notes = []; moved = null; procDone = {}; toast = null; pushStamp = 0; now = data.todayMinutes; _persist(); notifyListeners(); }
   void showToast(String t) => update(() => toast = t);
@@ -231,7 +247,8 @@ class WFState extends ChangeNotifier {
   List<Item> upcoming() {
     final s = saved; if (s == null) return [];
     final out = <Item>[];
-    for (var si = 0; si < s.length; si++) { for (var mi = 0; mi < s[si].m.length; mi++) { if (s[si].m[mi].day == data.todayDay) out.add(Item(s[si], si, mi, s[si].m[mi])); } }
+    final today = todayDay;
+    for (var si = 0; si < s.length; si++) { for (var mi = 0; mi < s[si].m.length; mi++) { if (s[si].m[mi].day == today) out.add(Item(s[si], si, mi, s[si].m[mi])); } }
     out.sort((a, b) => mins(a.m.start) - mins(b.m.start));
     return out;
   }
@@ -239,29 +256,16 @@ class WFState extends ChangeNotifier {
   int get unread => notes.where((n) => !n.read).length;
   Profile get me => profile ?? Profile(first: data.wf['student']['first'], last: data.wf['student']['last'], campus: (data.wf['campuses'] as List).first);
 
-  /// The sample same-day room change carried by the class reminder: today's CIT 251 meets in QH 1.
-  Subject? applyRoomChange() {
-    final r = data.reminder, s = saved; if (s == null) return null;
-    final x = s.where((c) => c.code == r['code']).firstOrNull; if (x == null) return null;
-    final m = x.m[r['meeting'] as int];
-    moved ??= (code: r['code'] as String, mi: r['meeting'] as int, from: m.room, to: r['room'] as String);
-    m.room = moved!.to; return x;
-  }
-  Note? reminderNote() {
-    final r = data.reminder, x = applyRoomChange(); if (x == null) return null;
-    final m = x.m[r['meeting'] as int], b = data.places[data.catalog.buildingFor(m.room)];
-    return Note('remind', 'class', fmtMin(r['at'] as int), '${x.code} in 15 min', 'Moved to ${m.room}, ${b?['name'] ?? ''}.',
-        map: '/map/route?from=${r['from']}&to=${data.catalog.buildingFor(m.room)}&room=${enc(m.room)}', cls: '/class/${enc(x.code)}/${r['meeting']}', room: m.room);
-  }
+  Note? reminderNote() => demo ? sampleReminder(this) : null;
   void addNote(Note n) { notes = [n, ...notes.where((x) => x.id != n.id)]; }
   void sendReminder({bool force = false}) {
-    if (!signed || saved == null) return;
+    if (!demo || !signed || saved == null) return;
     if (!force && notified) return;
     update(() { notified = true; now = data.reminder['at'] as int; final n = reminderNote(); if (n != null) addNote(n); pushStamp = DateTime.now().millisecondsSinceEpoch; });
   }
   List<Subject> draftOf() => draft ??= copySchedule();
 
-  static const _key = 'wf-state-v1';
+  String get _key => studentStorageKey(mode);
   void _persist() {
     final p = _prefs; if (p == null) return;
     p.setString(_key, jsonEncode({
@@ -278,7 +282,7 @@ class WFState extends ChangeNotifier {
       signed = j['signed'] == true; firstTime = j['firstTime'] == true; notified = j['notified'] == true; introPlayed = j['introPlayed'] == true; orgOpen = j['orgOpen'] == true;
       saved = (j['saved'] as List?)?.map((s) => Subject.from(s as Map)).toList();
       start = j['start']?['kind'] == 'named' ? Start.from(j['start'] as Map) : null;
-      view = j['view'] ?? 'today'; weekDay = j['weekDay'] ?? data.todayDay; now = j['now'] ?? data.todayMinutes;
+      view = j['view'] ?? 'today'; weekDay = j['weekDay'] ?? todayDay; now = j['now'] ?? data.todayMinutes;
       profile = j['profile'] == null ? null : Profile.from(j['profile'] as Map);
       notes = [for (final n in (j['notes'] as List? ?? [])) Note.from(n as Map)];
       procDone = {for (final e in (j['procDone'] as Map? ?? {}).entries) e.key as String: (e.value as List).cast<int>()};

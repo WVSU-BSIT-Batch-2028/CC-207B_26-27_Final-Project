@@ -4,17 +4,20 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:wvsu_wayfinder/core/config.dart';
+import 'package:wvsu_wayfinder/core/mode.dart';
 import 'package:wvsu_wayfinder/data/faculty_repository.dart';
 import 'package:wvsu_wayfinder/wf/app.dart';
 import 'package:wvsu_wayfinder/wf/core.dart';
 import 'package:wvsu_wayfinder/wf/map_catalog.dart';
 import 'package:wvsu_wayfinder/wf/ui.dart';
 
-Future<WFData> open(WidgetTester t, String route, {Map? paths, FacultyRepository? faculty}) async {
+Future<WFData> open(WidgetTester t, String route, {Map? paths, FacultyRepository? faculty, AppMode mode = AppMode.demo}) async {
   final data = await t.runAsync(() => WFData.load());
   if (paths != null) data!.catalog.data['paths'] = paths;
   await t.binding.setSurfaceSize(const Size(390, 844));
-  await t.pumpWidget(WFApp(state: WFState(data!, facultyRepository: faculty), initial: route));
+  await t.pumpWidget(WFApp(state: WFState(data!, facultyRepository: faculty, mode: mode), initial: route));
   await t.pump(const Duration(milliseconds: 600));
   return data;
 }
@@ -42,8 +45,90 @@ Future<void> loadFonts() async {
 
 void main() {
   setUpAll(loadFonts);
+
+  testWidgets('Demo shows its indicator and uses samples without a backend connection', (t) async {
+    final config = AppConfig.fromEnvironment(mode: AppMode.demo);
+    expect(config.supabaseUrl, isEmpty);
+    expect(config.supabasePublishableKey, isEmpty);
+    expect(config.mapTilerKey, isEmpty);
+    await open(t, '/directory?tab=faculty');
+    await t.runAsync(() async {
+      final state = t.widget<WFApp>(find.byType(WFApp)).state;
+      expect(state.services.walkingGraph, isNull);
+      expect(await state.faculty!.search(''), isNotEmpty);
+    });
+    await t.pumpAndSettle();
+    expect(find.text('Demo Mode'), findsOneWidget);
+    expect(find.text('Sample faculty records'), findsOneWidget);
+  });
+
+  testWidgets('student state and preferences are separate across Demo, Live, and old prototype keys', (t) async {
+    final data = (await t.runAsync(WFData.load))!;
+    SharedPreferences.setMockInitialValues({'wf-state-v1': '{"signed":true}'});
+    final prefs = await SharedPreferences.getInstance();
+    final demo = WFState(data, mode: AppMode.demo, prefs: prefs);
+    demo.update(() {
+      demo.signed = true;
+      demo.saved = demo.copySchedule();
+      demo.profile = Profile(first: 'Demo Student', last: 'Fixture', campus: 'Main Campus');
+      demo.procDone['transcript'] = [1];
+    });
+    final live = WFState(data, mode: AppMode.live, prefs: prefs);
+    expect(live.signed, isFalse);
+    expect(live.saved, isNull);
+    expect(live.profile, isNull);
+    expect(live.procDone, isEmpty);
+    live.update(() {
+      live.saved = [Subject('BIO 210', 'Ecology', null, [Meeting(3, '7:00 AM', '8:00 AM', 'QH 1')])];
+      live.weekDay = 4;
+    });
+    live.sendReminder(force: true);
+    expect(live.notes, isEmpty);
+    final restoredDemo = WFState(data, mode: AppMode.demo, prefs: prefs);
+    expect(restoredDemo.signed, isTrue);
+    expect(restoredDemo.saved, hasLength(7));
+    expect(restoredDemo.profile!.first, 'Demo Student');
+    expect(restoredDemo.procDone['transcript'], [1]);
+    final restoredLive = WFState(data, mode: AppMode.live, prefs: prefs);
+    expect(restoredLive.saved!.single.code, 'BIO 210');
+    expect(restoredLive.weekDay, 4);
+    expect(restoredLive.profile, isNull);
+  });
+
+  testWidgets('Live stays empty and ignores the sample Home flags', (t) async {
+    await open(t, '/home?returning=1', mode: AppMode.live);
+    final state = t.widget<WFApp>(find.byType(WFApp)).state;
+    expect(state.signed, isFalse);
+    expect(state.saved, isNull);
+    expect(find.text('Demo Mode'), findsNothing);
+    expect(find.textContaining('Juan'), findsNothing);
+    expect(find.text('Add a class by hand'), findsOneWidget);
+    await t.tap(find.text('Add a class by hand'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Save class'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('Enter a subject and room'), findsOneWidget);
+    await t.pumpWidget(const SizedBox());
+  });
+
+  for (final (path, message) in [
+    ('/signing-in', 'Student sign-in is not available yet.'),
+    ('/profile', 'Student profiles are not available yet.'),
+    ('/scan/review', 'Photo and PDF import are not available yet. You can add classes by hand.'),
+    ('/lock', 'Class reminders are not available yet.'),
+    ('/class/CIT%20213/1', 'This class meeting is not in your saved schedule.'),
+    ('/map/route?from=cict-building&to=quezon-hall&preview=1', 'Estimated route previews are available in Demo Mode.'),
+    ('/directory/process/activity', 'This process guide is unavailable.'),
+  ]) {
+    testWidgets('Live shows an unavailable state for $path', (t) async {
+      await open(t, path, mode: AppMode.live);
+      expect(find.text(message), findsOneWidget);
+      expect(find.text('Demo Mode'), findsNothing);
+    });
+  }
+
   testWidgets('redesigned faculty search opens a verified profile and links to its room', (t) async {
-    await open(t, '/directory?tab=faculty&q=Instructor', faculty: _VerifiedFaculty());
+    await open(t, '/directory?tab=faculty&q=Instructor', faculty: _VerifiedFaculty(), mode: AppMode.live);
     await t.pumpAndSettle();
     await t.tap(find.text('Test Instructor'));
     await t.pumpAndSettle();

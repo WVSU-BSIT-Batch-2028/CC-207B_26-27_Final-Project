@@ -1,0 +1,121 @@
+import { cleanup, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router-dom";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { AppMode } from "../config/mode";
+
+const demoRoute = "/map/route?from=cict-building&to=quezon-hall&preview=1";
+const verifiedRoute = "/map/route?from=cict-building&to=quezon-hall";
+
+beforeEach(() => localStorage.clear());
+afterEach(() => {
+  cleanup();
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+  vi.resetModules();
+});
+
+async function open(path: string, mode?: AppMode) {
+  const { default: App } = await import("../App");
+  return render(<MemoryRouter initialEntries={[path]}><App mode={mode} /></MemoryRouter>);
+}
+
+describe("redesigned mode isolation", () => {
+  it("defaults to Live and ignores old prototype state and sample URL flags", async () => {
+    localStorage.setItem("wf-state-v1", JSON.stringify({ signed: true, profile: { first: "Old demo user" } }));
+    await open("/home?returning=1");
+    expect(screen.queryByText("Demo Mode")).not.toBeInTheDocument();
+    expect(screen.queryByText(/Juan|CIT 213|Old demo user/)).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Add a class by hand" })).toBeInTheDocument();
+    expect(JSON.parse(localStorage.getItem("wf-live-state-v1")!)).toMatchObject({ signed: false, saved: null, profile: null });
+  });
+
+  it("isolates sessions, a manually entered class, and saved schedule preferences in both directions", async () => {
+    (await open("/home?returning=1", "demo")).unmount();
+    await open("/manual", "live");
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "Save class" }));
+    expect(screen.getByRole("alert")).toHaveTextContent("Enter a subject and room");
+    await user.type(screen.getByLabelText("Subject"), "BIO 210 Ecology");
+    await user.type(screen.getByLabelText("Starts"), "7:00 AM");
+    await user.type(screen.getByLabelText("Ends"), "8:00 AM");
+    await user.type(screen.getByLabelText("Room"), "QH 1");
+    await user.click(screen.getByRole("button", { name: "Save class" }));
+    expect(screen.getByText("BIO 210")).toBeInTheDocument();
+    expect(screen.queryByText("CIT 213")).not.toBeInTheDocument();
+    const live = JSON.parse(localStorage.getItem("wf-live-state-v1")!);
+    const demo = JSON.parse(localStorage.getItem("wf-demo-state-v1")!);
+    expect(live).toMatchObject({ signed: false, view: "week", weekDay: 3, saved: [{ code: "BIO 210" }] });
+    expect(demo).toMatchObject({ signed: true, view: "today" });
+    expect(demo.saved).toHaveLength(7);
+    expect(localStorage.getItem("wf-demo-state-v1")).not.toContain("Ecology");
+  });
+
+  it.each([
+    ["/signing-in", "Student sign-in is not available yet."],
+    ["/profile", "Student profiles are not available yet."],
+    ["/scan/review", /Photo and PDF import are not available yet/],
+    ["/lock", "Class reminders are not available yet."],
+    ["/ask/answer", "The AI Guide is not available yet."],
+    ["/class/CIT%20213/1", "This class meeting is not in your saved schedule."],
+    [demoRoute, "Estimated route previews are available in Demo Mode."],
+    ["/directory?tab=faculty", "Faculty directory requires a Supabase connection."],
+    ["/directory/process/activity", "This process guide is unavailable."],
+    ["/map/stops?pid=activity", "This process guide is unavailable."],
+  ])("keeps Live %s off simulated data", async (path, message) => {
+    await open(path, "live");
+    expect(screen.getByText(message)).toBeInTheDocument();
+    expect(screen.queryByText("Sample faculty records")).not.toBeInTheDocument();
+  });
+
+  it("uses the reviewed offline walking graph in both modes", async () => {
+    for (const mode of ["live", "demo"] as const) {
+      const page = await open(verifiedRoute, mode);
+      expect(screen.getByText("Walking route along verified walkways")).toBeInTheDocument();
+      page.unmount();
+    }
+  });
+
+  it("uses Live walking data and offers Retry if the request fails", async () => {
+    vi.stubEnv("VITE_SUPABASE_URL", "https://wayfinder.example.test");
+    vi.stubEnv("VITE_SUPABASE_ANON_KEY", "test-public-key");
+    let fail = true;
+    const fetchMock = vi.fn(async (_url: string) => new Response("[]", { status: fail ? 503 : 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    await open(verifiedRoute);
+    expect(await screen.findByText("Couldn’t load verified walkways.")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Open route preview" })).not.toBeInTheDocument();
+    fail = false;
+    await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByText("Walking route along verified walkways")).toBeInTheDocument();
+    for (const table of ["entrances", "walk_nodes", "walk_edges"]) {
+      expect(fetchMock.mock.calls.some(([url]) => String(url).includes(`/rest/v1/${table}?`))).toBe(true);
+    }
+  });
+
+  it("blocks backend access in a Demo build even with Supabase and MapTiler settings present", async () => {
+    vi.stubEnv("VITE_DEMO_MODE", "true");
+    vi.stubEnv("VITE_SUPABASE_URL", "https://wayfinder.example.test");
+    vi.stubEnv("VITE_SUPABASE_ANON_KEY", "test-public-key");
+    vi.stubEnv("VITE_MAPTILER_KEY", "test-map-key");
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    const paths = [
+      ["/directory?tab=faculty", "Sample faculty records"],
+      ["/admin/faculty", "Administration requires Live Mode."],
+      ["/directory/process/transcript", /Open WVSU Ticketon is available in Live Mode/],
+      [verifiedRoute, "Walking route along verified walkways"],
+    ] as const;
+    for (const [path, message] of paths) {
+      const page = await open(path);
+      expect(screen.getByText("Demo Mode")).toBeInTheDocument();
+      expect(await within(page.container).findByText(message)).toBeInTheDocument();
+      page.unmount();
+    }
+    const { liveWalkGraph } = await import("../lib/data/live");
+    const { campusDatasetOnce } = await import("../features/map/buildings");
+    await expect(liveWalkGraph()).rejects.toThrow("Live Supabase access is unavailable.");
+    await expect(campusDatasetOnce()).resolves.toBeNull();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});

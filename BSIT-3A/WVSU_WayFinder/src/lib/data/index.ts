@@ -7,6 +7,7 @@ export const { isLiveConfigured } = live;
 const NOT_CONFIGURED = "Supabase is not configured. Showing DEMO records, not official WVSU information.";
 
 /**
+ * Legacy repository selection. The redesigned app selects services in `src/wf/services.ts`.
  * Live when Supabase is configured (a failed request throws: callers show an error + Retry).
  * Demo records are used ONLY when Supabase is not configured at all. They are never a fallback for live.
  */

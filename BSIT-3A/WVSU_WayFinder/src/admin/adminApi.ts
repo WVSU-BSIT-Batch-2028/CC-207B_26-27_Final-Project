@@ -1,7 +1,8 @@
 import type { AdminFaculty, AdminFacultyInput, AdminPlace, AdminPlaceInput, AdminSession } from "./types";
+import { appMode } from "../config/runtimeMode";
 
-const supabaseUrl = import.meta.env.VITE_SUPABASE_URL?.replace(/\/$/, "");
-const anonKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
+const supabaseUrl = appMode === "live" ? import.meta.env.VITE_SUPABASE_URL?.replace(/\/$/, "") : undefined;
+const anonKey = appMode === "live" ? import.meta.env.VITE_SUPABASE_ANON_KEY : undefined;
 const SESSION_KEY = "wvsu-wayfinder-admin-session-v1";
 const PAGE_SIZE = 500;
 
@@ -81,6 +82,7 @@ async function authPost(path: string, body: Record<string, string>): Promise<Aut
 }
 
 export function readStoredAdminSession(): AdminSession | null {
+  if (appMode === "demo") return null;
   try {
     const raw = window.localStorage.getItem(SESSION_KEY);
     if (!raw) return null;
@@ -93,6 +95,7 @@ export function readStoredAdminSession(): AdminSession | null {
 }
 
 export function storeAdminSession(session: AdminSession | null) {
+  if (appMode === "demo") return;
   try {
     if (session) window.localStorage.setItem(SESSION_KEY, JSON.stringify(session));
     else window.localStorage.removeItem(SESSION_KEY);

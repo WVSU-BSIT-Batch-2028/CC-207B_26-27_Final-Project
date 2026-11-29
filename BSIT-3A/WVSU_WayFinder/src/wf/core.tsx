@@ -7,9 +7,17 @@ import { CAMPUS } from "./data/campus";
 import { WF_BUILDINGS } from "./data/buildings";
 import { WF_FLOORS } from "./data/floors";
 import { catalog, mergeMapCatalog, normalize, resolveRoom } from "./data/mapCatalog";
+import { studentStorageKey, type AppMode } from "../config/mode";
+import { appMode } from "../config/runtimeMode";
+import { servicesFor, type WayFinderServices } from "./services";
 
 export const W = WF;
 export { CAMPUS };
+
+export function processForMode(id: string, demo: boolean) {
+  const process = W.processes[id];
+  return !demo && process?.sample ? undefined : process;
+}
 
 /* ---------- data wiring (same merge as the prototype) ---------- */
 for (const b of WF_BUILDINGS as any[]) {
@@ -57,10 +65,10 @@ export interface State {
   now: number; introPlayed: boolean; procDone: Record<string, number[]>; orgOpen: boolean; toast: string | null; from: string | null;
 }
 export const copySchedule = (): Subject[] => W.schedule.map((s: Subject) => ({ ...s, m: s.m.map((m) => m.slice() as Meeting) }));
-export const fresh = (): State => ({
+const fresh = (mode: AppMode): State => ({
   signed: false, firstTime: false, saved: null, draft: null, lastEdit: null, openSubj: [], start: null, pinPt: null,
-  view: "today", weekDay: W.today.day, ask: [], profile: null, pf: null, pfErr: null, notes: [], notified: false, moved: null,
-  now: W.today.minutes, introPlayed: false, procDone: {}, orgOpen: false, toast: null, from: null,
+  view: "today", weekDay: mode === "demo" ? W.today.day : new Date().getDay() || 7, ask: [], profile: null, pf: null, pfErr: null, notes: [], notified: false, moved: null,
+  now: mode === "demo" ? W.today.minutes : 0, introPlayed: false, procDone: {}, orgOpen: false, toast: null, from: null,
 });
 
 /* ---------- formatting ---------- */
@@ -145,34 +153,34 @@ export const GoogleG = () => (
 );
 
 /* ---------- store ---------- */
-const KEY = "wf-state-v1";
-interface Ctx { S: State; set: (fn: (d: State) => void) => void; reset: () => void; reduced: boolean }
+interface Ctx { S: State; set: (fn: (d: State) => void) => void; reset: () => void; reduced: boolean; demo: boolean; services: WayFinderServices }
 const StoreCtx = createContext<Ctx | null>(null);
-function load(): State {
+function load(mode: AppMode): State {
   try {
-    const raw = localStorage.getItem(KEY);
+    const raw = localStorage.getItem(studentStorageKey(mode));
     if (raw) {
       const stored = JSON.parse(raw);
-      return { ...fresh(), ...stored, start: stored.start?.kind === "named" ? stored.start : null, pinPt: null, toast: null, pfErr: null };
+      return { ...fresh(mode), ...stored, start: stored.start?.kind === "named" ? stored.start : null, pinPt: null, toast: null, pfErr: null };
     }
   } catch { /* ignore */ }
-  return fresh();
+  return fresh(mode);
 }
-export function StoreProvider({ children }: { children: ReactNode }) {
-  const [S, setS] = useState<State>(load);
+export function StoreProvider({ children, mode = appMode }: { children: ReactNode; mode?: AppMode }) {
+  const key = studentStorageKey(mode);
+  const [S, setS] = useState<State>(() => load(mode));
   const ref = useRef(S); ref.current = S;
   const set = useCallback((fn: (d: State) => void) => {
     const d = structuredClone(ref.current); fn(d); ref.current = d; setS(d);
   }, []);
-  const reset = useCallback(() => { ref.current = fresh(); setS(ref.current); }, []);
+  const reset = useCallback(() => { ref.current = fresh(mode); setS(ref.current); }, [mode]);
   useEffect(() => {
     try {
       const { toast: _t, pfErr: _e, start, pinPt: _pin, ...keep } = S;
-      localStorage.setItem(KEY, JSON.stringify({ ...keep, start: start?.kind === "named" ? start : null }));
+      localStorage.setItem(key, JSON.stringify({ ...keep, start: start?.kind === "named" ? start : null }));
     } catch { /* ignore */ }
-  }, [S]);
+  }, [key, S]);
   const reduced = useMemo(() => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches, []);
-  return <StoreCtx.Provider value={{ S, set, reset, reduced }}>{children}</StoreCtx.Provider>;
+  return <StoreCtx.Provider value={{ S, set, reset, reduced, demo: mode === "demo", services: servicesFor(mode) }}>{children}</StoreCtx.Provider>;
 }
 export function useWF() {
   const c = useContext(StoreCtx); if (!c) throw new Error("useWF outside StoreProvider");
@@ -181,24 +189,14 @@ export function useWF() {
 
 /* ---------- schedule helpers (pure; take the state) ---------- */
 export const sched = (S: State) => S.saved;
-export function upcoming(S: State) {
+export function upcoming(S: State, today = W.today.day) {
   const s = sched(S); if (!s) return [] as { x: Subject; si: number; mi: number; m: Meeting }[];
   const out: { x: Subject; si: number; mi: number; m: Meeting }[] = [];
-  s.forEach((x, si) => x.m.forEach((m, mi) => { if (m[0] === W.today.day) out.push({ x, si, mi, m }); }));
+  s.forEach((x, si) => x.m.forEach((m, mi) => { if (m[0] === today) out.push({ x, si, mi, m }); }));
   return out.sort((a, b) => mins(a.m[1]) - mins(b.m[1]));
 }
 export const movedNote = (S: State, code: string, mi: number) => (S.moved && S.moved.code === code && S.moved.mi === mi ? S.moved : null);
 export const unread = (S: State) => S.notes.filter((n) => !n.read).length;
 export const me = (S: State) => S.profile || S.pf || pfBlank();
-/** The sample same-day room change carried by the class reminder: today's CIT 251 meets in QH 1. Mutates the draft state. */
-export function applyRoomChange(d: State) {
-  const r = W.reminderDemo, x = d.saved && d.saved.find((c) => c.code === r.code); if (!x) return null;
-  const m = x.m[r.meeting]; if (!d.moved) d.moved = { code: r.code, mi: r.meeting, from: m[3], to: r.room }; m[3] = d.moved.to; return x;
-}
-export function reminderNote(d: State): Note | null {
-  const r = W.reminderDemo, x = applyRoomChange(d); if (!x) return null; const m = x.m[r.meeting], b = W.places[buildingOf(m[3]) || ""];
-  return { id: "remind", kind: "class", at: fmtMin(r.at), title: `${x.code} in 15 min`, body: `Moved to ${m[3]}, ${b ? b.name : ""}.`,
-    map: `/map/route?from=${r.from}&to=${buildingOf(m[3])}&room=${enc(m[3])}`, cls: `/class/${enc(x.code)}/${r.meeting}`, room: m[3], code: x.code, time: range(m[1], m[2]), read: false };
-}
 export function addNote(d: State, n: Note) { d.notes = [n, ...d.notes.filter((x) => x.id !== n.id)]; }
 export function draftOf(d: State) { if (!d.draft) d.draft = copySchedule(); return d.draft; }

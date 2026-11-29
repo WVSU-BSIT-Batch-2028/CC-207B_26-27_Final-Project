@@ -225,7 +225,7 @@ class TabsBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = context.wf, idx = on.index, from = _prev ?? idx; _prev = idx;
-    final tabs = [(Ic.home, 'Home', '/home'), (Ic.cal, 'Schedule', s.saved != null ? '/schedule' : '/scan'), (Ic.map, 'Map', '/map'), (Ic.bldg, 'Directory', '/directory')];
+    final tabs = [(Ic.home, 'Home', '/home'), (Ic.cal, 'Schedule', !s.demo || s.saved != null ? '/schedule' : '/scan'), (Ic.map, 'Map', '/map'), (Ic.bldg, 'Directory', '/directory')];
     return Container(height: 78, decoration: const BoxDecoration(color: C.paper, border: Border(top: BorderSide(color: C.line))), padding: const EdgeInsets.only(bottom: 12),
       child: LayoutBuilder(builder: (_, c) { final w = c.maxWidth / 4;
         return Stack(children: [

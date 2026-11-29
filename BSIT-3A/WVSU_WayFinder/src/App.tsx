@@ -7,36 +7,44 @@ import { Home, Klass, Lock, Manual, Notifications, PushHost, Reading, Review, Sc
 import { Blueprint, FloorView, MapHome, PinPicker, Place, RouteView, StartPicker, Stops } from "./wf/screens/Map";
 import { AskSheet, Directory, Office, Process } from "./wf/screens/Directory";
 import { FacultyProfile } from "./wf/screens/Faculty";
+import type { AppMode } from "./config/mode";
+import { appMode } from "./config/runtimeMode";
+import { Unavailable } from "./wf/ui/Unavailable";
 
 const AdminRoutes = lazy(() => import("./admin/AdminRoutes"));
 
 /** Deep links into signed-in screens act signed in, like the prototype. */
 function Signed({ children }: { children: ReactNode }) {
-  const { S, set } = useWF();
-  useEffect(() => { if (!S.signed) set((d) => { d.signed = true; }); }, [S.signed, set]);
+  const { S, set, demo } = useWF();
+  useEffect(() => { if (demo && !S.signed) set((d) => { d.signed = true; }); }, [demo, S.signed, set]);
   return <>{children}</>;
 }
 function Root() {
   const { S } = useWF();
   return <Navigate to={S.signed ? "/home" : "/welcome"} replace />;
 }
-function screenRoutes() {
+function screenRoutes(demo: boolean) {
+  const simulated = (screen: ReactNode, title: string, message: string, back?: string) =>
+    demo ? screen : <Unavailable title={title} message={message} back={back} />;
+  const signIn = (screen: ReactNode) => simulated(screen, "Student sign-in", "Student sign-in is not available yet.", "/login");
+  const scan = (screen: ReactNode) => simulated(screen, "Timetable scanning", "Photo and PDF import are not available yet. You can add classes by hand.", "/manual");
+  const notifications = (screen: ReactNode) => simulated(screen, "Notifications", "Class reminders are not available yet.");
   return (
     <>
       <Route path="/" element={<Root />} />
       <Route path="/welcome" element={<Welcome />} />
       <Route path="/intro" element={<Intro />} />
       <Route path="/login" element={<Login />} />
-      <Route path="/google" element={<Login google />} />
-      <Route path="/signing-in" element={<SigningIn />} />
-      <Route path="/wrong-account" element={<WrongAccount />} />
-      <Route path="/profile" element={<Signed><ProfileSetup /></Signed>} />
+      <Route path="/google" element={signIn(<Login google />)} />
+      <Route path="/signing-in" element={signIn(<SigningIn />)} />
+      <Route path="/wrong-account" element={signIn(<WrongAccount />)} />
+      <Route path="/profile" element={simulated(<Signed><ProfileSetup /></Signed>, "Profile", "Student profiles are not available yet.")} />
       <Route path="/home" element={<Signed><Home /></Signed>} />
-      <Route path="/notifications" element={<Signed><Notifications /></Signed>} />
-      <Route path="/lock" element={<Signed><Lock /></Signed>} />
-      <Route path="/scan" element={<Signed><Scan /></Signed>} />
-      <Route path="/scan/reading" element={<Signed><Reading /></Signed>} />
-      <Route path="/scan/review" element={<Signed><Review /></Signed>} />
+      <Route path="/notifications" element={notifications(<Signed><Notifications /></Signed>)} />
+      <Route path="/lock" element={notifications(<Signed><Lock /></Signed>)} />
+      <Route path="/scan" element={scan(<Signed><Scan /></Signed>)} />
+      <Route path="/scan/reading" element={scan(<Signed><Reading /></Signed>)} />
+      <Route path="/scan/review" element={scan(<Signed><Review /></Signed>)} />
       <Route path="/manual" element={<Signed><Manual /></Signed>} />
       <Route path="/schedule" element={<Signed><Schedule /></Signed>} />
       <Route path="/class/:code/:mi" element={<Signed><Klass /></Signed>} />
@@ -58,30 +66,37 @@ function screenRoutes() {
 /** Ask WayFinder opens as a sheet over the screen you came from (rendered at the top level, not nested). */
 function Screens() {
   const loc = useLocation();
+  const { demo } = useWF();
   const ask = /^\/ask(\/answer)?\/?$/.exec(loc.pathname);
   if (ask) {
     const back = (loc.state as { back?: string } | null)?.back || "/home";
     const [pathname, search = ""] = back.split("?");
     const under: Location = { ...loc, pathname, search: search ? `?${search}` : "", state: null, key: "ask-under" };
-    return <Signed><AskSheet answer={!!ask[1]} under={<Routes location={under}>{screenRoutes()}</Routes>} /></Signed>;
+    return demo
+      ? <Signed><AskSheet answer={!!ask[1]} under={<Routes location={under}>{screenRoutes(demo)}</Routes>} /></Signed>
+      : <Unavailable title="Ask WayFinder" message="The AI Guide is not available yet." back={back} />;
   }
   return (
     <Routes>
-      {screenRoutes()}
+      {screenRoutes(demo)}
       <Route path="*" element={<Root />} />
     </Routes>
   );
 }
 
-export default function App() {
+export default function App({ mode = appMode }: { mode?: AppMode }) {
   const admin = useMatch("/admin/*");
-  if (admin) return <Suspense fallback={<main role="status">Loading administrator dashboard…</main>}><AdminRoutes /></Suspense>;
+  const demo = mode === "demo";
+  if (admin && !demo) return <Suspense fallback={<main role="status">Loading administrator dashboard…</main>}><AdminRoutes /></Suspense>;
   return (
-    <StoreProvider>
+    <StoreProvider key={mode} mode={mode}>
       <div className="stage">
-        <div className="phone" role="application" aria-label="WayFinder app">
-          <div className="screen" id="app" aria-live="polite"><Screens /></div>
-          <PushHost />
+        <div className={demo ? "phone has-demo-indicator" : "phone"} role="application" aria-label="WayFinder app">
+          {demo && <div className="demo-indicator">Demo Mode</div>}
+          <div className="screen" id="app" aria-live="polite">
+            {admin ? <Unavailable title="Admin dashboard" message="Administration requires Live Mode." /> : <Screens />}
+          </div>
+          {demo && <PushHost />}
         </div>
       </div>
     </StoreProvider>

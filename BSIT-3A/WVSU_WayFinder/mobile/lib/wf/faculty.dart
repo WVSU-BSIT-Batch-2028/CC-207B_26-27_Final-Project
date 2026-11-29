@@ -46,6 +46,7 @@ class _FacultyListState extends State<FacultyList> {
   @override
   Widget build(BuildContext context) {
     final repository = context.wf.faculty;
+    if (repository == null) return const Text('Faculty directory requires a Supabase connection.', style: T.body);
     final query = widget.query.isEmpty ? '' : '?q=${enc(widget.query)}';
     return _FacultyRequest<List<Faculty>>(
       load: () => repository.search(widget.query),
@@ -77,11 +78,13 @@ class FacultyProfileScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final state = context.wf;
+    final repository = state.faculty;
     final back = '/directory?tab=faculty${query.isEmpty ? '' : '&q=${enc(query)}'}';
     return Screen(tab: state.signed ? Tab4.directory : null, child: Column(children: [
       TopBar(title: 'Faculty profile', backLabel: 'Faculty', back: back),
       Expanded(child: ListView(padding: const EdgeInsets.fromLTRB(20, 12, 20, 100), children: [
-        _FacultyRequest<Faculty?>(load: () => state.faculty.get(id), builder: (result) {
+        if (repository == null) const Text('Faculty directory requires a Supabase connection.', style: T.body)
+        else _FacultyRequest<Faculty?>(load: () => repository.get(id), builder: (result) {
           final member = result.data;
           if (member == null) return const Text('Faculty profile unavailable.', style: T.body);
           return _FacultyDetails(member);

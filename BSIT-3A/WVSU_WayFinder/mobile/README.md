@@ -1,6 +1,6 @@
 # WVSU WayFinder (Flutter)
 
-The mobile client uses the same Supabase project, place IDs and data rules as the web app in the parent folder.
+The redesigned mobile client shares campus assets and place IDs with the web app. Live uses the configured Supabase project. Demo uses bundled data and simulations.
 
 ## Run
 
@@ -8,15 +8,17 @@ Requires Flutter 3.41+ / Dart 3.10+, Android (at least API 23; the installed Flu
 
 ```bash
 flutter pub get
-flutter run
-# For live campus data instead of the labeled demo fixtures:
-cp env.example.json env.json
-flutter run --dart-define-from-file=env.json
+flutter run -d chrome --dart-define=DEMO_MODE=false --dart-define-from-file=env.json
+flutter run -d chrome --no-web-resources-cdn --dart-define=DEMO_MODE=true
 ```
+
+`DEMO_MODE` defaults to `false`. Create `env.json` from `env.example.json` for the Live command. Demo needs no credentials. See [commands for both platforms and contributor ownership](../docs/demo-live-modes.md).
 
 `env.json` is gitignored. Use public Supabase and map keys only. Android builds use Gradle 8.14.3, Android Gradle Plugin 8.11.1 and Kotlin 2.2.20 to support the installed Flutter toolchain. Use a full Java 21 JDK that includes `jlink`; a stripped runtime such as an IDE’s bundled JBR may not work. Select it with `flutter config --jdk-dir=/path/to/jdk21` if Flutter selects a newer incompatible JDK. iOS builds require full Xcode and CocoaPods; the Podfile sets the ML Kit minimum deployment target.
 
-## Add my Schedule
+## Legacy schedule importer
+
+The following importer, document storage, SQL mappings, and OS reminders belong to the previous Flutter UI. The redesigned Live app currently supports manual class entry. The redesigned Demo app simulates the scan and reminder.
 
 1. On Home, tap **Add my Schedule**, then **Choose schedule file**.
 2. Select the IUIS timetable or Certificate of Registration (COR) exported as a PDF, PNG, JPG or WebP (up to 20 MB; PDFs up to 20 pages).
@@ -43,13 +45,13 @@ The schedule page shows permission and scheduling status. Android exact-alarm de
 
 Dependencies are pinned for the verified APIs: [ML Kit text recognition 0.15.1](https://pub.dev/packages/google_mlkit_text_recognition/versions/0.15.1), [pdfrx 2.4.8](https://pub.dev/packages/pdfrx/versions/2.4.8), and [local notifications 19.5.0](https://pub.dev/packages/flutter_local_notifications/versions/19.5.0).
 
-## Other features
+## Redesigned features
 
-- Five tabs: Home, Map, Processes, Directory and AI Guide.
-- Campus map with verified walking paths, room directions and optional device location.
-- Directory/process/AI Guide queries and fallbacks shared with the web client.
-- Demo fixtures in `assets/demo` must match `../src/data/demo` exactly.
-- Cloud schedule sync is not configured; schedules remain on the current device.
+- Home, Schedule, Map, and Directory share the same layout in both modes.
+- The campus map, room search, floor plans, and reviewed bundled walking routes work offline.
+- Configured Live builds can read the verified graph and faculty directory from Supabase.
+- Demo uses the shared sample faculty fixtures from `assets/demo` and `../src/data/demo`.
+- Schedule entries remain on the current device and use separate storage keys for each mode.
 
 ## Validation
 
@@ -62,5 +64,3 @@ flutter test --dart-define-from-file=env.json integration_live/
 ```
 
 Before releasing, verify an actual IUIS/COR export and a clear screenshot on a phone. Confirm notification delivery with the app closed, permission denial, an edited/deleted class and Android reboot behavior. Native OCR and actual notification delivery need a device; Dart tests cover parser/import review, persistence, timezone calculations and native scheduling through a fake backend.
-
-Verified for this branch: static analysis with no issues, 89 passing tests (including native PDF table/grid extraction, document persistence, zero-result recovery and SQL mapping), and a successful Android debug APK build using a full Java 21 JDK. iOS compilation and actual OCR/notification delivery on a phone still require device validation.
