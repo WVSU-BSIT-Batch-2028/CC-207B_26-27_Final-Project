@@ -14,6 +14,7 @@ import '../../../widgets/tablet/tablet_dialogs.dart';
 import '../../../widgets/theme/app_colors.dart';
 import '../../../widgets/theme/app_spacing.dart';
 import 'branch_status_panel.dart';
+import 'lto_fda_check_section.dart';
 import 'pharmacy_admin_format.dart';
 import 'pharmacies_screen.dart';
 import 'application_review_card.dart';
@@ -362,6 +363,9 @@ class _DrawerContentState extends ConsumerState<_DrawerContent> {
               if (d.status == 'active' || d.status == 'inactive') ...[
                 BranchStatusPanel(details: d, showIntro: false),
                 const SizedBox(height: AppSpacing.lg),
+                if (d.status == 'inactive')
+                  LtoFdaCheckSection(branchId: d.id, ltoNumber: d.ltoNumber),
+                if (d.status == 'inactive') const SizedBox(height: AppSpacing.lg),
               ],
 
               if (d.status == 'pending_approval')

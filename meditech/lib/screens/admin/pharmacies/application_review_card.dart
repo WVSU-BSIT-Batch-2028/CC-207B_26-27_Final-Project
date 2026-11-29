@@ -1,30 +1,17 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../../../models/application_details.dart';
-import '../../../models/official_link.dart';
 import '../../../providers/admin_pharmacy_providers.dart';
-import '../../../providers/official_link_providers.dart';
 import '../../../services/admin_pharmacy_service.dart';
-import '../../../widgets/common/app_chip.dart';
 import '../../../widgets/dialogs/confirm_dialog.dart';
+import 'lto_fda_check_section.dart';
 import '../../../widgets/dialogs/reason_dialog.dart';
 import 'pharmacy_approved_modal.dart';
 import '../../../widgets/tablet/tablet_controls.dart';
 import '../../../widgets/theme/app_colors.dart';
 import '../../../widgets/theme/app_spacing.dart';
-
-/// Admin-facing labels; values are stored in `verification_checks.result`.
-const _licenseOutcomes = <String, String>{
-  'matched': 'Accept — matches application',
-  'details_mismatch': 'Details do not match upload',
-  'not_found': 'LTO missing from documents',
-  'expired': 'LTO is expired',
-  'unreadable': 'Documents unclear',
-};
 
 class _LicenseChecklistStep {
   const _LicenseChecklistStep(this.id, this.label, {this.opensLicenseUpload = false});
@@ -39,7 +26,7 @@ const _licenseChecklist = <_LicenseChecklistStep>[
   _LicenseChecklistStep('expiry_ok', 'License expiry is visible and not expired'),
   _LicenseChecklistStep('name_ok', 'Business name on the license matches this application'),
   _LicenseChecklistStep('address_ok', 'Address on the license matches this application'),
-  _LicenseChecklistStep('review_saved', 'Recorded Accept under License review'),
+  _LicenseChecklistStep('review_saved', 'Recorded a "Matched and valid" FDA check'),
 ];
 
 // Pending application review (wireframe: waiting card, documents, map check, approve / reject)
@@ -58,8 +45,6 @@ class ApplicationReviewCard extends ConsumerStatefulWidget {
 }
 
 class _ApplicationReviewCardState extends ConsumerState<ApplicationReviewCard> {
-  final _notes = TextEditingController();
-  String? _result;
   bool _busy = false;
   final Set<String> _checklistDone = {};
 
@@ -71,14 +56,7 @@ class _ApplicationReviewCardState extends ConsumerState<ApplicationReviewCard> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.details.id != widget.details.id) {
       _checklistDone.clear();
-      _result = null;
     }
-  }
-
-  @override
-  void dispose() {
-    _notes.dispose();
-    super.dispose();
   }
 
   DocumentInfo? get _licenseUpload {
@@ -111,7 +89,7 @@ class _ApplicationReviewCardState extends ConsumerState<ApplicationReviewCard> {
     if (_busy) return;
     if (step.id == 'review_saved') {
       if (!reviewSaved) {
-        _tell('Choose Accept and tap Save review or Accept from uploaded documents.');
+        _tell('Choose "Matched and valid" and tap Save check on the LTO FDA section.');
       }
       return;
     }
@@ -149,47 +127,6 @@ class _ApplicationReviewCardState extends ConsumerState<ApplicationReviewCard> {
     } finally {
       if (mounted) setState(() => _busy = false);
     }
-  }
-
-  Future<void> _copyLto() async {
-    await Clipboard.setData(ClipboardData(text: d.ltoNumber));
-    _tell('LTO number copied.');
-  }
-
-  Future<void> _openPortal(OfficialPortalLink? portal) async {
-    if (portal == null) {
-      _tell('No verification portal is configured in the database yet.');
-      return;
-    }
-    try {
-      await launchUrl(Uri.parse(portal.url), mode: LaunchMode.externalApplication);
-    } catch (_) {
-      _tell('Could not open ${portal.label}.');
-    }
-  }
-
-  Future<void> _recordCheck() async {
-    final result = _result;
-    if (result == null) {
-      _tell('Choose a license review outcome first.');
-      return;
-    }
-    await _run(() => _service.recordCheck(d.id, result, _notes.text), 'License review saved.');
-    setState(() {
-      _result = null;
-      _notes.clear();
-    });
-  }
-
-  Future<void> _acceptFromDocuments() async {
-    await _run(
-      () => _service.recordCheck(
-        d.id,
-        'matched',
-        _notes.text.isEmpty ? 'Accepted from uploaded application documents.' : _notes.text,
-      ),
-      'License accepted from application documents.',
-    );
   }
 
   Future<void> _approve() async {
@@ -278,64 +215,6 @@ class _ApplicationReviewCardState extends ConsumerState<ApplicationReviewCard> {
     );
   }
 
-  Widget _licenseOutcomePicker() {
-    return Wrap(
-      spacing: AppSpacing.xs,
-      runSpacing: AppSpacing.xs,
-      children: [
-        for (final entry in _licenseOutcomes.entries)
-          AppChip(
-            label: entry.value,
-            selected: _result == entry.key,
-            onSelected: _busy
-                ? null
-                : (selected) => setState(() => _result = selected ? entry.key : null),
-          ),
-      ],
-    );
-  }
-
-  Widget _reviewActions() {
-    final saveReview = OutlinedButton(
-      onPressed: _busy ? null : _recordCheck,
-      style: TabletControls.actionOutlined(
-        foreground: AppColors.text,
-        border: AppColors.border,
-        background: Colors.white,
-      ),
-      child: const Text('Save review'),
-    );
-    final accept = FilledButton.tonal(
-      onPressed: _busy ? null : _acceptFromDocuments,
-      style: TabletControls.actionFilled().copyWith(
-        minimumSize: const WidgetStatePropertyAll(Size.fromHeight(42)),
-      ),
-      child: const Text('Accept from documents'),
-    );
-
-    return LayoutBuilder(
-      builder: (context, box) {
-        if (box.maxWidth < 340) {
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              accept,
-              const SizedBox(height: AppSpacing.sm),
-              saveReview,
-            ],
-          );
-        }
-        return Row(
-          children: [
-            Expanded(child: accept),
-            const SizedBox(width: AppSpacing.sm),
-            saveReview,
-          ],
-        );
-      },
-    );
-  }
-
   Widget _decisionFooter({
     required bool canApprove,
     required bool checklistOk,
@@ -357,6 +236,14 @@ class _ApplicationReviewCardState extends ConsumerState<ApplicationReviewCard> {
               child: Text(
                 'License expiry on the application is in the past. Approval stays blocked.',
                 style: TextStyle(color: AppColors.danger, fontSize: 12, height: 1.35),
+              ),
+            ),
+          if (!canApprove)
+            const Padding(
+              padding: EdgeInsets.only(bottom: AppSpacing.sm),
+              child: Text(
+                'Approve unlocks after a "Matched and valid" FDA check on the current LTO details.',
+                style: TextStyle(color: AppColors.textMuted, fontSize: 12, height: 1.35),
               ),
             ),
           FilledButton(
@@ -609,7 +496,6 @@ class _ApplicationReviewCardState extends ConsumerState<ApplicationReviewCard> {
   Widget build(BuildContext context) {
     final canApprove = ref.watch(branchHasMatchProvider(d.id)).value ?? false;
     final checklistOk = _checklistComplete(canApprove);
-    final portal = ref.watch(fdaVerificationPortalProvider).asData?.value;
     final submitted = DateFormat('MMM d, yyyy').format(d.submittedAt);
     final licenseExpired = d.ltoExpiry.isBefore(DateUtils.dateOnly(DateTime.now()));
 
@@ -688,43 +574,8 @@ class _ApplicationReviewCardState extends ConsumerState<ApplicationReviewCard> {
                     const SizedBox(height: AppSpacing.lg),
                     _sectionLabel('APPLICATION DETAILS'),
                     _licenseSummary(),
-                    const SizedBox(height: AppSpacing.sm),
-                    Wrap(
-                      spacing: AppSpacing.sm,
-                      runSpacing: AppSpacing.sm,
-                      children: [
-                        OutlinedButton.icon(
-                          onPressed: _copyLto,
-                          icon: const Icon(Icons.copy, size: 16),
-                          label: const Text('Copy license no.'),
-                          style: TabletControls.toolbarOutlined(),
-                        ),
-                        if (portal != null)
-                          OutlinedButton.icon(
-                            onPressed: () => _openPortal(portal),
-                            icon: const Icon(Icons.open_in_new, size: 16),
-                            label: Text(portal.label),
-                            style: TabletControls.toolbarOutlined(),
-                          ),
-                      ],
-                    ),
                     const SizedBox(height: AppSpacing.lg),
-                    _sectionLabel('LICENSE REVIEW'),
-                    _licenseOutcomePicker(),
-                    const SizedBox(height: AppSpacing.sm),
-                    TextField(
-                      controller: _notes,
-                      maxLength: 500,
-                      maxLines: 2,
-                      decoration: const InputDecoration(
-                        hintText: 'Notes (optional)',
-                        isDense: true,
-                        filled: true,
-                        fillColor: AppColors.surface,
-                      ),
-                    ),
-                    const SizedBox(height: AppSpacing.sm),
-                    _reviewActions(),
+                    LtoFdaCheckSection(branchId: d.id, ltoNumber: d.ltoNumber),
                     const SizedBox(height: AppSpacing.lg),
                     _sectionLabel('MAP LISTING'),
                     _mapListingBox(),

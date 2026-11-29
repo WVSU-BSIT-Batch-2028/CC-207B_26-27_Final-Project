@@ -36,3 +36,62 @@ final requestListProvider = FutureProvider.autoDispose<List<MedicineRequest>>((r
   final status = ref.watch(requestStatusProvider);
   return ref.read(medicineRequestServiceProvider).list(status: status);
 });
+
+/// Fields copied into the catalogue drawer when an admin opens “Add in catalogue”.
+class MedicineRequestCataloguePrefill {
+  const MedicineRequestCataloguePrefill({
+    required this.requestId,
+    required this.genericName,
+    this.brandName,
+    this.strength,
+    this.dosageForm,
+    this.registrationNumber,
+    this.notes,
+  });
+
+  final String requestId;
+  final String genericName;
+  final String? brandName;
+  final String? strength;
+  final String? dosageForm;
+  final String? registrationNumber;
+  final String? notes;
+
+  factory MedicineRequestCataloguePrefill.fromRequest(MedicineRequest r) =>
+      MedicineRequestCataloguePrefill(
+        requestId: r.id,
+        genericName: r.genericName,
+        brandName: r.brandName,
+        strength: r.strength,
+        dosageForm: r.dosageForm,
+        registrationNumber: r.registrationNumber,
+        notes: r.notes,
+      );
+}
+
+class MedicineRequestCataloguePrefillController extends Notifier<MedicineRequestCataloguePrefill?> {
+  @override
+  MedicineRequestCataloguePrefill? build() => null;
+
+  void setFrom(MedicineRequest request) => state = MedicineRequestCataloguePrefill.fromRequest(request);
+
+  void clear() => state = null;
+}
+
+final medicineRequestCataloguePrefillProvider =
+    NotifierProvider<MedicineRequestCataloguePrefillController, MedicineRequestCataloguePrefill?>(
+  MedicineRequestCataloguePrefillController.new,
+);
+
+/// After saving a new catalogue entry, optionally link it back to this request.
+class PendingRequestLinkController extends Notifier<String?> {
+  @override
+  String? build() => null;
+
+  void set(String requestId) => state = requestId;
+
+  void clear() => state = null;
+}
+
+final pendingRequestLinkProvider =
+    NotifierProvider<PendingRequestLinkController, String?>(PendingRequestLinkController.new);

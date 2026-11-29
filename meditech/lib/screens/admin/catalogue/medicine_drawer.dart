@@ -7,13 +7,18 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../../models/catalogue_medicine.dart';
 import '../../../models/drug_registration.dart';
 import '../../../providers/catalogue_providers.dart';
+import '../../../providers/medicine_request_providers.dart';
 import '../../../providers/official_link_providers.dart';
+import '../../../services/medicine_request_service.dart';
+import '../../../widgets/dialogs/success_modal.dart';
 import '../../../services/catalogue_service.dart';
 import '../../../utils/pick_profile_image.dart';
 import '../../../utils/public_media_urls.dart';
 import '../../../utils/validators.dart';
+import '../../../widgets/common/app_chip.dart';
 import '../../../widgets/common/app_text_field.dart';
 import '../../../widgets/common/status_badge.dart';
+import '../../../widgets/tablet/tablet_controls.dart';
 import '../../../widgets/dialogs/confirm_dialog.dart';
 import '../../../widgets/dialogs/reason_dialog.dart';
 import '../../../widgets/theme/app_colors.dart';
@@ -57,6 +62,7 @@ class _MedicineDrawerState extends ConsumerState<MedicineDrawer> {
   String? _result;
   bool _busy = false;
   bool _filled = false;
+  bool _requestPrefillApplied = false;
   String? _imagePath;
   Uint8List? _pendingImageBytes;
   String? _pendingImageFileName;
@@ -117,6 +123,34 @@ class _MedicineDrawerState extends ConsumerState<MedicineDrawer> {
 
   void _tell(String message) =>
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+
+  void _applyRequestPrefill(MedicineRequestCataloguePrefill prefill, List<LookupItem> forms) {
+    if (_requestPrefillApplied) return;
+    _requestPrefillApplied = true;
+    _generic.text = prefill.genericName;
+    if (prefill.brandName != null && prefill.brandName!.trim().isNotEmpty) {
+      _brand.text = prefill.brandName!.trim();
+    }
+    if (prefill.strength != null && prefill.strength!.trim().isNotEmpty) {
+      _strength.text = prefill.strength!.trim();
+    }
+    if (prefill.registrationNumber != null && prefill.registrationNumber!.trim().isNotEmpty) {
+      _regNumber.text = prefill.registrationNumber!.trim();
+    }
+    final dosage = prefill.dosageForm?.trim();
+    if (dosage != null && dosage.isNotEmpty) {
+      final want = dosage.toLowerCase();
+      _formId = forms
+              .where((i) => i.name.toLowerCase() == want)
+              .map((i) => i.id)
+              .firstOrNull ??
+          forms
+              .where((i) => i.name.toLowerCase().contains(want))
+              .map((i) => i.id)
+              .firstOrNull;
+    }
+    ref.read(medicineRequestCataloguePrefillProvider.notifier).clear();
+  }
 
   // Fill in the registration's own details once loaded
   void _fillFrom(DrugRegistration r) {
@@ -257,6 +291,36 @@ class _MedicineDrawerState extends ConsumerState<MedicineDrawer> {
 
     if (isNew) {
       await showMedicineAddedModal(context, label: modalLabel, displayId: displayId);
+      final pendingRequestId = ref.read(pendingRequestLinkProvider);
+      if (pendingRequestId != null && mounted) {
+        final link = await showConfirmDialog(
+          context,
+          title: 'Link to pharmacy request?',
+          subject: modalLabel,
+          whatWillHappen: const [
+            'The open medicine request is closed and linked to this catalogue entry.',
+            'The pharmacy that asked is notified.',
+          ],
+          actionLabel: 'Mark request as added',
+        );
+        if (link) {
+          try {
+            await ref.read(medicineRequestServiceProvider).markAdded(pendingRequestId, savedMedId);
+            ref.read(pendingRequestLinkProvider.notifier).clear();
+            ref.invalidate(requestListProvider);
+            if (mounted) {
+              await showSuccessModal(
+                context,
+                title: 'Request linked',
+                message:
+                    'The pharmacy was notified that $modalLabel ($displayId) is linked to their request.',
+              );
+            }
+          } catch (e) {
+            _tell(MedicineRequestService.friendlyError(e));
+          }
+        }
+      }
     } else {
       await showDialog<void>(
         context: context,
@@ -367,9 +431,26 @@ class _MedicineDrawerState extends ConsumerState<MedicineDrawer> {
 
   @override
   Widget build(BuildContext context) {
-    final forms = ref.watch(dosageFormsProvider).value ?? const <LookupItem>[];
+    final requestPrefill = ref.watch(medicineRequestCataloguePrefillProvider);
+    final formsAsync = ref.watch(dosageFormsProvider);
+    final forms = formsAsync.value ?? const <LookupItem>[];
     final units = ref.watch(unitsProvider).value ?? const <LookupItem>[];
     final regId = m?.registrationId;
+
+    void tryApplyRequestPrefill(List<LookupItem> dosageForms) {
+      final prefill = ref.read(medicineRequestCataloguePrefillProvider);
+      if (m != null || prefill == null || _requestPrefillApplied) return;
+      setState(() => _applyRequestPrefill(prefill, dosageForms));
+    }
+
+    if (m == null && requestPrefill != null && !_requestPrefillApplied) {
+      if (forms.isNotEmpty || formsAsync is AsyncError) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted || _requestPrefillApplied) return;
+          tryApplyRequestPrefill(forms);
+        });
+      }
+    }
 
     // Load the registration's details when editing
     if (regId != null) {
@@ -563,6 +644,7 @@ class _MedicineDrawerState extends ConsumerState<MedicineDrawer> {
                   Expanded(
                     child: OutlinedButton.icon(
                       onPressed: _busy ? null : _pickPackImage,
+                      style: TabletControls.toolbarOutlined(),
                       icon: const Icon(Icons.upload_outlined, size: 18),
                       label: Text(_pendingImageBytes != null || _imagePath != null ? 'Replace photo' : 'Upload photo'),
                     ),
@@ -581,6 +663,7 @@ class _MedicineDrawerState extends ConsumerState<MedicineDrawer> {
             Expanded(
               child: OutlinedButton(
                 onPressed: _busy ? null : widget.onClose,
+                style: TabletControls.toolbarOutlined(),
                 child: const Text('Cancel'),
               ),
             ),
@@ -588,6 +671,7 @@ class _MedicineDrawerState extends ConsumerState<MedicineDrawer> {
             Expanded(
               child: FilledButton.icon(
                 onPressed: _busy ? null : _save,
+                style: TabletControls.actionFilled(),
                 icon: _busy
                     ? const SizedBox(
                         width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
@@ -624,23 +708,27 @@ class _MedicineDrawerState extends ConsumerState<MedicineDrawer> {
             await Clipboard.setData(ClipboardData(text: _regNumber.text));
             _tell('Registration number copied.');
           },
+          style: TabletControls.toolbarOutlined(),
           icon: const Icon(Icons.copy, size: 18),
-          label: const Text('Copy registration number'),
+          label: const Text('Copy number'),
         ),
         if (portal != null)
           OutlinedButton.icon(
             onPressed: _openPortal,
+            style: TabletControls.toolbarOutlined(),
             icon: const Icon(Icons.open_in_new, size: 18),
-            label: Text(portal.label),
+            label: Text('Open ${portal.label}'),
           ),
       ]),
       const SizedBox(height: AppSpacing.md),
       Wrap(spacing: AppSpacing.sm, runSpacing: AppSpacing.sm, children: [
         for (final entry in _results.entries)
-          ChoiceChip(
-            label: Text(entry.value.$1),
+          AppChip(
+            label: entry.value.$1,
             selected: _result == entry.key,
-            onSelected: (_) => setState(() => _result = entry.key),
+            onSelected: _busy
+                ? null
+                : (selected) => setState(() => _result = selected ? entry.key : null),
           ),
       ]),
       const SizedBox(height: AppSpacing.sm),
@@ -651,10 +739,11 @@ class _MedicineDrawerState extends ConsumerState<MedicineDrawer> {
         maxLines: 2,
         hint: 'What you checked on the FDA portal',
       ),
-      Align(
-        alignment: Alignment.centerRight,
+      SizedBox(
+        width: double.infinity,
         child: FilledButton(
           onPressed: _busy ? null : () => _record(registrationId),
+          style: TabletControls.actionFilled(),
           child: const Text('Save check'),
         ),
       ),
@@ -702,6 +791,7 @@ class _MedicineDrawerState extends ConsumerState<MedicineDrawer> {
           width: double.infinity,
           child: FilledButton.icon(
             onPressed: _busy || !matched ? null : _activate,
+            style: TabletControls.actionFilled(),
             icon: const Icon(Icons.check_circle_outline),
             label: Text(m!.status == 'draft' ? 'Approve and activate' : 'Reactivate'),
           ),
@@ -711,10 +801,7 @@ class _MedicineDrawerState extends ConsumerState<MedicineDrawer> {
           width: double.infinity,
           child: OutlinedButton(
             onPressed: _busy ? null : _deactivate,
-            style: OutlinedButton.styleFrom(
-              foregroundColor: AppColors.danger,
-              side: const BorderSide(color: AppColors.danger),
-            ),
+            style: TabletControls.dangerOutlined(),
             child: const Text('Deactivate'),
           ),
         ),

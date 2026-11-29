@@ -4,6 +4,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../providers/medicine_request_providers.dart';
 import '../../../services/medicine_request_service.dart';
 import '../../../widgets/common/app_text_field.dart';
+import '../../../widgets/dialogs/confirm_dialog.dart';
+import '../../../widgets/dialogs/success_modal.dart';
+import '../../../widgets/tablet/tablet_controls.dart';
 import '../../../widgets/theme/app_colors.dart';
 import '../../../widgets/theme/app_spacing.dart';
 
@@ -15,17 +18,16 @@ Future<String?> showMedicineRequestDialog(BuildContext context, {String? searche
   );
 }
 
-// Opens the dialog and confirms success to the user
+// Confirm, submit, then show a success modal (used from inventory add / import).
 Future<void> openMedicineRequestFlow(BuildContext context, {String? searchedName}) async {
   final number = await showMedicineRequestDialog(context, searchedName: searchedName);
   if (!context.mounted || number == null) return;
-  ScaffoldMessenger.of(context).showSnackBar(
-    SnackBar(
-      content: Text(
-        'Request $number sent to the MediTech administrator. '
-        'You’ll be notified when it’s reviewed.',
-      ),
-    ),
+  await showSuccessModal(
+    context,
+    title: 'Request sent',
+    message:
+        '$number was sent to the MediTech administrator. '
+        "You'll be notified when it's reviewed and added to the catalogue.",
   );
 }
 
@@ -57,22 +59,44 @@ class _MedicineRequestDialogState extends ConsumerState<_MedicineRequestDialog> 
     super.dispose();
   }
 
+  Map<String, String> _payload() => {
+        'generic_name': _generic.text.trim(),
+        'brand_name': _brand.text.trim(),
+        'strength': _strength.text.trim(),
+        'dosage_form': _dosageForm.text.trim(),
+        'registration_number': _registration.text.trim(),
+        'notes': _notes.text.trim(),
+      };
+
+  String get _summaryLabel {
+    final brand = _brand.text.trim();
+    final generic = _generic.text.trim();
+    return brand.isEmpty ? generic : '$brand ($generic)';
+  }
+
   // Send the request
   Future<void> _send() async {
     if (!(_form.currentState?.validate() ?? false)) return;
+
+    final confirmed = await showConfirmDialog(
+      context,
+      title: 'Send medicine request?',
+      subject: _summaryLabel,
+      whatWillHappen: const [
+        'The MediTech administrator reviews your details against the FDA.',
+        'If approved, the medicine is added to the catalogue and you are notified.',
+        'You can then add it to this branch inventory.',
+      ],
+      actionLabel: 'Send request',
+    );
+    if (!confirmed || !mounted) return;
+
     setState(() {
       _sending = true;
       _error = null;
     });
     try {
-      final number = await ref.read(medicineRequestServiceProvider).submit({
-        'generic_name': _generic.text,
-        'brand_name': _brand.text,
-        'strength': _strength.text,
-        'dosage_form': _dosageForm.text,
-        'registration_number': _registration.text,
-        'notes': _notes.text,
-      });
+      final number = await ref.read(medicineRequestServiceProvider).submit(_payload());
       if (mounted) Navigator.pop(context, number);
     } catch (e) {
       setState(() => _error = MedicineRequestService.friendlyError(e));
@@ -145,6 +169,7 @@ class _MedicineRequestDialogState extends ConsumerState<_MedicineRequestDialog> 
                   Expanded(
                     child: OutlinedButton(
                       onPressed: _sending ? null : () => Navigator.pop(context),
+                      style: TabletControls.toolbarOutlined(),
                       child: const Text('Cancel'),
                     ),
                   ),
@@ -152,9 +177,13 @@ class _MedicineRequestDialogState extends ConsumerState<_MedicineRequestDialog> 
                   Expanded(
                     child: FilledButton(
                       onPressed: _sending ? null : _send,
+                      style: TabletControls.actionFilled(),
                       child: _sending
-                          ? const SizedBox(width: 20, height: 20,
-                              child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                          ? const SizedBox(
+                              width: 20,
+                              height: 20,
+                              child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                            )
                           : const Text('Send request'),
                     ),
                   ),

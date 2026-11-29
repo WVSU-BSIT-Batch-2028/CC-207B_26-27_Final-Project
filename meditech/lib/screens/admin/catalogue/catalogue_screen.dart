@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../../models/catalogue_medicine.dart';
 import '../../../providers/catalogue_providers.dart';
@@ -144,6 +145,15 @@ class _CatalogueScreenState extends ConsumerState<CatalogueScreen> {
                     ],
                   ),
                 ),
+                if (widget.drawerInShell) ...[
+                  const SizedBox(width: AppSpacing.sm),
+                  OutlinedButton(
+                    onPressed: () => context.go('/requests'),
+                    style: TabletControls.toolbarOutlined(),
+                    child: Text(compact ? 'Requests' : 'Medicine requests'),
+                  ),
+                ],
+                const SizedBox(width: AppSpacing.sm),
                 FilledButton.icon(
                   onPressed: () => _openMedicine('new'),
                   icon: const Icon(Icons.add, size: 18),

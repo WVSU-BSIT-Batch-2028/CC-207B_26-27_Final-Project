@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../providers/admin_overview_providers.dart';
 import '../../providers/admin_pharmacy_providers.dart';
 import '../../providers/notification_providers.dart';
 import '../../providers/session_providers.dart';
@@ -98,6 +99,7 @@ class AdminShellScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final unread = ref.watch(unreadNotificationCountProvider);
+    final overview = ref.watch(adminOverviewProvider).valueOrNull;
     final selected = switch (section) {
       'overview' ||
       'pharmacies' ||
@@ -132,6 +134,8 @@ class AdminShellScreen extends ConsumerWidget {
     return AdminFrame(
       adminName: 'Administrator',
       unreadNotifications: unread,
+      pendingPharmaciesCount: overview?.pendingApplications ?? 0,
+      medicineRequestsCount: overview?.openRequests ?? 0,
       selectedNavigationId: switch (selected) {
         'requests' => 'catalogue',
         _ => selected,

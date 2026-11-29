@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 
 import '../../../models/catalogue_medicine.dart';
@@ -194,10 +195,24 @@ class _RequestRowState extends ConsumerState<_RequestRow> {
   void _tell(String message) =>
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
 
+  void _addInCatalogue() {
+    ref.read(medicineRequestCataloguePrefillProvider.notifier).setFrom(r);
+    ref.read(pendingRequestLinkProvider.notifier).set(r.id);
+    ref.read(catalogueFilterProvider.notifier).setStatus(null);
+    ref
+        .read(catalogueFilterProvider.notifier)
+        .setSearch((r.brandName ?? r.genericName).trim());
+    ref.read(selectedMedicineProvider.notifier).select('new');
+    context.go('/catalogue');
+  }
+
   Future<void> _markAdded() async {
     final medicine = await showDialog<CatalogueMedicine>(
       context: context,
-      builder: (_) => _PickMedicineDialog(search: r.brandName ?? r.genericName),
+      builder: (_) => _PickMedicineDialog(
+        search: r.brandName ?? r.genericName,
+        onAddInCatalogue: _addInCatalogue,
+      ),
     );
     if (medicine == null || !mounted) return;
 
@@ -302,6 +317,12 @@ class _RequestRowState extends ConsumerState<_RequestRow> {
         ),
         if (r.status == 'open')
           Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+            OutlinedButton(
+              onPressed: _busy ? null : _addInCatalogue,
+              style: TabletControls.actionOutlined(),
+              child: const Text('Add in catalogue'),
+            ),
+            const SizedBox(height: AppSpacing.sm),
             FilledButton(
               onPressed: _busy ? null : _markAdded,
               style: TabletControls.actionFilled(),
@@ -321,9 +342,10 @@ class _RequestRowState extends ConsumerState<_RequestRow> {
 
 // Search the catalogue and pick the medicine this request became
 class _PickMedicineDialog extends ConsumerStatefulWidget {
-  const _PickMedicineDialog({required this.search});
+  const _PickMedicineDialog({required this.search, required this.onAddInCatalogue});
 
   final String search;
+  final VoidCallback onAddInCatalogue;
 
   @override
   ConsumerState<_PickMedicineDialog> createState() => _PickMedicineDialogState();
@@ -358,6 +380,7 @@ class _PickMedicineDialogState extends ConsumerState<_PickMedicineDialog> {
               child: TextField(
                 controller: _search,
                 textInputAction: TextInputAction.search,
+                onChanged: (_) => setState(() => _results = _find()),
                 onSubmitted: (_) => setState(() => _results = _find()),
                 decoration: TabletControls.searchDecoration(
                   hint: 'Search the catalogue',
@@ -378,9 +401,24 @@ class _PickMedicineDialogState extends ConsumerState<_PickMedicineDialog> {
                   }
                   final list = snap.data ?? const [];
                   if (list.isEmpty) {
-                    return const StateMessage(
-                      icon: Icons.search_off,
-                      message: 'Not in the catalogue yet. Add it in the catalogue first, then come back.',
+                    return Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        const StateMessage(
+                          icon: Icons.search_off,
+                          message:
+                              'Not in the catalogue yet. Add it first, then mark this request as added.',
+                        ),
+                        const SizedBox(height: AppSpacing.md),
+                        FilledButton(
+                          onPressed: () {
+                            Navigator.pop(context);
+                            widget.onAddInCatalogue();
+                          },
+                          style: TabletControls.actionFilled(),
+                          child: const Text('Add in catalogue'),
+                        ),
+                      ],
                     );
                   }
                   return ListView(children: [
