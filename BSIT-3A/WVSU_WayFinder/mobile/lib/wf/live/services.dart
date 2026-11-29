@@ -1,6 +1,7 @@
 import '../../core/config.dart';
 import '../../data/campus.dart';
 import '../../data/faculty_repository.dart';
+import '../../data/guide_client.dart';
 import '../services.dart';
 
 WayFinderServices liveServices() {
@@ -9,5 +10,6 @@ WayFinderServices liveServices() {
   return WayFinderServices(
     faculty: LiveFacultyRepository(config),
     walkingGraph: LiveCampusRepository(config).loadGraph,
+    askGuide: GuideClient(config, requireEvidence: true).ask,
   );
 }

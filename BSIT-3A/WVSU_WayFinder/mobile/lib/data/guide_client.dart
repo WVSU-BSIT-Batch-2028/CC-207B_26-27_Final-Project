@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:http/http.dart' as http;
@@ -5,6 +6,8 @@ import 'package:http/http.dart' as http;
 import '../core/config.dart';
 
 enum Lang { en, tl, hil }
+typedef AskGuide = Future<GuideAnswer> Function(String question, Lang language);
+const guideQuestionLimit = 500;
 
 class Citation {
   const Citation(this.type, this.id, this.label);
@@ -19,14 +22,16 @@ class GuideAnswer {
 }
 
 class GuideUnavailable implements Exception {
-  GuideUnavailable(this.reason);
+  GuideUnavailable(this.reason, {this.retryAfter = 0});
   final String reason;
+  final int retryAfter;
 }
 
 /// Calls the server-side ai-guide Edge Function. The provider key stays in Supabase function secrets.
 class GuideClient {
-  GuideClient(this.config, {http.Client? client}) : _client = client ?? http.Client();
+  GuideClient(this.config, {http.Client? client, this.requireEvidence = false}) : _client = client ?? http.Client();
   final AppConfig config;
+  final bool requireEvidence;
   final http.Client _client;
 
   Future<GuideAnswer> ask(String q, Lang lang) async {
@@ -36,16 +41,46 @@ class GuideClient {
     try {
       res = await _client.post(Uri.parse('$base/functions/v1/ai-guide'),
           headers: {'apikey': config.supabasePublishableKey, 'Content-Type': 'application/json'},
-          body: jsonEncode({'q': q, 'lang': lang.name}));
+          body: jsonEncode({'q': q, 'lang': lang.name})).timeout(const Duration(seconds: 45));
+    } on TimeoutException {
+      throw GuideUnavailable('timeout');
     } catch (_) {
       throw GuideUnavailable('network');
     }
-    if (res.statusCode != 200) throw GuideUnavailable('HTTP ${res.statusCode}');
-    final j = jsonDecode(res.body) as Map<String, dynamic>;
-    if (j['answer'] is! String || j['citations'] is! List) throw GuideUnavailable('bad-response');
-    final cites = (j['citations'] as List).cast<Map<String, dynamic>>().map((c) => Citation(c['type'], c['id'], c['label'])).toList();
+    if (res.statusCode == 429) {
+      final seconds = int.tryParse(res.headers['retry-after'] ?? '') ?? 60;
+      throw GuideUnavailable('rate-limited', retryAfter: seconds.clamp(1, 86400));
+    }
+    if (res.statusCode == 408 || res.statusCode == 504) throw GuideUnavailable('timeout');
+    Object? decoded;
+    try { decoded = jsonDecode(utf8.decode(res.bodyBytes)); } on FormatException { /* Handle invalid JSON below. */ }
+    if (res.statusCode != 200) {
+      if (res.statusCode == 400 && decoded is Map && decoded['error'] == 'private_question') {
+        throw GuideUnavailable('private-question');
+      }
+      throw GuideUnavailable('HTTP ${res.statusCode}');
+    }
+    if (decoded is! Map<String, dynamic>) throw GuideUnavailable('bad-response');
+    final j = decoded;
+    final answer = j['answer'];
+    final raw = j['citations'];
+    if (answer is! String || raw is! List || (requireEvidence && (j['evidenceVersion'] != 1 ||
+        j['lang'] != lang.name || j['grounded'] is! bool || answer.trim().isEmpty))) {
+      throw GuideUnavailable('bad-response');
+    }
+    final cites = <Citation>[
+      for (final c in raw)
+        if (c is Map && const {'place', 'process', 'faculty'}.contains(c['type']) &&
+            c['id'] is String && (c['id'] as String).isNotEmpty &&
+            c['label'] is String && (c['label'] as String).isNotEmpty)
+          Citation(c['type'] as String, c['id'] as String, c['label'] as String),
+    ];
     final grounded = j['grounded'] == true && cites.isNotEmpty;
-    return GuideAnswer(j['answer'] as String, grounded ? cites : const [], grounded);
+    if (requireEvidence && (cites.length != raw.length || cites.length > 3 ||
+        j['grounded'] != cites.isNotEmpty)) {
+      throw GuideUnavailable('bad-response');
+    }
+    return GuideAnswer(answer, grounded ? cites : const [], grounded);
   }
 }
 

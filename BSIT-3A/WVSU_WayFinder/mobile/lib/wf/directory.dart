@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 
 import 'core.dart';
 import 'demo/ask.dart';
+import 'live/ask_sheet.dart';
 import 'unavailable.dart';
 import 'faculty.dart';
 import 'map_catalog.dart';
@@ -247,19 +248,15 @@ class _ProcState extends State<ProcessScreen> {
 /* ---------- 31–32 Ask WayFinder: a sheet over the screen you were on ---------- */
 const _q1 = 'Where is my Wednesday CIT 213 class?';
 void registerAsk() => openAskHandler = (context) {
-  final demo = context.wf.demo;
+  final state = context.wf;
+  final router = GoRouter.of(context);
   showModalBottomSheet(context: context, isScrollControlled: true, backgroundColor: C.cream, barrierColor: const Color(0x6B131728),
-    shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(28))), builder: (sheet) => demo
+    shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(28))), builder: (sheet) => state.demo
         ? const AskSheet()
-        : SafeArea(child: Padding(padding: const EdgeInsets.all(20), child: Column(
-            mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-              const Text('Ask WayFinder', style: T.h2),
-              const SizedBox(height: 8),
-              const Text('The AI Guide is not available yet.', style: T.body),
-              const SizedBox(height: 12),
-              Btn('Close', kind: BK.outline, onTap: () => Navigator.of(sheet).pop()),
-            ],
-          ))));
+        : LiveAskSheet(askGuide: state.services.askGuide, data: state.data, openPage: (to) {
+            Navigator.of(sheet).pop();
+            router.push(to);
+          }));
 };
 class AskSheet extends StatefulWidget { const AskSheet({super.key}); @override State<AskSheet> createState() => _AskState(); }
 class _AskState extends State<AskSheet> {

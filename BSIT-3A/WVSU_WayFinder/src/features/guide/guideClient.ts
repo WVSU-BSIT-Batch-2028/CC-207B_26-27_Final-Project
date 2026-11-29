@@ -1,28 +1,12 @@
-import { keywords, type GuideAnswer } from "../../../supabase/functions/ai-guide/logic";
-import { isLiveConfigured, listProcesses, searchFaculty, searchPlaces } from "../../lib/data";
-import { functionsUrl, publishableKey } from "../../lib/data/live";
+import { keywords } from "../../../supabase/functions/ai-guide/logic";
+import { listProcesses, searchFaculty, searchPlaces } from "../../lib/data";
+import { requestGuide } from "../../lib/guideClient";
 import type { Lang } from "./strings";
 
-export class GuideUnavailable extends Error {}
+export { GuideUnavailable } from "../../lib/guideClient";
 
 /** Calls the server-side ai-guide function. The model provider key never reaches the browser. */
-export async function askGuide(q: string, lang: Lang, fetchImpl: typeof fetch = fetch): Promise<GuideAnswer> {
-  if (!isLiveConfigured) throw new GuideUnavailable("not-configured");
-  let res: Response;
-  try {
-    res = await fetchImpl(`${functionsUrl}/ai-guide`, {
-      method: "POST",
-      headers: { apikey: publishableKey, Authorization: `Bearer ${publishableKey}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ q, lang }),
-    });
-  } catch {
-    throw new GuideUnavailable("network");
-  }
-  if (!res.ok) throw new GuideUnavailable(`HTTP ${res.status}`);
-  const body = (await res.json()) as Partial<GuideAnswer>;
-  if (typeof body.answer !== "string" || !Array.isArray(body.citations)) throw new GuideUnavailable("bad-response");
-  return { answer: body.answer, lang, citations: body.citations, grounded: Boolean(body.grounded) };
-}
+export const askGuide = (q: string, lang: Lang, fetcher: typeof fetch = fetch) => requestGuide(q, lang, { fetcher });
 
 export interface FallbackHit { type: "place" | "process" | "faculty"; id: string; label: string; detail?: string; demo: boolean }
 

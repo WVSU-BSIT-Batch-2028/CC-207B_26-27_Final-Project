@@ -139,7 +139,7 @@ class _HomeState extends State<HomeScreen> {
         else const _Suite(title: 'Campus map', sub: 'Browse campus buildings and floor plans.', tag: 'WALK', to: '/map', preview: Center(child: Icon(Ic.map, size: 36, color: C.navy))),
         _Suite(title: 'Directory', sub: 'Find an office and see which building and floor.', tag: 'FIND', to: '/directory', preview: Container(color: const Color(0xFFEEF3FC), padding: const EdgeInsets.all(12), child: const Column(mainAxisAlignment: MainAxisAlignment.center, children: [
           _ScRow('Registrar', 'Admin · F1', first: true), SizedBox(height: 6), _ScRow('Admission Office', 'Admin · F1'), SizedBox(height: 6), _ScRow('CAS-SC Office', 'Student’s Center · F2')]))),
-        _Suite(title: 'Ask WayFinder', sub: demo ? 'Ask where and when your classes meet.' : 'The AI Guide is not available yet.', tag: 'ASK', onTap: () => openAsk(context), preview: !demo ? const Center(child: Icon(Ic.ask, size: 36, color: C.navy)) : Container(color: const Color(0xFFEEF3FC), padding: const EdgeInsets.all(12), child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+        _Suite(title: 'Ask WayFinder', sub: demo ? 'Ask where and when your classes meet.' : 'Ask about verified places, people and processes.', tag: 'ASK', onTap: () => openAsk(context), preview: !demo ? const Center(child: Icon(Ic.ask, size: 36, color: C.navy)) : Container(color: const Color(0xFFEEF3FC), padding: const EdgeInsets.all(12), child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
           Align(alignment: Alignment.centerRight, child: Container(padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8), decoration: const BoxDecoration(color: C.navy2, borderRadius: BorderRadius.only(topLeft: Radius.circular(14), topRight: Radius.circular(14), bottomLeft: Radius.circular(14), bottomRight: Radius.circular(4))),
             child: const Text('Where is my Wednesday CIT 213 class?', style: TextStyle(fontSize: 12, color: Colors.white)))),
           const SizedBox(height: 8),
@@ -466,7 +466,7 @@ class ClassScreen extends StatelessWidget {
         if (mv != null) ...[const SizedBox(height: 16), NoteBox(rich('Today only: moved from **${mv.from}** to **${mv.to}**.', style: const TextStyle(fontFamily: T.ui, fontSize: 14, color: Color(0xFF5C3A00))), kind: NK.warn, icon: Ic.alert)],
         const SizedBox(height: 16), Text('${b?['name'] ?? 'Building not recorded'} · ${d.day(m.day)}s', style: T.body), const SizedBox(height: 16),
         Btn('Find classroom', icon: Ic.pin, wide: true, to: bid != null ? '/map/place/$bid?room=${enc(m.room)}&from=class' : '/map?q=${enc(m.room)}'), const SizedBox(height: 12),
-        Btn('Ask about this class', kind: BK.outline, wide: true, onTap: () => openAsk(context)),
+        Btn(s.demo ? 'Ask about this class' : 'Ask about campus', kind: BK.outline, wide: true, onTap: () => openAsk(context)),
       ]))]));
   }
 }

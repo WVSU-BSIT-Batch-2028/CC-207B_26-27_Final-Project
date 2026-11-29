@@ -56,7 +56,7 @@ describe("redesigned mode isolation", () => {
     ["/profile", "Student profiles are not available yet."],
     ["/scan/review", /Photo and PDF import are not available yet/],
     ["/lock", "Class reminders are not available yet."],
-    ["/ask/answer", "The AI Guide is not available yet."],
+    ["/ask/answer", "The AI Guide requires a Supabase connection."],
     ["/class/CIT%20213/1", "This class meeting is not in your saved schedule."],
     [demoRoute, "Estimated route previews are available in Demo Mode."],
     ["/directory?tab=faculty", "Faculty directory requires a Supabase connection."],
