@@ -2,7 +2,11 @@ import catalog from "../../../mobile/assets/wf/map-catalog.json";
 import type { CampusPaths } from "../../lib/types";
 
 export { catalog };
-export const bundledPaths = { ...catalog.paths, floorPlans: [] } as CampusPaths;
+export const bundledPaths: CampusPaths = {
+  ...catalog.paths,
+  edges: catalog.paths.edges.map((edge) => ({ ...edge, lengthM: edge.lengthM ?? undefined })),
+  floorPlans: [],
+};
 export const normalize = (value: string) => value.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
 export const floorLabel = (floor: number | null) => floor ? `Floor ${floor}` : "Floor not recorded";
 

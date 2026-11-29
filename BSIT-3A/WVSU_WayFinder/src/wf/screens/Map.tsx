@@ -550,7 +550,9 @@ export function RouteView() {
   useEffect(() => {
     if (preview || !isLiveConfigured || import.meta.env.MODE === "test") return;
     let current = true;
-    liveWalkGraph().then((graph) => { if (current) setPaths({ ...graph, floorPlans: [] }); }, () => { if (current) setFailed(true); });
+    liveWalkGraph().then((graph) => {
+      if (current) setPaths(graph.edges.length ? { ...graph, floorPlans: [] } : bundledPaths);
+    }, () => { if (current) setFailed(true); });
     return () => { current = false; };
   }, [preview, attempt]);
   const dest = W.places[to], start = W.places[from];

@@ -29,7 +29,7 @@ Both apps follow the WayFinder design in `~/Downloads/WayFinder-SVGs` (exported 
 ## Data rules
 
 - **Submitted room catalog:** `node scripts/build-map-catalog.mjs` evaluates the migrations and room seed in local PGlite and generates the shared web/Flutter catalog. Run it after updating the reviewed seed. Use `node scripts/build-map-catalog.mjs --check` to verify the catalog and images and audit older drafts. Draft SQL is replayed in a separate local database for the audit and excluded from the catalog.
-- **Redesigned directions:** use the configured Supabase project's verified entrance and walkway graph, or the verified graph bundled from SQL when offline. With no connected entrance, the app leaves the floor plan available. The CICT showcase walk is an explicit prototype preview.
+- **Redesigned directions:** the six campus-verifier-approved walks from CICT are bundled from `supabase/seed/campus_walkways.sql`. A configured Supabase project with verified edges supplies the live graph. Apply the walkway seed after `room_directory.sql` to publish the same graph to Supabase. With no connected entrance, the app leaves the floor plan available.
 
 - **Live mode:** live data is used when Supabase is configured. Students only see published, verified rows. A failed request shows an error with **Retry**; it never substitutes demo data.
 - **Demo mode:** labeled demo fixtures (`src/data/demo/*.json`) are used only when Supabase is not configured. They are invented placeholders, not WVSU information.
