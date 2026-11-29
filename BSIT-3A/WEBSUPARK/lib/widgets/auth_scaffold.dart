@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:websupark/theme/app_colors.dart';
+import 'package:websupark/widgets/websupark_logo.dart';
 
 class AuthScaffold extends StatelessWidget {
   const AuthScaffold({
@@ -33,8 +34,9 @@ class AuthScaffold extends StatelessWidget {
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    const Icon(Icons.local_parking,
-                        size: 56, color: Colors.white),
+                    const WebsuParkLogo(
+                      size: 72,
+                    ),
                     const SizedBox(height: 8),
                     const Text(
                       'WEBSUPARK',

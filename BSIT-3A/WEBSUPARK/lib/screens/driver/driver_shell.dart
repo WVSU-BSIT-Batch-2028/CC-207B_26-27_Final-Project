@@ -1,27 +1,28 @@
+
 import 'package:flutter/material.dart';
+import 'package:websupark/repositories/auth_repository.dart';
+import 'package:websupark/routes/app_routes.dart';
 import 'package:websupark/screens/driver/driver_alerts_screen.dart';
 import 'package:websupark/screens/driver/driver_assignment_screen.dart';
 import 'package:websupark/screens/driver/driver_common.dart';
 import 'package:websupark/screens/driver/driver_home_screen.dart';
 import 'package:websupark/screens/driver/driver_vehicle_screen.dart';
 import 'package:websupark/screens/driver/driver_violations_screen.dart';
+import 'package:websupark/services/app_services.dart';
 import 'package:websupark/theme/app_colors.dart';
+import 'package:websupark/widgets/websupark_logo.dart';
 
 /// Frame of the driver interface: five pages with navigation.
 /// Phone: bottom navigation bar. Tablet or desktop: side navigation menu.
-/// Each tab shows one real screen (D1 to D5 in the prototype checklist).
 class DriverShell extends StatefulWidget {
   const DriverShell({super.key, this.initialIndex = 0});
 
-  /// Which tab opens first (0 = Home ... 4 = Vehicle).
   final int initialIndex;
 
   @override
   State<DriverShell> createState() => _DriverShellState();
 }
 
-/// One tab. The phone bar and the side menu both use this list,
-/// so their icons and labels can never disagree.
 class _Tab {
   const _Tab(this.icon, this.label);
 
@@ -38,25 +39,19 @@ const List<_Tab> _tabs = [
 ];
 
 class _DriverShellState extends State<DriverShell> {
-  // The tab currently shown. It changes when a tab is tapped.
   late int _index = widget.initialIndex;
-
-  // A GlobalKey lets Flutter move the pages from the phone layout to the
-  // wide layout (when the window is resized) without losing what the user
-  // typed or scrolled.
   final GlobalKey _pagesKey = GlobalKey();
 
-  // One page per tab, in the same order as the navigation.
+  bool _loggingOut = false;
+
   final List<Widget> _pages = const [
-    DriverHomeScreen(), // D1
-    DriverAssignmentScreen(), // D2
-    DriverAlertsScreen(), // D3
-    DriverViolationsScreen(), // D4
-    DriverVehicleScreen(), // D5
+    DriverHomeScreen(),
+    DriverAssignmentScreen(),
+    DriverAlertsScreen(),
+    DriverViolationsScreen(),
+    DriverVehicleScreen(),
   ];
 
-  // IndexedStack keeps every page alive, so switching tabs does not lose
-  // what the user typed or scrolled. DriverTextScale limits huge text sizes.
   Widget _buildPages() {
     return DriverTextScale(
       key: _pagesKey,
@@ -66,8 +61,6 @@ class _DriverShellState extends State<DriverShell> {
 
   @override
   Widget build(BuildContext context) {
-    // LayoutBuilder gives the real window size, so the layout can change
-    // when the window is resized.
     return LayoutBuilder(
       builder: (context, constraints) {
         if (constraints.maxWidth >= driverWideBreakpoint) {
@@ -78,7 +71,68 @@ class _DriverShellState extends State<DriverShell> {
     );
   }
 
-  // Phone layout: a centered phone-width column with a bottom bar.
+  Future<void> _logout() async {
+    if (_loggingOut) return;
+
+    final shouldLogout = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Log Out'),
+        content: const Text(
+          'Are you sure you want to log out of your account?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.navy,
+              foregroundColor: Colors.white,
+            ),
+            child: const Text('Log Out'),
+          ),
+        ],
+      ),
+    );
+
+    if (shouldLogout != true || !mounted) return;
+
+    setState(() => _loggingOut = true);
+
+    try {
+      await AppServices.auth.signOut();
+
+      if (!mounted) return;
+
+      Navigator.pushNamedAndRemoveUntil(
+        context,
+        AppRoutes.login,
+        (_) => false,
+      );
+    } on AuthException catch (e) {
+      if (!mounted) return;
+
+      setState(() => _loggingOut = false);
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(e.message)),
+      );
+    } catch (_) {
+      if (!mounted) return;
+
+      setState(() => _loggingOut = false);
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Unable to log out. Please try again.'),
+        ),
+      );
+    }
+  }
+
   Widget _buildPhone() {
     return ColoredBox(
       color: AppColors.border,
@@ -92,7 +146,10 @@ class _DriverShellState extends State<DriverShell> {
               onDestinationSelected: (i) => setState(() => _index = i),
               destinations: [
                 for (final tab in _tabs)
-                  NavigationDestination(icon: Icon(tab.icon), label: tab.label),
+                  NavigationDestination(
+                    icon: Icon(tab.icon),
+                    label: tab.label,
+                  ),
               ],
             ),
           ),
@@ -101,39 +158,251 @@ class _DriverShellState extends State<DriverShell> {
     );
   }
 
-  // Wide layout: side menu on the left, the page fills the rest.
+  // Wide layout: branded sidebar, top header, and main content.
   Widget _buildWide(BoxConstraints constraints) {
-    // On a big desktop window the menu shows the labels next to the icons.
-    final extended = constraints.maxWidth >= 1100;
-    // On a short screen (a phone turned sideways) only the selected tab
-    // shows its label, so the five tabs still fit.
-    final shortScreen = constraints.maxHeight < 480;
-
     return Scaffold(
+      backgroundColor: const Color(0xFFF4F6FA),
       body: SafeArea(
         child: Row(
           children: [
-            NavigationRail(
-              backgroundColor: AppColors.surface,
-              selectedIndex: _index,
-              onDestinationSelected: (i) => setState(() => _index = i),
-              extended: extended,
-              labelType: extended
-                  ? NavigationRailLabelType.none
-                  : (shortScreen
-                      ? NavigationRailLabelType.selected
-                      : NavigationRailLabelType.all),
-              destinations: [
-                for (final tab in _tabs)
-                  NavigationRailDestination(
-                    icon: Icon(tab.icon),
-                    label: Text(tab.label),
+            // LEFT SIDEBAR
+            Container(
+              width: 240,
+              color: const Color(0xFF173F5B),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  // Brand
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 20, 16, 28),
+                    child: Row(
+                      children: [
+                        const WebsuParkLogo(size: 44),
+                        const SizedBox(width: 12),
+                        const Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'WebsuPark',
+                                style: TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 17,
+                                  fontWeight: FontWeight.bold,
+                                  letterSpacing: 0.3,
+                                ),
+                              ),
+                              SizedBox(height: 3),
+                              Text(
+                                'Parking Management',
+                                style: TextStyle(
+                                  color: Colors.white70,
+                                  fontSize: 10,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
+
+                  const Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 20),
+                    child: Text(
+                      'MENU',
+                      style: TextStyle(
+                        color: Colors.white60,
+                        fontSize: 10,
+                        fontWeight: FontWeight.w600,
+                        letterSpacing: 1.2,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+
+                  // Navigation
+                  for (int i = 0; i < _tabs.length; i++)
+                    _buildDesktopNavItem(i),
+
+                  const Spacer(),
+
+                  // Logout at the bottom of the sidebar.
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(10, 12, 10, 20),
+                    child: Material(
+                      color: Colors.transparent,
+                      borderRadius: BorderRadius.circular(9),
+                      child: InkWell(
+                        onTap: _loggingOut ? null : _logout,
+                        borderRadius: BorderRadius.circular(9),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 12,
+                          ),
+                          child: Row(
+                            children: [
+                              if (_loggingOut)
+                                const SizedBox(
+                                  width: 21,
+                                  height: 21,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: Colors.white70,
+                                  ),
+                                )
+                              else
+                                const Icon(
+                                  Icons.logout_rounded,
+                                  color: Colors.white70,
+                                  size: 21,
+                                ),
+                              const SizedBox(width: 13),
+                              Text(
+                                _loggingOut ? 'Logging out...' : 'Log Out',
+                                style: const TextStyle(
+                                  color: Colors.white70,
+                                  fontSize: 13,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+
+            // RIGHT CONTENT
+            Expanded(
+              child: Column(
+                children: [
+                  // TOP HEADER
+                  Container(
+                    height: 72,
+                    padding: const EdgeInsets.symmetric(horizontal: 32),
+                    decoration: const BoxDecoration(
+                      color: Colors.white,
+                      border: Border(
+                        bottom: BorderSide(color: Color(0xFFE8ECF1)),
+                      ),
+                    ),
+                    child: Row(
+                      children: [
+                        const Expanded(
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Driver Dashboard',
+                                style: TextStyle(
+                                  color: Color(0xFF173F5B),
+                                  fontSize: 17,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                              SizedBox(height: 3),
+                              Text(
+                                'Welcome to your parking management portal.',
+                                style: TextStyle(
+                                  color: Color(0xFF89939E),
+                                  fontSize: 11,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const Icon(
+                          Icons.account_circle_outlined,
+                          color: Color(0xFF397D9B),
+                          size: 28,
+                        ),
+                        const SizedBox(width: 10),
+                        const Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Driver',
+                              style: TextStyle(
+                                color: Color(0xFF263746),
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            Text(
+                              'Driver Account',
+                              style: TextStyle(
+                                color: Color(0xFF89939E),
+                                fontSize: 10,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+
+                  // ACTIVE PAGE
+                  Expanded(
+                    child: ColoredBox(
+                      color: const Color(0xFFF4F6FA),
+                      child: _buildPages(),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  // Sidebar navigation item.
+  Widget _buildDesktopNavItem(int index) {
+    final tab = _tabs[index];
+    final selected = _index == index;
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+      child: Material(
+        color: selected
+            ? const Color(0xFF285C7D)
+            : Colors.transparent,
+        borderRadius: BorderRadius.circular(9),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(9),
+          onTap: () => setState(() => _index = index),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(
+              horizontal: 14,
+              vertical: 12,
+            ),
+            child: Row(
+              children: [
+                Icon(
+                  tab.icon,
+                  color: selected ? Colors.white : Colors.white70,
+                  size: 21,
+                ),
+                const SizedBox(width: 13),
+                Text(
+                  tab.label,
+                  style: TextStyle(
+                    color: selected ? Colors.white : Colors.white70,
+                    fontSize: 13,
+                    fontWeight:
+                        selected ? FontWeight.w600 : FontWeight.normal,
+                  ),
+                ),
               ],
             ),
-            const VerticalDivider(width: 1, color: AppColors.border),
-            Expanded(child: _buildPages()),
-          ],
+          ),
         ),
       ),
     );
