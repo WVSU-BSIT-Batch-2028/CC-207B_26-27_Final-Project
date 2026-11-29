@@ -146,7 +146,7 @@ class PlaceScreen extends StatelessWidget {
           Row(children: [Expanded(child: rich(hlR != null ? (isDest && !picked ? '**$hlName** is outlined in gold · checked on the floor plan' : '**${isDest ? hlName : label(sel)}** · ${floorLabel(floor)}') : 'Tap a marked room to highlight it.', style: T.small)),
             Btn('Enlarge', kind: BK.ghost, small: true, icon: Ic.plus, to: '/map/floor/$id?floor=$floor$keep${sel != null ? '&sel=${enc(sel)}' : ''}')]),
           const SizedBox(height: 8),
-          Theme(data: Theme.of(context).copyWith(dividerColor: Colors.transparent), child: Container(decoration: cardDeco(r: 14), child: ExpansionTile(title: Text('${floor == 0 ? 'Rooms on this plan' : 'Rooms on Floor $floor'} (${onFloor.length})', style: T.h3.copyWith(fontSize: 15)),
+          Theme(data: Theme.of(context).copyWith(dividerColor: Colors.transparent), child: CardBox(r: 14, pad: EdgeInsets.zero, child: ExpansionTile(title: Text('${floor == 0 ? 'Rooms on this plan' : 'Rooms on Floor $floor'} (${onFloor.length})', style: T.h3.copyWith(fontSize: 15)),
             childrenPadding: const EdgeInsets.fromLTRB(12, 0, 12, 12), children: [Wrap(spacing: 6, runSpacing: 6, children: [
               for (final e in ok) ChoiceChip(label: Text(label(e.key)), selected: e.value == hlR, onSelected: (_) => go('$base&sel=${enc(e.key)}'), selectedColor: C.goldSoft),
               for (final e in todo) ActionChip(label: Text('${label(e.key)} · position not recorded'), onPressed: () => go('/map/place/$id?room=${enc(e.key)}')),
@@ -332,7 +332,7 @@ class _RouteScreenState extends State<RouteScreen> {
   @override
   void initState() {
     super.initState();
-    if (config.isLive && widget.qp['preview'] != '1') loading = LiveCampusRepository(config).load();
+    if (config.isLive && widget.qp['preview'] != '1') loading = LiveCampusRepository(config).loadGraph();
   }
 
   @override
@@ -366,7 +366,7 @@ class _RouteScreenState extends State<RouteScreen> {
         top: Row(children: [Expanded(child: backPill(context, dest['name'] as String, to: details))]),
         sheet: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Text(preview ? 'Route preview' : 'Walking directions', style: T.h2), const SizedBox(height: 8), Text(message, style: T.body), const SizedBox(height: 12),
-          if (snapshot.hasError) Btn('Retry', kind: BK.outline, onTap: () => setState(() => loading = LiveCampusRepository(config).load())),
+          if (snapshot.hasError) Btn('Retry', kind: BK.outline, onTap: () => setState(() => loading = LiveCampusRepository(config).loadGraph())),
           Btn('Change start', kind: BK.outline, to: '/map/start?for=$to$query'),
           Btn('Change destination', kind: BK.outline, to: '/map?focus=1&routeFrom=${enc(from)}${preview ? '&preview=1' : ''}'),
           if (start != null && from != to) Btn('Swap', kind: BK.outline, to: '${_routeHref(to, from)}${preview ? '&preview=1' : ''}'),

@@ -186,16 +186,13 @@ async function liveRoomSpots(): Promise<RoomSpot[]> {
   }
 }
 
-export async function liveCampus(): Promise<CampusPaths> {
+export async function liveWalkGraph(): Promise<Pick<CampusPaths, "entrances" | "nodes" | "edges">> {
   const v = "status=eq.verified";
-  const [entrances, nodes, edges, floorPlans, roomSpots] = await Promise.all([
+  const [entrances, nodes, edges] = await Promise.all([
     // select=* so position_source (proposed 0008) is picked up once it exists; until then every row is "survey".
     get<{ id: string; building_id: string; name: string; lng: number; lat: number; node_id: string | null; position_source?: string | null }[]>(`entrances?select=*&${v}`),
     get<{ id: string; lng: number; lat: number; landmark?: string | null }[]>(`walk_nodes?select=*&${v}`),
     get<{ id: string; from_node: string; to_node: string; length_m: number | null; pedestrian_access?: string | null; way_name?: string | null; access_note?: string | null }[]>(`walk_edges?select=*&${v}`),
-    // select=* so the 0007 width_px/height_px columns are picked up once they exist.
-    get<PlanRow[]>(`floor_plans?select=*&${v}`),
-    liveRoomSpots(),
   ]);
   return {
     entrances: entrances.map((e) => ({
@@ -205,9 +202,16 @@ export async function liveCampus(): Promise<CampusPaths> {
     nodes: nodes.map((n) => ({ ...n, landmark: n.landmark ?? undefined })),
     edges: edges.map((e) => ({ id: e.id, from: e.from_node, to: e.to_node, lengthM: e.length_m ?? undefined,
       access: e.pedestrian_access ?? undefined, wayName: e.way_name ?? undefined, accessNote: e.access_note ?? undefined })),
-    floorPlans: floorPlans.map(toPlan),
-    roomSpots,
   };
+}
+
+export async function liveCampus(): Promise<CampusPaths> {
+  const [graph, floorPlans, roomSpots] = await Promise.all([
+    liveWalkGraph(),
+    get<PlanRow[]>("floor_plans?select=*&status=eq.verified"),
+    liveRoomSpots(),
+  ]);
+  return { ...graph, floorPlans: floorPlans.map(toPlan), roomSpots };
 }
 
 // ---- Building card (0006_building_features.sql) ------------------------------------------

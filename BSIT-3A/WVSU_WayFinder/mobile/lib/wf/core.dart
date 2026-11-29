@@ -3,6 +3,7 @@
 // campus.js, buildings.js and floors.js).
 import 'dart:convert';
 
+import 'package:flutter/cupertino.dart' show CupertinoPageTransitionsBuilder;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';

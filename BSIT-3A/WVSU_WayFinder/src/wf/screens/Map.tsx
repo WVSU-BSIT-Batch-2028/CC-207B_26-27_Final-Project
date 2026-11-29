@@ -7,7 +7,7 @@ import { CAT_LABEL, SHAPE_META, isGate, metaOf, placeLabels, type MapCat } from 
 import { procDone, procStops, nextOf, stopState, shortOf, ProgressBar } from "./Directory";
 import { previewAccess, redLineRoute } from "../data/redWalkways";
 import { bundledPaths, campusPoint, floorLabel, matchCatalogRoom, normalize, resolveRoom, roomTitle } from "../data/mapCatalog";
-import { isLiveConfigured, liveCampus } from "../../lib/data/live";
+import { isLiveConfigured, liveWalkGraph } from "../../lib/data/live";
 import { routeBetween, walkingInstructions } from "../../lib/routing/graph";
 import type { CampusPaths } from "../../lib/types";
 import { failureText, getLocation } from "../../lib/location";
@@ -559,7 +559,7 @@ export function RouteView() {
   useEffect(() => {
     if (preview || !isLiveConfigured || import.meta.env.MODE === "test") return;
     let current = true;
-    liveCampus().then((graph) => { if (current) setPaths({ ...graph, floorPlans: [] }); }, () => { if (current) setFailed(true); });
+    liveWalkGraph().then((graph) => { if (current) setPaths({ ...graph, floorPlans: [], roomSpots: [] }); }, () => { if (current) setFailed(true); });
     return () => { current = false; };
   }, [preview, attempt]);
   const dest = W.places[to], start = W.places[from];

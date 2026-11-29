@@ -7,7 +7,7 @@ const read = (path) => readFileSync(path, 'utf8');
 const check = process.argv.includes('--check');
 const migrations = readdirSync('supabase/migrations').filter((f) => f.endsWith('.sql')).sort();
 const drafts = ['blueprint_rooms_draft.sql', 'pilot_quezon_hall_qh1.sql', 'floor_plans_18_publish.sql'];
-const seed = read('supabase/local-preview/seed/room_directory.sql');
+const seed = read('supabase/seed/room_directory.sql');
 const appIds = {
   administration: 'administration', 'center-for-foreign-languages': 'cfl', 'cict-building': 'cict-building',
   'college-of-business-and-management': 'cbm', 'college-of-communication': 'coc', 'college-of-dentistry': 'cod',
@@ -28,7 +28,6 @@ async function database() {
     create table storage.objects (name text, bucket_id text);
     create function storage.foldername(name text) returns text[] language sql as $$ select string_to_array(name, '/') $$;`);
   for (const file of migrations) await db.exec(read(`supabase/migrations/${file}`));
-  await db.exec(read('supabase/local-preview/0008_room_directory.sql'));
   return db;
 }
 
@@ -42,7 +41,7 @@ const verifiedPlans = await rows(`select f.id, f.building_id, f.floor, f.label, 
 const assetDirectories = ['public/wf/floors', 'mobile/assets/wf/floors'];
 const plans = verifiedPlans.map(({ image_url, ...plan }) => {
   const file = basename(image_url);
-  const png = readFileSync(`supabase/local-preview/seed/floor-plans/${file}`);
+  const png = readFileSync(`supabase/seed/floor-plans/${file}`);
   for (const dir of assetDirectories) {
     const path = `${dir}/${file}`;
     if (check) {
@@ -74,7 +73,7 @@ const data = { buildings, plans, rooms, spots, prefixes, paths, projection };
 const output = 'mobile/assets/wf/map-catalog.json';
 const json = JSON.stringify(data) + '\n';
 if (check) {
-  if (read(output) !== json) throw new Error(`Regenerate ${output} with node scripts/build-map-catalog.mjs`);
+  if (read(output).replace(/\r\n/g, '\n') !== json) throw new Error(`Regenerate ${output} with node scripts/build-map-catalog.mjs`);
 } else writeFileSync(output, json);
 await db.close();
 

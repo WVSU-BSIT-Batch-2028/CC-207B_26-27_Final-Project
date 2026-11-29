@@ -258,14 +258,22 @@ class LiveCampusRepository implements CampusRepository {
 
   @override
   Future<CampusPaths> load() async {
+    final r = await Future.wait([loadGraph(), _get('floor_plans?select=*'), _spots()]);
+    final graph = r[0] as CampusPaths;
+    final plans = r[1] as List<Map<String, dynamic>>;
+    final spots = r[2] as List<Map<String, dynamic>>;
+    return CampusPaths(graph.entrances, graph.nodes, graph.edges, [
+      for (final f in plans)
+        FloorPlan(f['id'], f['building_id'], f['floor'] as int?, f['label'], config.storageUrl(f['image_url'] as String), width: (f['width_px'] as num?)?.toInt(), height: (f['height_px'] as num?)?.toInt())
+    ], [for (final s in spots) RoomSpot.fromJson(s, snake: true)]);
+  }
+
+  Future<CampusPaths> loadGraph() async {
     final r = await Future.wait([
       // select=* so position_source (proposed 0008) is picked up once it exists; until then every row is a survey.
       _get('entrances?select=*'),
       _get('walk_nodes?select=*'),
       _get('walk_edges?select=*'),
-      // select=* so the 0007 width_px/height_px columns are picked up once they exist.
-      _get('floor_plans?select=*'),
-      _spots(),
     ]);
     double d(dynamic x) => (x as num).toDouble();
     return CampusPaths(
@@ -275,11 +283,7 @@ class LiveCampusRepository implements CampusRepository {
       ],
       [for (final n in r[1]) WalkNode(n['id'], d(n['lng']), d(n['lat']), landmark: n['landmark'] as String?)],
       [for (final e in r[2]) WalkEdge(e['id'], e['from_node'], e['to_node'], (e['length_m'] as num?)?.toDouble(), e['pedestrian_access'], e['way_name'], e['access_note'])],
-      [
-        for (final f in r[3])
-          FloorPlan(f['id'], f['building_id'], f['floor'] as int?, f['label'], config.storageUrl(f['image_url'] as String), width: (f['width_px'] as num?)?.toInt(), height: (f['height_px'] as num?)?.toInt())
-      ],
-      [for (final s in r[4]) RoomSpot.fromJson(s, snake: true)],
+      const [],
     );
   }
 }

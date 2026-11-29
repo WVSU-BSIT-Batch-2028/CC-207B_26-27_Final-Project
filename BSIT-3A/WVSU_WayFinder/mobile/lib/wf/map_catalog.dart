@@ -27,16 +27,7 @@ class MapCatalog {
     return projectCampusPoint(p, lng, lat);
   }
 
-  CampusPaths get paths {
-    final p = data['paths'] as Map?;
-    double d(dynamic x) => (x as num).toDouble();
-    return CampusPaths(
-      [for (final e in p?['entrances'] as List? ?? []) Entrance(e['id'], e['buildingId'], e['name'], d(e['lng']), d(e['lat']), e['nodeId'])],
-      [for (final n in p?['nodes'] as List? ?? []) WalkNode(n['id'], d(n['lng']), d(n['lat']))],
-      [for (final e in p?['edges'] as List? ?? []) WalkEdge(e['id'], e['from'], e['to'], (e['lengthM'] as num?)?.toDouble())],
-      [],
-    );
-  }
+  CampusPaths get paths => CampusPaths.fromFixture((data['paths'] as Map?)?.cast<String, dynamic>() ?? const {});
 
   String? buildingFor(String code) {
     final normalized = normalizePlace(code).toUpperCase();

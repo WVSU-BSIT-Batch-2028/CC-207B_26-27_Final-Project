@@ -13,21 +13,47 @@ const live = AppConfig(supabaseUrl: 'https://example.supabase.co', supabasePubli
 
 void main() {
   group('LiveFacultyRepository (HTTP mocked)', () {
-    test('named columns, published + verified rule, record_id as identifier', () async {
-      late http.Request seen;
+    test('named columns, verified rule, id as identifier, pages past 500 rows', () async {
+      final requests = <http.Request>[];
       final repo = LiveFacultyRepository(live, client: MockClient((req) async {
-        seen = req;
-        return http.Response(jsonEncode([{'record_id': 7, 'full_name': 'Prof. Real', 'college_unit': 'College of ICT', 'college_code': 'CICT', 'department': 'Computing', 'position_title': 'Instructor I'}]), 200);
+        requests.add(req);
+        final offset = int.parse(req.url.queryParameters['offset']!);
+        if (offset == 0) {
+          // A full first page forces a second request.
+          final page = List.generate(500, (i) => {'id': 'id-$i', 'full_name': 'Prof $i', 'college_id': 'CICT', 'position_title': 'Instructor I', 'office_id': null});
+          return http.Response(jsonEncode(page), 200);
+        }
+        return http.Response(jsonEncode([{'id': 'abc', 'full_name': 'Prof. Real', 'college_id': 'CICT', 'position_title': 'Instructor I', 'office_id': 'office-reg'}]), 200);
       }));
       final rows = await repo.search('real');
-      final url = Uri.decodeFull(seen.url.toString());
-      expect(url, contains('/rest/v1/faculty_directory?select=record_id,full_name,college_unit,college_code,department,position_title&is_published=eq.true&review_status=eq.verified'));
+      expect(requests.length, 2);
+      final url = Uri.decodeFull(requests.first.url.toString());
+      expect(url, contains('/rest/v1/faculty_directory?select=id,full_name,college_id,position_title,office_id&status=eq.verified'));
       expect(url, contains('full_name=ilike.*real*'));
       expect(url, isNot(contains('select=*')));
-      expect(seen.headers['apikey'], 'sb_publishable_test');
-      expect(rows.single.recordId, '7');
-      expect(rows.single.positionTitle, 'Instructor I');
-      expect(rows.single.officePlaceId, isNull, reason: 'the live table has no office link column');
+      expect(requests.first.headers['apikey'], 'sb_publishable_test');
+      expect(rows.length, 501);
+      expect(rows.last.recordId, 'abc');
+      expect(rows.last.positionTitle, 'Instructor I');
+      expect(rows.last.collegeCode, 'CICT');
+      expect(rows.last.officePlaceId, 'office-reg');
+    });
+
+    test('legacy faculty directory still resolves a record ID and filters unpublished rows', () async {
+      final repo = LiveFacultyRepository(live, client: MockClient((req) async {
+        final query = req.url.queryParameters;
+        if (query.containsKey('id')) return http.Response('{"code":"42703"}', 400);
+        expect(query['record_id'], 'eq.7');
+        expect(query['is_published'], 'eq.true');
+        expect(query['review_status'], 'eq.verified');
+        return http.Response(jsonEncode([
+          {'record_id': 7, 'full_name': 'Prof. Real', 'college_unit': 'College of ICT', 'department': 'Computing'},
+        ]), 200);
+      }));
+      final faculty = await repo.get('7');
+      expect(faculty?.recordId, '7');
+      expect(faculty?.collegeUnit, 'College of ICT');
+      expect(faculty?.department, 'Computing');
     });
 
     test('faculty_directory 404 (live project) → public.faculty with granted columns; office only from a verified place', () async {
