@@ -70,6 +70,24 @@ describe("Live Ask WayFinder", () => {
     expect(fetcher).toHaveBeenCalledTimes(2);
   });
 
+  it("sends automatic language selection and displays a quota fallback with verified links", async () => {
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(response({
+      ...example, answer: "Ara ang QH 1 sa andana nga 1.", answerMode: "records", fallbackReason: "rate_limited",
+    }, { headers: { "Retry-After": "15" } }));
+    const sheet = await open(fetcher);
+    const user = userEvent.setup();
+    expect(sheet.getByLabelText("Answer language")).toHaveValue("auto");
+    await user.type(sheet.getByLabelText("Campus question"), "Diin ang QH 1?");
+    await user.click(sheet.getByRole("button", { name: "Send" }));
+    expect(JSON.parse(String(fetcher.mock.calls[0][1]?.body))).toEqual({ q: "Diin ang QH 1?" });
+    expect(await sheet.findByText("Ara ang QH 1 sa andana nga 1.")).toHaveAttribute("lang", "hil");
+    expect(sheet.getByText("AI unavailable · Verified records only")).toBeInTheDocument();
+    expect(sheet.getByRole("link", { name: "QH 1" })).toBeInTheDocument();
+    expect(sheet.getByRole("button", { name: "Retry after the cooldown" })).toBeDisabled();
+    await user.type(sheet.getByLabelText("Campus question"), " Where is the Registrar?");
+    expect(sheet.getByRole("button", { name: "Send" })).toBeEnabled();
+  });
+
   it("enforces the cooldown and rejects the old unversioned Edge response", async () => {
     const fetcher = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(response({ answer: "Old unchecked prose", grounded: false, citations: [] }))

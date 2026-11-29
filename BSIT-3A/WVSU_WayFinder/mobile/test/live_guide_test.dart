@@ -48,6 +48,24 @@ void main() {
       isA<GuideUnavailable>().having((error) => error.retryAfter, 'retryAfter', 15)));
   });
 
+  test('automatic language returns a localized quota fallback and preserves Retry-After', () async {
+    final client = GuideClient(_config, requireEvidence: true, client: MockClient((req) async {
+      expect(jsonDecode(req.body), {'q': 'Diin ang QH 1?'});
+      return http.Response(jsonEncode({
+        'answer': 'Ara ang QH 1 sa andana nga 1.',
+        'lang': 'hil', 'grounded': true, 'evidenceVersion': 1,
+        'answerMode': 'records', 'fallbackReason': 'rate_limited',
+        'citations': [{'type': _room.type, 'id': _room.id, 'label': _room.label}],
+      }), 200, headers: {'retry-after': '15'});
+    }));
+    final result = await client.ask('Diin ang QH 1?', Lang.auto);
+    expect(result.language, Lang.hil);
+    expect(result.answerMode, 'records');
+    expect(result.fallbackReason, 'rate_limited');
+    expect(result.retryAfter, 15);
+    expect(result.citations.single.id, _room.id);
+  });
+
   testWidgets('the Live client accepts a response after 20 seconds and times out at 45', (tester) async {
     final response = Completer<http.Response>();
     final slow = GuideClient(_config, requireEvidence: true, client: MockClient((_) => response.future));
@@ -82,9 +100,10 @@ void main() {
       data: data,
       askGuide: (q, lang) async {
         expect(q, 'Where is QH 1?');
-        expect(lang, Lang.en);
+        expect(lang, Lang.auto);
         if (++calls == 1) return request.future;
-        return const GuideAnswer('Floor: 1', [_room], true);
+        return const GuideAnswer('Floor: 1', [_room], true,
+          answerMode: 'records', fallbackReason: 'provider_timeout');
       },
       openPage: (page) => destination = page,
     ))));
@@ -98,6 +117,8 @@ void main() {
     await tester.tap(find.text('Retry'));
     await tester.pumpAndSettle();
     expect(find.text('Floor: 1'), findsOneWidget);
+    expect(find.text('AI unavailable · Verified records only'), findsOneWidget);
+    expect(find.text('Retry AI answer'), findsOneWidget);
     await tester.tap(find.text('QH 1'));
     expect(destination, '/map/place/quezon-hall?room=room-quezon-hall-f1-qh1');
     expect(calls, 2);

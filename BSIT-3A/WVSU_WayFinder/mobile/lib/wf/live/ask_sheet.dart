@@ -50,7 +50,7 @@ class LiveAskSheet extends StatefulWidget {
 
 class _LiveAskSheetState extends State<LiveAskSheet> {
   final _input = TextEditingController();
-  Lang _language = Lang.en;
+  Lang _language = Lang.auto;
   String _question = '';
   bool _loading = false;
   Timer? _cooldown;
@@ -64,28 +64,40 @@ class _LiveAskSheetState extends State<LiveAskSheet> {
     super.dispose();
   }
 
-  Future<void> _ask(String input) async {
+  void _setCooldown(int seconds) {
+    _cooldown?.cancel();
+    _cooldown = seconds > 0 ? Timer(Duration(seconds: seconds), () => setState(() => _cooldown = null)) : null;
+  }
+
+  Future<void> _ask(String input, {bool retry = false}) async {
     final askGuide = widget.askGuide;
     final question = input.trim();
-    if (askGuide == null || question.isEmpty || question.length > guideQuestionLimit || _loading || _cooldown != null) return;
+    if (askGuide == null || question.isEmpty || question.length > guideQuestionLimit ||
+        _loading || (_cooldown != null && (retry || _error != null))) {
+      return;
+    }
     FocusScope.of(context).unfocus();
     setState(() {
       _question = question;
       _loading = true;
       _answer = null;
       _error = null;
+      _setCooldown(0);
     });
     try {
       final answer = await askGuide(question, _language);
-      if (mounted) setState(() => _answer = answer);
+      if (mounted) {
+        setState(() {
+          _answer = answer;
+          _setCooldown(answer.retryAfter);
+        });
+      }
     } catch (reason) {
       if (!mounted) return;
       final error = reason is GuideUnavailable ? reason : GuideUnavailable('network');
       setState(() {
         _error = error;
-        if (error.retryAfter > 0) {
-          _cooldown = Timer(Duration(seconds: error.retryAfter), () => setState(() => _cooldown = null));
-        }
+        _setCooldown(error.retryAfter);
       });
     } finally {
       if (mounted) setState(() => _loading = false);
@@ -126,6 +138,7 @@ class _LiveAskSheetState extends State<LiveAskSheet> {
                 value: _language,
                 onChanged: _loading ? null : (language) { if (language != null) setState(() => _language = language); },
                 items: const [
+                  DropdownMenuItem(value: Lang.auto, child: Text('Automatic')),
                   DropdownMenuItem(value: Lang.en, child: Text('English')),
                   DropdownMenuItem(value: Lang.tl, child: Text('Filipino')),
                   DropdownMenuItem(value: Lang.hil, child: Text('Hiligaynon')),
@@ -133,7 +146,7 @@ class _LiveAskSheetState extends State<LiveAskSheet> {
               ),
             ]),
             if (_question.isEmpty)
-              for (final suggestion in _suggestions[_language]!)
+              for (final suggestion in _suggestions[_language == Lang.auto ? Lang.en : _language]!)
                 Padding(
                   padding: const EdgeInsets.only(bottom: 8),
                   child: Btn(suggestion, kind: BK.outline, onTap: () => _ask(suggestion)),
@@ -144,7 +157,7 @@ class _LiveAskSheetState extends State<LiveAskSheet> {
               textInputAction: TextInputAction.send,
               onSubmitted: _ask,
               decoration: fieldDeco('Ask about a place, faculty member or process',
-                suffix: IconBtn(Ic.arrow, label: 'Send', onTap: _loading || waiting ? null : () => _ask(_input.text))),
+                suffix: IconBtn(Ic.arrow, label: 'Send', onTap: _loading || (waiting && error != null) ? null : () => _ask(_input.text))),
             ),
           ],
           if (_question.isNotEmpty) ...[
@@ -167,12 +180,22 @@ class _LiveAskSheetState extends State<LiveAskSheet> {
             ],
           ])),
           if (answer != null) CardBox(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            if (answer.answerMode == 'ai') const Text('AI-assisted answer', style: T.small),
+            if (answer.answerMode == 'records') Text(
+              answer.fallbackReason == null ? 'Verified records only' : 'AI unavailable · Verified records only',
+              style: T.small,
+            ),
             Semantics(liveRegion: true, child: Text(answer.answer, style: T.body)),
             const SizedBox(height: 12),
             if (answer.grounded) ...[
               const Text('Verified sources', style: T.label),
               for (final citation in answer.citations) _source(citation),
             ] else LinkBtn('Browse the directory', onTap: () => widget.openPage('/directory')),
+            if (answer.fallbackReason != null) ...[
+              const SizedBox(height: 10),
+              if (waiting) const Text('Retry after the cooldown', style: T.small)
+              else Btn('Retry AI answer', kind: BK.outline, onTap: () => _ask(_question, retry: true)),
+            ],
           ])),
         ],
       ),

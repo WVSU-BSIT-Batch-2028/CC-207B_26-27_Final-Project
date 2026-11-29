@@ -1,43 +1,15 @@
-import { isObject, type Evidence, type Lang } from "./logic.ts";
+import { isObject, type Evidence } from "./logic.ts";
 
 const PAGE_SIZE = 250;
 const CACHE_MS = 30_000;
-const fields = {
-  en: { kind: "Category", room: "Room code", floor: "Floor", parent: "Location", title: "Position", college: "College", office: "Office", steps: "Steps", requirements: "Requirements", before: "Before you start" },
-  tl: { kind: "Uri", room: "Code ng silid", floor: "Palapag", parent: "Lokasyon", title: "Posisyon", college: "Kolehiyo", office: "Opisina", steps: "Mga hakbang", requirements: "Mga kailangan", before: "Bago magsimula" },
-  hil: { kind: "Klase", room: "Code sang kuwarto", floor: "Andana", parent: "Lugar", title: "Posisyon", college: "Kolehiyo", office: "Opisina", steps: "Mga tikang", requirements: "Mga kinahanglanon", before: "Antes magsugod" },
-};
-const kinds: Record<string, readonly [string, string, string]> = {
-  building: ["Building", "Gusali", "Bilding"],
-  room: ["Room", "Silid", "Kuwarto"],
-  office: ["Office", "Opisina", "Opisina"],
-  college: ["College", "Kolehiyo", "Kolehiyo"],
-  landmark: ["Landmark", "Palatandaan", "Palatandaan"],
-};
-const langCodes = ["en", "tl", "hil"] as const;
+const kinds = new Set(["building", "room", "office", "college", "landmark"]);
 type Row = Record<string, unknown>;
 const text = (value: unknown, max = 250) =>
   typeof value === "string" && value.trim().length <= max ? value.trim().replace(/\s+/g, " ") : "";
-const labelFor = (label: string, value: string) => value ? `${label}: ${value}` : "";
-const floor = (value: unknown) => Number.isInteger(value) ? String(value) : "";
+const floor = (value: unknown) => typeof value === "number" && Number.isInteger(value) ? value : undefined;
 const rows = (value: unknown) => Array.isArray(value) ? value.filter(isObject) : [];
 const ordered = (value: unknown) => rows(value).filter((row) => Number.isInteger(row.position))
   .sort((a, b) => Number(a.position) - Number(b.position));
-
-function localized(render: (lang: Lang, i: number) => string[]): Record<Lang, string> {
-  const [en, tl, hil] = langCodes.map((lang, i) => {
-    const lines = render(lang, i).filter(Boolean);
-    const selected: string[] = [];
-    let length = 0;
-    for (const line of lines) {
-      if (length + line.length > 1450) break;
-      selected.push(line);
-      length += line.length + 1;
-    }
-    return selected.join("\n");
-  });
-  return { en, tl, hil };
-}
 
 function buildEvidence(places: Row[], faculty: Row[], processes: Row[]): Evidence[] {
   const verifiedPlaces = new Map(places.filter((p) => p.status === "verified" && text(p.id) && text(p.name))
@@ -45,31 +17,19 @@ function buildEvidence(places: Row[], faculty: Row[], processes: Row[]): Evidenc
   const placeLabel = (id: unknown) => text(verifiedPlaces.get(text(id))?.name);
   const placeRecords: Evidence[] = [...verifiedPlaces].flatMap(([id, p]) => {
     const kind = text(p.kind);
-    if (!Object.hasOwn(kinds, kind)) return [];
+    if (!kinds.has(kind)) return [];
     return [{
       type: "place", id, label: text(p.name), roomCode: text(p.room_code),
-      terms: [text(p.short_name), text(p.room_code)],
-      publicText: localized((lang, i) => [
-        labelFor(fields[lang].kind, kinds[kind][i]),
-        labelFor(fields[lang].room, text(p.room_code)),
-        labelFor(fields[lang].parent, placeLabel(p.parent_id)),
-        labelFor(fields[lang].floor, floor(p.floor)),
-      ]),
+      kind, shortName: text(p.short_name), parent: placeLabel(p.parent_id), floor: floor(p.floor),
     }];
   });
   const facultyRecords: Evidence[] = faculty.filter((f) => f.status === "verified" && text(f.id) && text(f.full_name)).map((f) => {
     const office = verifiedPlaces.get(text(f.office_id));
-    const officeLocation = office && (office.kind === "office" || office.kind === "room")
-      ? [text(office.name), placeLabel(office.parent_id)].filter(Boolean).join(" · ")
-      : "";
+    const location = office && (office.kind === "office" || office.kind === "room") ? office : undefined;
     return {
-      type: "faculty", id: text(f.id), label: text(f.full_name), terms: [text(f.position_title)],
-      publicText: localized((lang) => [
-        labelFor(fields[lang].title, text(f.position_title)),
-        labelFor(fields[lang].college, placeLabel(f.college_id)),
-        labelFor(fields[lang].office, officeLocation),
-        labelFor(fields[lang].floor, officeLocation ? floor(office?.floor) : ""),
-      ]),
+      type: "faculty", id: text(f.id), label: text(f.full_name), position: text(f.position_title),
+      college: placeLabel(f.college_id), office: text(location?.name), parent: placeLabel(location?.parent_id),
+      floor: floor(location?.floor),
     };
   });
   const processRecords: Evidence[] = processes
@@ -83,12 +43,8 @@ function buildEvidence(places: Row[], faculty: Row[], processes: Row[]): Evidenc
       });
       return {
         type: "process", id: text(p.id), label: text(p.name),
-        publicText: localized((lang) => [
-          text(p.summary, 400),
-          labelFor(fields[lang].before, text(p.before_you_start, 400)),
-          ...requirements.slice(0, 6).map((requirement) => labelFor(fields[lang].requirements, requirement)),
-          ...steps.slice(0, 8).map((step) => labelFor(fields[lang].steps, step)),
-        ]),
+        summary: text(p.summary, 400), before: text(p.before_you_start, 400),
+        requirements: requirements.slice(0, 6), steps: steps.slice(0, 8),
       };
     });
   return [...placeRecords, ...facultyRecords, ...processRecords];

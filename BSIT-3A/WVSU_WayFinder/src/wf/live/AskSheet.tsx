@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Link } from "react-router-dom";
-import { MAX_QUESTION, type Citation, type GuideAnswer, type Lang } from "../../../supabase/functions/ai-guide/logic";
-import { GuideUnavailable } from "../../lib/guideClient";
+import { MAX_QUESTION, type Citation, type Lang, type LanguageChoice } from "../../../supabase/functions/ai-guide/logic";
+import { GuideUnavailable, type GuideResult } from "../../lib/guideClient";
 import { I, W, enc, useWF } from "../core";
 import { BUNDLED_ROOMS } from "../data/roomDirectory";
 
@@ -31,18 +31,19 @@ function failureMessage(error: GuideUnavailable) {
 
 type Result =
   | { phase: "loading" }
-  | { phase: "done"; value: GuideAnswer }
+  | { phase: "done"; value: GuideResult }
   | { phase: "error"; error: GuideUnavailable };
 
 export function LiveAskSheet({ back, under }: { back: string; under: ReactNode }) {
   const { services: { askGuide } } = useWF();
-  const [lang, setLang] = useState<Lang>("en");
+  const [lang, setLang] = useState<LanguageChoice>("auto");
   const [input, setInput] = useState("");
   const [question, setQuestion] = useState("");
   const [result, setResult] = useState<Result | null>(null);
   const [waiting, setWaiting] = useState(false);
   const request = useRef<AbortController | null>(null);
-  const retryAfter = result?.phase === "error" ? result.error.retryAfter : 0;
+  const retryAfter = result?.phase === "error" ? result.error.retryAfter : (result?.phase === "done" ? result.value.retryAfter ?? 0 : 0);
+  const blocked = waiting && result?.phase === "error";
   useEffect(() => () => request.current?.abort(), []);
   useEffect(() => {
     if (!retryAfter) return;
@@ -50,16 +51,20 @@ export function LiveAskSheet({ back, under }: { back: string; under: ReactNode }
     return () => window.clearTimeout(timer);
   }, [result, retryAfter]);
 
-  async function ask(value: string) {
+  async function ask(value: string, retry = false) {
     const q = value.trim();
-    if (!askGuide || !q || q.length > MAX_QUESTION || request.current || waiting) return;
+    if (!askGuide || !q || q.length > MAX_QUESTION || request.current || blocked || (retry && waiting)) return;
     const controller = new AbortController();
     request.current = controller;
     setQuestion(q);
+    setWaiting(false);
     setResult({ phase: "loading" });
     try {
       const answer = await askGuide(q, lang, controller.signal);
-      if (!controller.signal.aborted) setResult({ phase: "done", value: answer });
+      if (!controller.signal.aborted) {
+        setWaiting(Boolean(answer.retryAfter));
+        setResult({ phase: "done", value: answer });
+      }
     } catch (reason) {
       if (controller.signal.aborted) return;
       const error = reason instanceof GuideUnavailable ? reason : new GuideUnavailable("network");
@@ -88,19 +93,20 @@ export function LiveAskSheet({ back, under }: { back: string; under: ReactNode }
         <p className="small">Ask about public campus information. Keep personal details out of your question.</p>
         <label className="small row" style={{ gap: 8, marginBlock: 12 }}>
           Answer language
-          <select value={lang} disabled={result?.phase === "loading"} onChange={(event) => setLang(event.target.value as Lang)}>
+          <select value={lang} disabled={result?.phase === "loading"} onChange={(event) => setLang(event.target.value as LanguageChoice)}>
+            <option value="auto">Automatic</option>
             <option value="en">English</option>
             <option value="tl">Filipino</option>
             <option value="hil">Hiligaynon</option>
           </select>
         </label>
-        {!result && <div className="ask-list">{suggestions[lang].map((q) =>
+        {!result && <div className="ask-list">{suggestions[lang === "auto" ? "en" : lang].map((q) =>
           <button key={q} className="ask-q" type="button" onClick={() => void ask(q)}><span>{q}</span><I n="arrow" /></button>
         )}</div>}
         <form className="field ask-field" onSubmit={submit}>
           <input value={input} onChange={(event) => setInput(event.target.value)} maxLength={MAX_QUESTION}
             placeholder="Ask about a place, faculty member or process" aria-label="Campus question" />
-          <button className="icon-btn" type="submit" aria-label="Send" disabled={!input.trim() || waiting || result?.phase === "loading"}><I n="arrow" /></button>
+          <button className="icon-btn" type="submit" aria-label="Send" disabled={!input.trim() || blocked || result?.phase === "loading"}><I n="arrow" /></button>
         </form>
       </>}
       {result && <div className="stack gap-12" style={{ marginBlock: 12 }}>
@@ -114,6 +120,10 @@ export function LiveAskSheet({ back, under }: { back: string; under: ReactNode }
             </button>}
         </div>}
         {result.phase === "done" && <article className="answer stack gap-12" aria-live="polite">
+          {result.value.answerMode === "ai" && <p className="small">AI-assisted answer</p>}
+          {result.value.answerMode === "records" && <p className="small">
+            {result.value.fallbackReason ? "AI unavailable · Verified records only" : "Verified records only"}
+          </p>}
           <p className="body" lang={result.value.lang === "tl" ? "fil" : result.value.lang} style={{ whiteSpace: "pre-line" }}>{result.value.answer}</p>
           {result.value.grounded ? <ul className="stack gap-8" aria-label="Verified sources">
             {result.value.citations.map((citation) => {
@@ -123,6 +133,10 @@ export function LiveAskSheet({ back, under }: { back: string; under: ReactNode }
               </li>;
             })}
           </ul> : <Link className="link" to="/directory">Browse the directory</Link>}
+          {result.value.fallbackReason &&
+            <button type="button" className="btn outline" disabled={waiting} onClick={() => void ask(question, true)}>
+              {waiting ? "Retry after the cooldown" : "Retry AI answer"}
+            </button>}
         </article>}
       </div>}
     </div>

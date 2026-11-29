@@ -5,7 +5,7 @@ const config = { supabaseUrl: "https://wayfinder.example.test", publicKeys: ["le
 const headers = { apikey: "sb_publishable_new", "Content-Type": "application/json" };
 const json = (value: unknown, status = 200, headers?: HeadersInit) => Response.json(value, { status, headers });
 const reply = (value: unknown) => json({ candidates: [{ finishReason: "STOP", content: { parts: [{ text: JSON.stringify(value) }] } }] });
-const post = (q: string, lang = "en") => new Request("https://app.example.test", {
+const post = (q: string, lang?: string) => new Request("https://app.example.test", {
   method: "POST", headers, body: JSON.stringify({ q, lang }),
 });
 
@@ -14,7 +14,13 @@ const places = [
   { id: "registrar", name: "Registrar", kind: "office", parent_id: "admin", floor: 1, status: "verified" },
   { id: "room-no", name: "Private draft room", kind: "room", room_code: "CB999", status: "unverified" },
 ];
-function fixture(model: (init?: RequestInit) => Response | Promise<Response> = () => reply({ refs: ["1"] })) {
+function groundedReply(init?: RequestInit) {
+  const payload = JSON.parse(String(init?.body));
+  const { sources } = JSON.parse(payload.contents[0].parts[0].text);
+  return reply({ refs: ["1"], answer: [sources[0].answerOptions.at(-1)] });
+}
+
+function fixture(model: (init?: RequestInit) => Response | Promise<Response> = groundedReply) {
   return vi.fn(async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     const url = String(input);
     if (url.includes("/places?")) return json(places);
@@ -51,13 +57,12 @@ describe("AI Guide Edge handler", () => {
   it("reads public fields using the public role and selects grounded evidence in the requested language", async () => {
     const fetcher = fixture();
     const handle = createGuideHandler({ ...config, edgeRegion: "ap-southeast-1", denoVersion: "2.1.4" }, fetcher);
-    const response = await handle(post("Diin ang Registrar?", "hil"));
+    const response = await handle(post("Diin ang Registrer?", "hil"));
     const answer = await response.json();
     expect(response.status).toBe(200);
-    expect(answer).toMatchObject({ evidenceVersion: 1, grounded: true, lang: "hil",
+    expect(answer).toMatchObject({ evidenceVersion: 1, grounded: true, lang: "hil", answerMode: "ai",
       citations: [{ id: "registrar", label: "Registrar" }] });
-    expect(answer.answer).toContain("Lugar: Administration Building");
-    expect(answer.answer).toContain("Andana: 1");
+    expect(answer.answer).toBe("Makita mo ang Registrar sa Administration Building, sa andana nga 1.");
     const calls = fetcher.mock.calls;
     const sourceCalls = calls.slice(0, 3);
     expect(sourceCalls.every(([url, init]) => String(url).includes("status=eq.verified") &&
@@ -73,11 +78,13 @@ describe("AI Guide Edge handler", () => {
     const payload = JSON.parse(String(init?.body));
     const context = JSON.parse(payload.contents[0].parts[0].text);
     expect(payload.generationConfig).toEqual({
-      thinkingConfig: { thinkingLevel: "MINIMAL" }, maxOutputTokens: 128, responseMimeType: "application/json",
+      thinkingConfig: { thinkingLevel: "MINIMAL" }, maxOutputTokens: 384, responseMimeType: "application/json",
       responseJsonSchema: {
-        type: "object", required: ["refs"], additionalProperties: false,
-        properties: { refs: { type: "array", maxItems: 3, items: { type: "string",
-          enum: context.sources.map((source: { ref: string }) => source.ref) } } },
+        type: "object", required: ["refs", "answer"], additionalProperties: false,
+        properties: {
+          refs: { type: "array", maxItems: 3, items: { type: "string", enum: context.sources.map((source: { ref: string }) => source.ref) } },
+          answer: { type: "array", maxItems: 3, items: { type: "string" } },
+        },
       },
     });
     expect(lastTiming()).toMatchObject({
@@ -86,38 +93,60 @@ describe("AI Guide Edge handler", () => {
       gemini_request_bytes: new TextEncoder().encode(String(init?.body)).byteLength,
       candidate_record_count: context.sources.length, gemini_deadline_expired: false,
       gemini_config: { endpoint: url, model: MODEL, method: "POST", redirect: "error", timeout_ms: 30_000,
-        thinking_level: "MINIMAL", max_output_tokens: 128, response_mime_type: "application/json",
-        output_schema: "refs_only", max_refs: 3 },
+        thinking_level: "MINIMAL", max_output_tokens: 384, response_mime_type: "application/json",
+        output_schema: "refs_and_answer", max_refs: 3 },
     });
-    expect(JSON.stringify(lastTiming())).not.toMatch(/fake-server-key|sb_publishable_new|Diin ang Registrar|Administration Building/);
+    expect(JSON.stringify(lastTiming())).not.toMatch(/fake-server-key|sb_publishable_new|Diin ang Registrer|Administration Building/);
   });
 
   it("joins public faculty office records and renders published requirements and ordered steps", async () => {
     const fetcher = fixture();
     const handle = createGuideHandler(config, fetcher);
     const faculty = await (await handle(post("Saan ang opisina ni Ada Dela Cruz?", "tl"))).json();
-    expect(faculty.answer).toContain("Opisina: Registrar · Administration Building");
+    expect(faculty.answer).toContain("opisina ni Ada Dela Cruz ay Registrar, sa Administration Building");
+    expect(faculty.answerMode).toBe("records");
     expect(faculty.citations[0].type).toBe("faculty");
     const process = await (await handle(post("How do I request a transcript?"))).json();
     expect(process.citations[0].type).toBe("process");
-    expect(process.answer).toContain("Requirements: Official receipt");
     expect(process.answer.indexOf("1. Apply")).toBeLessThan(process.answer.indexOf("2. Claim"));
+    const requirements = await (await handle(post("What are the transcript requirements?"))).json();
+    expect(requirements.answer).toContain("Official receipt");
     expect(fetcher.mock.calls.filter(([url]) => String(url).includes("/rest/v1/"))).toHaveLength(3);
   });
 
   it("does not call Gemini for missing evidence and fails closed on bad refs", async () => {
-    const fetcher = fixture(() => reply({ refs: ["99"], answer: "Invented hours" }));
+    const fetcher = fixture(() => reply({ refs: ["99"], answer: ["Invented hours"] }));
     const handle = createGuideHandler(config, fetcher);
     const unknown = await (await handle(post("Where is CB 999?"))).json();
     expect(unknown.grounded).toBe(false);
     expect(fetcher).toHaveBeenCalledTimes(3);
     expect(JSON.parse(vi.mocked(console.info).mock.calls[0][0])).toEqual({
       event: "ai_guide_timing", outcome: "insufficient_evidence",
-      source_retrieval_ms: expect.any(Number), gemini_ms: null,
+      source_retrieval_ms: expect.any(Number), gemini_ms: null, answer_mode: "records",
     });
-    const untrusted = await (await handle(post("Where is the Registrar?"))).json();
-    expect(untrusted.grounded).toBe(false);
+    const untrusted = await (await handle(post("Registrar"))).json();
+    expect(untrusted).toMatchObject({ grounded: true, evidenceVersion: 1, answerMode: "records", fallbackReason: "invalid_output" });
     expect(untrusted.answer).not.toContain("Invented hours");
+  });
+
+  it("detects code switching without Gemini on exact locations and preserves Phase 1 language overrides", async () => {
+    const fetcher = fixture();
+    const handle = createGuideHandler(config, fetcher);
+    const automatic = await (await handle(post("Can you tell me diin ang Registrar?"))).json();
+    expect(automatic).toMatchObject({ lang: "hil", evidenceVersion: 1, grounded: true, answerMode: "records" });
+    const manual = await (await handle(post("Can you tell me diin ang Registrar?", "en"))).json();
+    expect(manual).toMatchObject({ lang: "en", evidenceVersion: 1, grounded: true, answerMode: "records",
+      answer: "Registrar is in Administration Building, on floor 1.", citations: [{ type: "place", id: "registrar", label: "Registrar" }],
+    });
+    expect(fetcher).toHaveBeenCalledTimes(3);
+  });
+
+  it("uses only the database when the provider key is missing", async () => {
+    const fetcher = fixture();
+    const response = await createGuideHandler({ ...config, geminiKey: "" }, fetcher)(post("Registrar", "en"));
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ fallbackReason: "provider_unavailable", grounded: true });
+    expect(fetcher).toHaveBeenCalledTimes(3);
   });
 
   it("rejects bad requests and exposes retry headers without disclosing provider details", async () => {
@@ -132,16 +161,16 @@ describe("AI Guide Edge handler", () => {
     expect((await handle(post("x".repeat(4100)))).status).toBe(413);
     expect(fetcher).not.toHaveBeenCalled();
     const limited = await handle(post("Registrar"));
-    expect(limited.status).toBe(429);
+    expect(limited.status).toBe(200);
     expect(limited.headers.get("Retry-After")).toBe("15");
     expect(limited.headers.get("Access-Control-Expose-Headers")).toBe("Retry-After");
-    expect(await limited.json()).toEqual({ error: "rate_limited" });
+    expect(await limited.json()).toMatchObject({ fallbackReason: "rate_limited", answerMode: "records", grounded: true });
     expect(lastTiming()).toMatchObject({
       outcome: "rate_limited", gemini_stage: "error_body", upstream_http_status: 429,
       provider_error_code: "RESOURCE_EXHAUSTED", gemini_body_ms: expect.any(Number), finish_reason: null,
     });
     expect(JSON.stringify(lastTiming())).not.toMatch(/fake-server-key|secret-provider-details/);
-    expect((await handle(post("Registrar"))).status).toBe(429);
+    expect((await handle(post("Registrar"))).status).toBe(200);
     expect(fetcher.mock.calls.filter(([url]) => String(url).includes(":generateContent"))).toHaveLength(1);
   });
 
@@ -149,16 +178,19 @@ describe("AI Guide Edge handler", () => {
     let complete!: (response: Response) => void;
     const pending = new Promise<Response>((resolve) => { complete = resolve; });
     let calls = 0;
-    const fetcher = fixture(() => ++calls <= 2 ? pending.then((r) => r.clone()) : reply({ refs: ["1"] }));
+    const fetcher = fixture((init) => ++calls <= 2 ? pending.then((r) => r.clone()) : groundedReply(init));
     const handle = createGuideHandler(config, fetcher, () => 1_000_000);
     const first = handle(post("Registrar")), second = handle(post("Registrar"));
     await vi.waitFor(() => expect(calls).toBe(2));
-    expect((await handle(post("Registrar"))).status).toBe(429);
-    complete(reply({ refs: ["1"] }));
+    expect(await (await handle(post("Registrar"))).json()).toMatchObject({ fallbackReason: "rate_limited" });
+    complete(reply({ refs: ["1"], answer: ["You’ll find Registrar in Administration Building, on floor 1."] }));
     expect((await first).status).toBe(200);
     expect((await second).status).toBe(200);
     for (let i = 0; i < 4; i++) expect((await handle(post("Registrar"))).status).toBe(200);
     expect((await handle(post("Registrar"))).headers.get("Retry-After")).toBe("60");
+    for (let i = 0; i < 12; i++) expect((await handle(post("Registrar"))).status).toBe(200);
+    expect((await handle(post("Registrar"))).status).toBe(429);
+    expect(calls).toBe(6);
   });
 
   it("distinguishes unavailable source data and provider timeouts from insufficient evidence", async () => {
@@ -168,8 +200,8 @@ describe("AI Guide Edge handler", () => {
     expect(await sourceFailure.json()).toEqual({ error: "sources_unavailable" });
     const timeout = fixture(() => { throw new DOMException("test timeout", "TimeoutError"); });
     const providerFailure = await createGuideHandler(config, timeout)(post("Registrar"));
-    expect(providerFailure.status).toBe(504);
-    expect(await providerFailure.json()).toEqual({ error: "provider_timeout" });
+    expect(providerFailure.status).toBe(200);
+    expect(await providerFailure.json()).toMatchObject({ fallbackReason: "provider_timeout", grounded: true });
   });
 
   it("accepts a slow Gemini response, aborts at 30 seconds, and logs only safe timings", async () => {
@@ -181,7 +213,7 @@ describe("AI Guide Edge handler", () => {
         const body = new ReadableStream({
           start(controller) {
             setTimeout(async () => {
-              controller.enqueue(new Uint8Array(await reply({ refs: ["1"] }).arrayBuffer()));
+              controller.enqueue(new Uint8Array(await groundedReply(init).arrayBuffer()));
               controller.close();
             }, 40);
           },
@@ -190,7 +222,7 @@ describe("AI Guide Edge handler", () => {
       }, 11_300);
     }));
     const handle = createGuideHandler(config, fetcher);
-    const slow = handle(post("Where is the Registrar?"));
+    const slow = handle(post("Registrar"));
     await vi.advanceTimersByTimeAsync(11_340);
     expect(await (await slow).json()).toMatchObject({ grounded: true, citations: [{ id: "registrar" }] });
     const timing = vi.mocked(console.info);
@@ -199,13 +231,13 @@ describe("AI Guide Edge handler", () => {
       gemini_headers_ms: 11_300, gemini_body_ms: 40, upstream_http_status: 200, gemini_stage: "complete",
     });
 
-    const stalled = handle(post("Where is the Registrar?"));
+    const stalled = handle(post("Registrar"));
     await vi.advanceTimersByTimeAsync(29_999);
     expect(fetcher.mock.calls.at(-1)?.[1]?.signal?.aborted).toBe(false);
     await vi.advanceTimersByTimeAsync(1);
     const timedOut = await stalled;
-    expect(timedOut.status).toBe(504);
-    expect(await timedOut.json()).toEqual({ error: "provider_timeout" });
+    expect(timedOut.status).toBe(200);
+    expect(await timedOut.json()).toMatchObject({ fallbackReason: "provider_timeout", answerMode: "records" });
     expect(JSON.parse(timing.mock.calls[1][0])).toMatchObject({
       event: "ai_guide_timing", outcome: "provider_timeout", source_retrieval_ms: expect.any(Number), gemini_ms: 30_000,
       gemini_headers_ms: null, gemini_body_ms: null, upstream_http_status: null,
@@ -227,8 +259,8 @@ describe("AI Guide Edge handler", () => {
     const pending = createGuideHandler(config, fetcher)(post("Registrar"));
     await vi.advanceTimersByTimeAsync(30_000);
     const response = await pending;
-    expect(response.status).toBe(504);
-    expect(await response.json()).toEqual({ error: "provider_timeout" });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ fallbackReason: "provider_timeout", grounded: true });
     expect(lastTiming()).toMatchObject({
       outcome: "provider_timeout", gemini_stage: "body", gemini_ms: 30_000,
       gemini_headers_ms: 20, gemini_body_ms: 29_980, upstream_http_status: 200,
@@ -245,11 +277,11 @@ describe("AI Guide Edge handler", () => {
     const handle = createGuideHandler(config, fetcher);
     const pending = handle(post("Registrar"));
     await vi.advanceTimersByTimeAsync(0);
-    expect((await handle(post("Registrar"))).status).toBe(429);
+    expect(await (await handle(post("Registrar"))).json()).toMatchObject({ fallbackReason: "rate_limited" });
     expect(fetcher.mock.calls.filter(([url]) => String(url).includes(":generateContent"))).toHaveLength(1);
     await vi.advanceTimersByTimeAsync(250);
     const response = await pending;
-    expect(response.status).toBe(429);
+    expect(response.status).toBe(200);
     expect(response.headers.get("Retry-After")).toBe("15");
     expect(cancel).toHaveBeenCalledOnce();
     expect(lastTiming()).toMatchObject({
@@ -266,10 +298,13 @@ describe("AI Guide Edge handler", () => {
       200, "selection_json", "STOP"],
   ])("keeps provider errors generic and identifies the phase in the log", async (model, upstreamStatus, stage, finishReason) => {
     const response = await createGuideHandler(config, fixture(model))(post("Registrar"));
-    expect(response.status).toBe(502);
-    expect(await response.json()).toEqual({ error: "provider_unavailable" });
+    expect(response.status).toBe(200);
+    const fallbackReason = stage === "error_body" ? "provider_unavailable" : "invalid_output";
+    const answer = await response.json();
+    expect(answer).toMatchObject({ fallbackReason, grounded: true, answerMode: "records" });
+    expect(answer.answer).not.toMatch(/SECRET_UNRECOGNIZED_CODE|secret-invalid-json/);
     expect(lastTiming()).toMatchObject({
-      outcome: "provider_unavailable", upstream_http_status: upstreamStatus,
+      outcome: fallbackReason, upstream_http_status: upstreamStatus,
       gemini_stage: stage, finish_reason: finishReason, provider_error_code: null,
     });
     expect(JSON.stringify(lastTiming())).not.toMatch(/SECRET_UNRECOGNIZED_CODE|secret-invalid-json/);
