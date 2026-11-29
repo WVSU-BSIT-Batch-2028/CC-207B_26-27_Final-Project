@@ -63,7 +63,7 @@ void main() {
     final rows = data.catalog.data['rooms'] as List;
     final buildings = data.catalog.data['buildings'] as List;
     expect(rows.length, 424);
-    expect(buildings.length, 20);
+    expect(buildings.length, 21);
     expect((data.catalog.data['plans'] as List).length, 49);
     expect((data.catalog.data['spots'] as List).length, 415);
     for (final building in buildings) {
@@ -104,7 +104,7 @@ void main() {
   });
   testWidgets('a named start with no documented path keeps the room details available', (t) async {
     await open(t, '/map/start?for=quezon-hall&room=QH%201&places=1');
-    await t.tap(find.text('CICT Building'));
+    await t.tap(find.text('Main Gate'));
     await t.pumpAndSettle();
     expect(find.textContaining('Walking route unavailable'), findsOneWidget);
     expect(find.text('Preview walk'), findsNothing);

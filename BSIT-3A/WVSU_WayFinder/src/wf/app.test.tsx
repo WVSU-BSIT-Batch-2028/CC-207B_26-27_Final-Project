@@ -123,7 +123,7 @@ describe("redesigned WayFinder app", () => {
   });
 
   it("connects each SQL record exactly once to its building and plan", () => {
-    expect(catalog.buildings).toHaveLength(20);
+    expect(catalog.buildings).toHaveLength(21);
     expect(catalog.rooms).toHaveLength(424);
     expect(catalog.plans).toHaveLength(49);
     expect(catalog.spots).toHaveLength(415);
@@ -170,7 +170,7 @@ describe("redesigned WayFinder app", () => {
 
   it("keeps QH 1 reachable when a named start has no verified route", async () => {
     at("/map/start?for=quezon-hall&room=QH%201&places=1");
-    await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "CICT Building" }));
+    await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Main Gate" }));
     expect(await screen.findByText(/Walking route unavailable/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Preview walk" })).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("link", { name: "View destination details" }));

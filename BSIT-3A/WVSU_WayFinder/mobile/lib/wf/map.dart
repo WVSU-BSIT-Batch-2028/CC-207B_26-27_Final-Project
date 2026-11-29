@@ -341,7 +341,8 @@ class _RouteScreenState extends State<RouteScreen> {
     final dest = d.places[to] as Map?, start = d.places[from] as Map?;
     if (dest == null) return const MapHomeScreen();
     return FutureBuilder<CampusPaths>(future: loading, builder: (_, snapshot) {
-      final paths = loading == null ? d.catalog.paths : snapshot.data;
+      final livePaths = snapshot.data;
+      final paths = loading == null || livePaths?.edges.isEmpty == true ? d.catalog.paths : livePaths;
       final startId = start?['dbId'] as String? ?? (from == 'main-gate' ? 'landmark-entrance-main-gate' : null);
       final destId = dest['dbId'] as String?;
       final result = !preview && paths != null && startId != null && destId != null && from != to

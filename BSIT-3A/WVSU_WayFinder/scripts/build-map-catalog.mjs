@@ -16,6 +16,7 @@ const appIds = {
   hometel: 'hometel', 'quezon-hall': 'quezon-hall', 'cop-building': 'cop', 'college-of-law': 'col',
   'research-building-1': 'rb1', 'research-building-2': 'rb2', 'new-academic-building': 'nab',
   'rizal-hall': 'rizal-hall', 'college-of-nursing': 'nursing',
+  'college-of-education': 'coe',
 };
 
 async function database() {
@@ -33,6 +34,7 @@ async function database() {
 
 const db = await database();
 await db.exec(seed);
+await db.exec(read('supabase/seed/campus_walkways.sql'));
 const rows = async (sql) => (await db.query(sql)).rows;
 const buildings = (await rows(`select id, name, short_name, aka, lat, lng, description from places
   where kind = 'building' and status = 'verified' order by id`)).map((b) => ({ ...b, app: appIds[b.id.slice(5)] ?? b.id }));
