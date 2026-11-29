@@ -332,37 +332,27 @@ export async function saveAdminFaculty(
   faculty: AdminFacultyInput,
   isEditing: boolean,
 ): Promise<void> {
-  const fullName = faculty.fullName.trim();
-  if (!fullName) throw new Error("Enter the faculty member's full name.");
-  if (faculty.status === "verified" && !faculty.source?.trim()) {
+  if (!faculty.fullName.trim()) throw new Error("Enter the faculty member's full name.");
+  if (!isEditing && faculty.status === "verified" && !faculty.source?.trim()) {
     throw new Error("Add an information source before verifying this faculty record.");
   }
   if (isEditing && !faculty.id) throw new Error("The faculty record ID is missing.");
 
-  const payload = {
-    full_name: fullName,
-    position_title: faculty.positionTitle?.trim() || null,
-    college_id: faculty.collegeId || null,
-    office_id: faculty.officeId || null,
-    official_email: faculty.officialEmail?.trim() || null,
-    office_hours: faculty.officeHours?.trim() || null,
-    status: faculty.status,
-    source: faculty.source?.trim() || null,
-  };
-
-  if (isEditing) {
-    const rows = await adminRequest<{ id: string }[]>(
-      session,
-      `faculty?id=eq.${encodeURIComponent(faculty.id!)}&select=id`,
-      { method: "PATCH", headers: { Prefer: "return=representation" }, body: JSON.stringify(payload) },
-    );
-    if (rows.length !== 1) throw new Error("The faculty record could not be updated. Refresh the directory and try again.");
-  } else {
-    // The database generates the UUID through gen_random_uuid().
-    await adminRequest<unknown>(
-      session,
-      "faculty",
-      { method: "POST", headers: { Prefer: "return=minimal" }, body: JSON.stringify(payload) },
-    );
+  const savedId = await adminRequest<string>(session, "rpc/save_wayfinder_faculty", {
+    method: "POST",
+    body: JSON.stringify({
+      p_id: isEditing ? faculty.id : null,
+      p_full_name: faculty.fullName,
+      p_position_title: faculty.positionTitle ?? null,
+      p_college_id: faculty.collegeId ?? null,
+      p_office_id: faculty.officeId ?? null,
+      p_official_email: faculty.officialEmail ?? null,
+      p_office_hours: faculty.officeHours ?? null,
+      p_status: faculty.status,
+      p_source: faculty.source ?? null,
+    }),
+  });
+  if (typeof savedId !== "string" || !savedId || (isEditing && savedId !== faculty.id)) {
+    throw new Error("The faculty save could not be confirmed. Refresh the directory before retrying.");
   }
 }

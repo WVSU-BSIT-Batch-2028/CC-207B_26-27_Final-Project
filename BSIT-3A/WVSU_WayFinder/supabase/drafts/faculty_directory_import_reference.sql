@@ -1,3 +1,5 @@
+-- Historical import from the retired public.faculty schema. Retained for review only.
+-- This file is outside automated setup. Production uses its existing faculty_directory rows.
 -- Import the faculty records supplied in the admin branch.
 -- 0010 enables college/unit places; 0011 adds position_title alongside department.
 begin;

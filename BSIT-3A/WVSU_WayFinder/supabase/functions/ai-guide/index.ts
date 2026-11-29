@@ -22,35 +22,18 @@ const Answer = z.object({
   grounded: z.boolean(),
 });
 
-async function restResponse(path: string): Promise<Response> {
+async function rest(path: string): Promise<Record<string, unknown>[]> {
   const url = Deno.env.get("SUPABASE_URL")!;
   const key = Deno.env.get("SUPABASE_ANON_KEY")!;
-  return fetch(`${url}/rest/v1/${path}`, { headers: { apikey: key, Accept: "application/json" } });
-}
-
-async function rest(path: string): Promise<Record<string, unknown>[]> {
-  const res = await restResponse(path);
+  const res = await fetch(`${url}/rest/v1/${path}`, { headers: { apikey: key, Accept: "application/json" } });
   return res.ok ? await res.json() : []; // a missing table just contributes no sources
-}
-
-async function facultySources(): Promise<Record<string, unknown>[]> {
-  const published = await restResponse("wayfinder_faculty?select=id,full_name,department,position_title,college_name&limit=1000");
-  if (published.ok) return await published.json();
-  if (published.status !== 404) return [];
-  const response = await restResponse("faculty_directory?select=id,full_name,college_id,position_title&status=eq.verified&limit=1000");
-  if (response.ok) return await response.json();
-  if (response.status === 404) return rest("faculty?select=id,full_name,department,college_id&limit=1000");
-  if (response.status === 400 && (await response.text()).includes('"42703"')) {
-    return rest("faculty_directory?select=record_id,full_name,college_unit,department,position_title&is_published=eq.true&review_status=eq.verified&limit=1000");
-  }
-  return [];
 }
 
 async function loadSources(): Promise<SourceRecord[]> {
   const [places, processes, faculty] = await Promise.all([
     rest("places?select=id,kind,name,room_code,floor,parent:parent_id(name)&status=eq.verified&limit=500"),
     rest("processes?select=id,name,summary,process_steps(position,title,action)&limit=100"),
-    facultySources(),
+    rest("faculty_directory?select=id,full_name,position_title,college_id&status=eq.verified&order=id.asc&limit=1000"),
   ]);
   const out: SourceRecord[] = [];
   for (const p of places as any[]) {
@@ -63,8 +46,8 @@ async function loadSources(): Promise<SourceRecord[]> {
     out.push({ type: "process", id: p.id, label: p.name, text: `${p.summary ?? ""} Steps: ${steps}` });
   }
   for (const f of faculty as any[]) {
-    out.push({ type: "faculty", id: String(f.id ?? f.record_id), label: f.full_name,
-      text: [f.position_title, f.department, f.college_name ?? f.college_unit ?? f.college_id].filter(Boolean).join(", ") });
+    out.push({ type: "faculty", id: f.id, label: f.full_name,
+      text: [f.position_title, f.college_id].filter(Boolean).join(", ") });
   }
   return out;
 }

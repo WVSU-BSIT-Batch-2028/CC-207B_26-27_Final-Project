@@ -18,22 +18,6 @@ class Faculty {
   final String? officePlaceId, officeName, officeParentId, officeParentName;
   final int? officeFloor;
   final bool isDemo;
-
-  factory Faculty.fromRow(Map<String, dynamic> r) => Faculty(
-        recordId: '${r['id'] ?? r['record_id']}',
-        fullName: r['full_name'] as String,
-        collegeUnit: (r['college_name'] ?? r['college_unit']) as String?,
-        collegeCode: (r['college_code'] ?? r['college_id']) as String?,
-        department: r['department'] as String?,
-        positionTitle: r['position_title'] as String?,
-        officialEmail: r['official_email'] as String?,
-        officeHours: r['office_hours'] as String?,
-        officePlaceId: r['office_id'] as String?,
-        officeName: r['office_name'] as String?,
-        officeFloor: r['office_floor'] as int?,
-        officeParentId: r['office_parent_id'] as String?,
-        officeParentName: r['office_parent_name'] as String?,
-      );
 }
 
 abstract class FacultyRepository {
@@ -42,101 +26,88 @@ abstract class FacultyRepository {
   Future<Faculty?> get(String recordId);
 }
 
-/// Public faculty data with compatibility for deployments before the admin migrations.
+/// Public faculty reads use named columns and the existing verified-row policy.
 class LiveFacultyRepository implements FacultyRepository {
   LiveFacultyRepository(this.config, {http.Client? client}) : _client = client ?? http.Client();
   final AppConfig config;
   final http.Client _client;
-  static const columns = 'id,full_name,college_id,position_title,office_id';
-  static const publicColumns = 'id,full_name,department,position_title,official_email,office_hours,college_name,college_code,office_id,office_name,office_floor,office_parent_id,office_parent_name';
-  static const published = 'status=eq.verified';
-  static const pageSize = 500;
+  static const _columns = 'id,full_name,position_title,college_id,office_id,official_email,office_hours';
+  static const _pageSize = 100;
 
   @override
   bool get isDemo => false;
 
-  /// public.faculty (0002): the columns that migration grants to students. RLS returns verified rows only.
-  static const columns0002 = 'id,full_name,department,college_id,office_id,official_email,office_hours,verified_at';
-
-  Future<http.Response> _fetch(String pathAndQuery) async {
+  Future<List<Map<String, dynamic>>> _rows(String path) async {
+    final http.Response response;
     try {
-      return await _client.get(Uri.parse('${config.restBase}/$pathAndQuery'), headers: {'apikey': config.supabasePublishableKey, 'Accept': 'application/json'});
+      response = await _client.get(Uri.parse('${config.restBase}/$path'),
+          headers: {'apikey': config.supabasePublishableKey, 'Accept': 'application/json'});
     } catch (_) {
       throw PlacesException('network error');
     }
+    if (response.statusCode != 200) throw PlacesException('HTTP ${response.statusCode}');
+    return (jsonDecode(response.body) as List).cast<Map<String, dynamic>>();
   }
 
-  List<Map<String, dynamic>> _rows(http.Response r) {
-    if (r.statusCode != 200) throw PlacesException('HTTP ${r.statusCode}');
-    return (jsonDecode(r.body) as List).cast<Map<String, dynamic>>();
-  }
-
-  Future<List<Faculty>> _pages(http.Response first, String query) async {
-    var page = _rows(first);
-    final results = page.map(Faculty.fromRow).toList();
-    for (var offset = pageSize; page.length == pageSize; offset += pageSize) {
-      page = _rows(await _fetch('$query&offset=$offset'));
-      results.addAll(page.map(Faculty.fromRow));
-    }
-    return results;
-  }
-
-  Future<List<Faculty>> _get(String term, {String? id}) async {
-    final idFilter = id == null ? '' : '&id=eq.$id';
-    final search = term.isEmpty ? '' : '&or=(full_name.ilike.*$term*,position_title.ilike.*$term*,official_email.ilike.*$term*)';
-    final publicQuery = 'wayfinder_faculty?select=$publicColumns$idFilter$search&order=full_name.asc,id.asc&limit=${id == null ? pageSize : 1}';
-    final public = await _fetch('$publicQuery&offset=0');
-    if (public.statusCode != 404) return _pages(public, publicQuery);
-
-    final filter = term.isEmpty ? '' : '&full_name=ilike.*$term*';
-    final directory = 'faculty_directory?select=$columns&$published$filter$idFilter&order=full_name.asc,id.asc&limit=$pageSize';
-    final first = await _fetch('$directory&offset=0');
-    if (first.statusCode != 404) {
-      final missingColumns = first.statusCode == 400 && first.body.contains('"42703"');
-      if (missingColumns) {
-        final legacyId = id == null ? '' : '&record_id=eq.$id';
-        final legacy = await _fetch('faculty_directory?select=record_id,full_name,college_unit,college_code,department,position_title&is_published=eq.true&review_status=eq.verified$filter$legacyId&order=full_name.asc,record_id.asc&limit=100');
-        return _rows(legacy).map(Faculty.fromRow).toList();
-      }
-      return _pages(first, directory);
-    }
-    final rows = _rows(await _fetch('faculty?select=$columns0002$filter$idFilter&order=full_name.asc,id.asc&limit=100'));
-    final ids = {for (final r in rows) ...[r['office_id'], r['college_id']]}.whereType<String>().toList();
-    final visible = <String, Map<String, dynamic>>{};
-    if (ids.isNotEmpty) {
-      final list = ids.map((i) => '"${i.replaceAll(RegExp(r'[",()\\]'), '')}"').join(',');
-      for (final p in _rows(await _fetch('places?select=id,kind,name,floor,short_name,parent:parent_id(id,name)&id=in.(${Uri.encodeQueryComponent(list)})&status=eq.verified'))) {
-        visible[p['id'] as String] = p;
+  Future<Map<String, Map<String, dynamic>>> _verifiedPlaces(Iterable<Object?> ids) async {
+    final unique = ids.whereType<String>().toSet().toList();
+    final byId = <String, Map<String, dynamic>>{};
+    for (var offset = 0; offset < unique.length; offset += 50) {
+      final filter = unique.skip(offset).take(50).map((id) =>
+          Uri.encodeQueryComponent('"${id.replaceAllMapped(RegExp(r'["\\]'), (match) => '\\${match[0]}')}"')).join(',');
+      final places = await _rows('places?select=id,kind,name,floor,short_name,parent_id&status=eq.verified&id=in.($filter)');
+      for (final place in places) {
+        byId[place['id'] as String] = place;
       }
     }
-    return rows.map((r) {
-      final linkedOffice = visible[r['office_id']];
+    return byId;
+  }
+
+  Future<List<Faculty>> _get(String filter, int pageSize) async {
+    final rows = <Map<String, dynamic>>[];
+    for (var offset = 0; ; offset += pageSize) {
+      final page = await _rows('faculty_directory?select=$_columns&status=eq.verified$filter&order=full_name.asc,id.asc&limit=$pageSize&offset=$offset');
+      rows.addAll(page);
+      if (pageSize == 1 || page.length < pageSize) break;
+    }
+
+    final links = await _verifiedPlaces(rows.expand((row) => [row['office_id'], row['college_id']]));
+    final parents = await _verifiedPlaces(links.values
+        .where((place) => ['office', 'room'].contains(place['kind']) && !links.containsKey(place['parent_id']))
+        .map((place) => place['parent_id']));
+    return rows.map((row) {
+      final college = links[row['college_id']];
+      final linkedOffice = links[row['office_id']];
       final office = ['office', 'room'].contains(linkedOffice?['kind']) ? linkedOffice : null;
+      final parentId = office?['parent_id'];
+      final linkedParent = links[parentId] ?? parents[parentId];
+      final parent = linkedParent?['kind'] == 'building' ? linkedParent : null;
       return Faculty(
-          recordId: r['id'] as String,
-          fullName: r['full_name'] as String,
-          department: r['department'] as String?,
-          collegeUnit: visible[r['college_id']]?['name'] as String?,
-          collegeCode: visible[r['college_id']]?['short_name'] as String?,
-          officialEmail: r['official_email'] as String?,
-          officeHours: r['office_hours'] as String?,
-          officePlaceId: office?['id'] as String?,
-          officeName: office?['name'] as String?,
-          officeFloor: office?['floor'] as int?,
-          officeParentId: office?['parent']?['id'] as String?,
-          officeParentName: office?['parent']?['name'] as String?,
+        recordId: row['id'] as String,
+        fullName: row['full_name'] as String,
+        positionTitle: row['position_title'] as String?,
+        collegeUnit: college?['name'] as String?,
+        collegeCode: college?['short_name'] as String?,
+        officialEmail: row['official_email'] as String?,
+        officeHours: row['office_hours'] as String?,
+        officePlaceId: office?['id'] as String?,
+        officeName: office?['name'] as String?,
+        officeFloor: office?['floor'] as int?,
+        officeParentId: parent?['id'] as String?,
+        officeParentName: parent?['name'] as String?,
       );
     }).toList();
   }
 
   @override
   Future<List<Faculty>> search(String query) {
-    final name = query.replaceAll(RegExp(r'[*,()\\]'), ' ').trim();
-    return _get(Uri.encodeQueryComponent(name));
+    final term = Uri.encodeQueryComponent(query.replaceAll(RegExp(r'[*,()\\]'), ' ').trim());
+    final filter = term.isEmpty ? '' : '&or=(full_name.ilike.*$term*,position_title.ilike.*$term*,official_email.ilike.*$term*)';
+    return _get(filter, _pageSize);
   }
 
   @override
-  Future<Faculty?> get(String recordId) async => (await _get('', id: Uri.encodeQueryComponent(recordId))).firstOrNull;
+  Future<Faculty?> get(String recordId) async => (await _get('&id=eq.${Uri.encodeQueryComponent(recordId)}', 1)).firstOrNull;
 }
 
 /// DEMO teachers (copy of the web fixture), same publication rule. Only when Supabase is not configured.

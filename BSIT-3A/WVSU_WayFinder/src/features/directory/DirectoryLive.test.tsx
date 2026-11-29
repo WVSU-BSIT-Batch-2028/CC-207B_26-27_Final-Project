@@ -24,7 +24,7 @@ async function renderLive(fetchImpl: (url: string) => unknown) {
 }
 
 const ok = (body: unknown) => ({ ok: true, status: 200, json: async () => body });
-const isFaculty = (url: string) => url.includes("/wayfinder_faculty?");
+const isFaculty = (url: string) => url.includes("/faculty_directory?");
 
 describe("Directory in live mode", () => {
   it("200 with [] shows 'No verified faculty profiles yet.' and no demo records", async () => {

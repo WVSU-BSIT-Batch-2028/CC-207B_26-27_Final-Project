@@ -71,11 +71,13 @@ npm run dev                  # http://localhost:5173
 
 Leave `.env.local` empty to run on the labeled demo data. Never commit `.env.local`.
 
-### Supabase
+### Supabase for a fresh installation
 
-1. Apply `supabase/migrations/0001`–`0012` in order:
+This sequence is for a new, empty project or a local test database. For the manually configured production project, use the compatibility procedure below.
+
+1. Apply `supabase/migrations/0001`–`0011` in order:
    - `0001` places
-   - `0002` faculty
+   - `0002` canonical `faculty_directory` table
    - `0003` private schedules
    - `0004` processes
    - `0005` entrances, walkways and floor plans
@@ -84,8 +86,7 @@ Leave `.env.local` empty to run on the labeled demo data. Never commit `.env.loc
    - `0008` reviewed room directory, aliases and room types
    - `0009` walkway evidence and direction
    - `0010` administrator membership and campus directory policies
-   - `0011` faculty admin policies, publication audit and read views
-   - `0012` reviewed faculty import, preserving existing records matched by official email
+   - `0011` faculty admin view, save RPC and verified-only public endpoint
 2. Deploy the AI Guide:
    - `supabase secrets set ANTHROPIC_API_KEY=...`
    - `supabase functions deploy ai-guide --no-verify-jwt`
@@ -96,7 +97,18 @@ Leave `.env.local` empty to run on the labeled demo data. Never commit `.env.loc
 
 On the React web app, open `/admin` and sign in with a Supabase Auth email and password. An authorized database operator provisions the Auth user's UUID in `public.wayfinder_admins` with `is_active = true`. The browser uses the same publishable key as the student app. The user's access token and the database membership check authorize admin actions.
 
-The dashboard edits `public.faculty`. Students use **Directory → Faculty** in the redesigned web and Flutter apps. The public `wayfinder_faculty` view returns verified profiles, while `wayfinder_admin_faculty` makes drafts and review metadata available to active administrators. If a project has a separately maintained legacy `faculty_directory` table, reconcile any unique records with `public.faculty` before switching the public directory to these views.
+Students use **Directory → Faculty** in the redesigned web and Flutter apps. The public endpoint reads verified profiles and public columns from `public.faculty_directory`. Active administrators read drafts and review metadata through `wayfinder_admin_faculty` and save through `save_wayfinder_faculty`. The RPC authorizes each write using `is_wayfinder_admin()` and stamps new verification from the authenticated account. UUIDs, foreign keys, and publication constraints are enforced by the canonical table.
+
+### Existing production database
+
+The inspected project has 407 faculty records, including 406 verified and one unverified, and one administrator membership. It uses manually applied SQL. The reviewed [compatibility patch](supabase/production/faculty_directory_compatibility.sql) is independent of the fresh-install chain. The archived [faculty import](supabase/drafts/faculty_directory_import_reference.sql) is retained as historical reference outside the migrations directory.
+
+1. Before any approved cutover, capture a database recovery point and export schema, grants, and data to protected storage. Back up Storage files separately. Restore and rehearse on a disposable copy.
+2. Review the full compatibility patch and run it as `postgres` in one SQL Editor submission on the restored copy. It checks the inspected baseline, briefly locks faculty and membership writes, restricts browser roles, creates the admin view and RPC, and compares full-row fingerprints before commit. If the counts or schema changed since inspection, reconcile the evidence and revise the preflight for review. Keep the existing remote migration ledger untouched.
+3. On the restored copy, check the Data API using anonymous, ordinary authenticated, and administrator sessions. The public endpoint must return only verified profiles for all three sessions and deny the private fields. Check admin-only view and save access, retained UUIDs and office links, membership revocation, and the existing campus, schedule, and process flows.
+4. After explicit production approval, apply only the compatibility patch during the reviewed change window and deploy the compatible clients. The script requests a PostgREST schema reload. Confirm the public endpoint and admin read access, then verify the preservation counts. Run test writes on the restored copy.
+
+If a preflight or preservation check fails, roll back the open transaction before retrying. For post-commit recovery, prefer reverting the client while keeping the database protections if the prior client is compatible. The transactional [rollback script](supabase/production/faculty_directory_rollback.sql) removes the added view, RPC and restrictive policy, and reconstructs the original grants from the patch's catalog snapshot. It preserves edits made after deployment. Restoring those grants also restores the old metadata visibility, so review and approve that tradeoff before running the rollback. Use the pre-change export or recovery point if targeted rollback is insufficient.
 
 ### Tappable buildings (Campus Map)
 

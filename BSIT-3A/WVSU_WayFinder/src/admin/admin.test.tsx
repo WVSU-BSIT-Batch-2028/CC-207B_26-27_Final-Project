@@ -46,6 +46,7 @@ describe("administrator routes in the redesigned app", () => {
     let allowed = true;
     let reads = 0;
     let record: Record<string, unknown> | undefined;
+    const facultyId = "00000000-0000-0000-0000-000000000123";
     await renderApp("/admin/faculty", vi.fn(async (input, init) => {
       const { pathname } = new URL(String(input));
       if (pathname === "/auth/v1/token") return json({ access_token: accessToken, refresh_token: "refresh", expires_at: expiresAt(), user });
@@ -56,13 +57,15 @@ describe("administrator routes in the redesigned app", () => {
         reads++;
         return json(record ? [record] : []);
       }
-      if (pathname === "/rest/v1/faculty" && init?.method === "POST") {
+      if (pathname === "/rest/v1/rpc/save_wayfinder_faculty" && init?.method === "POST") {
         const body = JSON.parse(String(init.body));
-        expect(body).toMatchObject({ full_name: "Test Faculty", position_title: "Instructor", source: "School directory", status: "verified" });
-        expect(body).not.toHaveProperty("verified_by");
-        expect(body).not.toHaveProperty("verified_at");
-        record = { ...body, id: "faculty-1", verified_by: user.id, verified_at: new Date().toISOString() };
-        return new Response(null, { status: 201 });
+        expect(body).toEqual({ p_id: record ? facultyId : null, p_full_name: "Test Faculty", p_position_title: "Instructor",
+          p_college_id: null, p_office_id: null, p_official_email: null, p_office_hours: null,
+          p_source: "School directory", p_status: record ? "demo" : "verified" });
+        record = { id: facultyId, full_name: body.p_full_name, position_title: body.p_position_title,
+          source: body.p_source, status: body.p_status, verified_by: body.p_status === "verified" ? user.id : null,
+          verified_at: body.p_status === "verified" ? new Date().toISOString() : null };
+        return json(record.id);
       }
       if (pathname === "/auth/v1/logout") return new Response(null, { status: 204 });
       throw new Error(`Unexpected request to ${pathname}`);
@@ -80,6 +83,13 @@ describe("administrator routes in the redesigned app", () => {
     expect(await screen.findByRole("cell", { name: /Test Faculty/ })).toBeInTheDocument();
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 
+    await userEvent.click(screen.getByRole("button", { name: "Edit" }));
+    const edit = within(screen.getByRole("dialog"));
+    await userEvent.click(edit.getByRole("button", { name: "Sample" }));
+    await userEvent.click(edit.getByRole("button", { name: "Save faculty" }));
+    expect(await screen.findByRole("cell", { name: "Sample" })).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
     const existingReads = reads;
     allowed = false;
     await userEvent.click(screen.getByRole("button", { name: "Refresh" }));
@@ -90,11 +100,16 @@ describe("administrator routes in the redesigned app", () => {
   it("shows a published profile and opens its verified room in the redesigned map", async () => {
     const id = "00000000-0000-0000-0000-000000000123";
     await renderApp("/directory?tab=faculty&q=Sample", vi.fn(async (input) => {
-      const { pathname } = new URL(String(input));
-      expect(pathname).toBe("/rest/v1/wayfinder_faculty");
-      return json([{ id, full_name: "Sample Instructor", position_title: "Instructor", college_name: "College of ICT",
-        official_email: "faculty@example.test", office_hours: "Monday, 10 AM", office_id: "room-quezon-hall-f1-qh1",
-        office_name: "QH 1", office_floor: 1, office_parent_id: "bldg-quezon-hall", office_parent_name: "Quezon Hall" }]);
+      const { pathname, searchParams } = new URL(String(input));
+      expect(searchParams.get("status")).toBe("eq.verified");
+      if (pathname === "/rest/v1/places") {
+        return json(searchParams.get("id")?.includes("bldg-quezon-hall")
+          ? [{ id: "bldg-quezon-hall", kind: "building", name: "Quezon Hall", status: "verified" }]
+          : [{ id: "room-quezon-hall-f1-qh1", kind: "room", name: "QH 1", floor: 1, parent_id: "bldg-quezon-hall", status: "verified" }]);
+      }
+      expect(pathname).toBe("/rest/v1/faculty_directory");
+      return json([{ id, full_name: "Sample Instructor", position_title: "Instructor", college_id: null,
+        official_email: "faculty@example.test", office_hours: "Monday, 10 AM", office_id: "room-quezon-hall-f1-qh1" }]);
     }));
     await userEvent.click(await screen.findByRole("link", { name: /Sample Instructor/ }));
     expect(await screen.findByRole("heading", { name: "Sample Instructor" })).toBeInTheDocument();

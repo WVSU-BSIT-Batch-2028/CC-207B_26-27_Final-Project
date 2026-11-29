@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
-import type { AdminFaculty, AdminFacultyInput } from "../AdminData";
+import type { AdminFaculty, AdminFacultyInput, AdminFacultyStatus } from "../AdminData";
 import { useAdminData } from "../AdminData";
 import AdminIcon from "./AdminIcon";
 
@@ -7,8 +7,6 @@ interface Props {
   onClose: () => void;
   faculty?: AdminFaculty | null;
 }
-
-type FacultyStatus = "unverified" | "verified";
 
 interface FormState {
   fullName: string;
@@ -18,7 +16,7 @@ interface FormState {
   officialEmail: string;
   officeHours: string;
   source: string;
-  status: FacultyStatus;
+  status: AdminFacultyStatus;
 }
 
 function emptyForm(): FormState {
@@ -43,8 +41,12 @@ function fromFaculty(faculty: AdminFaculty): FormState {
     officialEmail: faculty.officialEmail ?? "",
     officeHours: faculty.officeHours ?? "",
     source: faculty.source ?? "",
-    status: faculty.status === "verified" ? "verified" : "unverified",
+    status: faculty.status,
   };
+}
+
+function editedText(value: string, original?: string): string | undefined {
+  return value === (original ?? "") ? original : value.trim() || undefined;
 }
 
 export default function FacultyFormDrawer({ onClose, faculty }: Props) {
@@ -60,12 +62,14 @@ export default function FacultyFormDrawer({ onClose, faculty }: Props) {
   }, [faculty]);
 
   const colleges = useMemo(
-    () => places.filter((place) => place.kind === "college" || place.kind === "unit").sort((a, b) => a.name.localeCompare(b.name)),
-    [places],
+    () => places.filter((place) => place.kind === "college" || place.kind === "unit" || place.id === faculty?.collegeId)
+      .sort((a, b) => a.name.localeCompare(b.name)),
+    [places, faculty?.collegeId],
   );
   const offices = useMemo(
-    () => places.filter((place) => place.kind === "office").sort((a, b) => a.name.localeCompare(b.name)),
-    [places],
+    () => places.filter((place) => place.kind === "office" || place.id === faculty?.officeId)
+      .sort((a, b) => a.name.localeCompare(b.name)),
+    [places, faculty?.officeId],
   );
   const selectedCollege = places.find((place) => place.id === form.collegeId);
   const selectedOffice = places.find((place) => place.id === form.officeId);
@@ -79,12 +83,13 @@ export default function FacultyFormDrawer({ onClose, faculty }: Props) {
     event.preventDefault();
     if (saving) return;
 
-    const fullName = form.fullName.trim();
-    if (!fullName) {
+    const fullName = form.fullName === faculty?.fullName ? form.fullName : form.fullName.trim();
+    if (!fullName.trim()) {
       setError("Enter the faculty member's full name.");
       return;
     }
-    if (form.officialEmail.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.officialEmail.trim())) {
+    if (form.officialEmail !== (faculty?.officialEmail ?? "") && form.officialEmail.trim()
+        && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.officialEmail.trim())) {
       setError("Enter a valid official email address.");
       return;
     }
@@ -96,12 +101,12 @@ export default function FacultyFormDrawer({ onClose, faculty }: Props) {
     const input: AdminFacultyInput = {
       id: faculty?.id,
       fullName,
-      positionTitle: form.positionTitle.trim() || undefined,
+      positionTitle: editedText(form.positionTitle, faculty?.positionTitle),
       collegeId: form.collegeId || undefined,
       officeId: form.officeId || undefined,
-      officialEmail: form.officialEmail.trim() || undefined,
-      officeHours: form.officeHours.trim() || undefined,
-      source: form.source.trim() || undefined,
+      officialEmail: editedText(form.officialEmail, faculty?.officialEmail),
+      officeHours: editedText(form.officeHours, faculty?.officeHours),
+      source: editedText(form.source, faculty?.source),
       status: form.status,
     };
 
@@ -187,6 +192,7 @@ export default function FacultyFormDrawer({ onClose, faculty }: Props) {
             <div className="admin-field">
               <span className="admin-field-label">Publication status</span>
               <div className="admin-status-tabs admin-faculty-status-tabs">
+                <button type="button" className={form.status === "demo" ? "selected" : ""} onClick={() => update("status", "demo")}>Sample</button>
                 <button type="button" className={form.status === "unverified" ? "selected" : ""} onClick={() => update("status", "unverified")}>Needs review</button>
                 <button type="button" className={form.status === "verified" ? "selected status-verified" : ""} onClick={() => update("status", "verified")}>Published</button>
               </div>

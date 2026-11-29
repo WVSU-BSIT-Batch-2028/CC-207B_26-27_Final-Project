@@ -50,7 +50,6 @@ export interface AdminFaculty {
   verifiedAt?: string;
 }
 
-/** Only verified/unverified are offered when creating or editing a real faculty record. */
 export interface AdminFacultyInput {
   id?: string;
   fullName: string;
@@ -59,7 +58,7 @@ export interface AdminFacultyInput {
   officeId?: string;
   officialEmail?: string;
   officeHours?: string;
-  status: Exclude<AdminFacultyStatus, "demo">;
+  status: AdminFacultyStatus;
   source?: string;
 }
 

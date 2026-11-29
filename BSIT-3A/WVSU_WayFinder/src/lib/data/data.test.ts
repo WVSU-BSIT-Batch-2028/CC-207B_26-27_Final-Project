@@ -99,19 +99,20 @@ describe("faculty live query (public.faculty_directory)", () => {
 
   it("reads faculty_directory with named columns, published rows only", async () => {
     env();
-    const fetchMock = vi.fn().mockResolvedValueOnce({ ok: false, status: 404, json: async () => ({ code: "PGRST205" }) })
-      .mockResolvedValue({ ok: true, json: async () => [{ record_id: "rec-42", full_name: "Prof. Real Name", college_unit: "College of ICT", college_code: "CICT", department: "Computing", position_title: "Instructor I" }] });
+    const id = "00000000-0000-0000-0000-000000000042";
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: async () => [{ id, full_name: "Prof. Real Name",
+      position_title: "Instructor I", college_id: null, office_id: null, official_email: null, office_hours: null }] });
     vi.stubGlobal("fetch", fetchMock);
     const { searchFaculty } = await load();
     const r = await searchFaculty("real");
-    const url = decodeURIComponent(fetchMock.mock.calls[1][0] as string);
-    expect(url).toContain("/rest/v1/faculty_directory?select=record_id,full_name,college_unit,college_code,department,position_title&is_published=eq.true&review_status=eq.verified");
-    expect(url).toContain("full_name=ilike.*real*");
+    const url = decodeURIComponent(fetchMock.mock.calls[0][0] as string);
+    expect(url).toContain("/rest/v1/faculty_directory?select=id,full_name,position_title,college_id,office_id,official_email,office_hours&status=eq.verified");
+    expect(url).toContain("full_name.ilike.*real*");
     expect(url).not.toMatch(/select=\*/);
     expect(url).not.toMatch(/\/rest\/v1\/faculty\?/);
     expect(r.mode).toBe("live");
-    expect(r.data[0]).toMatchObject({ id: "rec-42", fullName: "Prof. Real Name", collegeUnit: "College of ICT", collegeCode: "CICT", department: "Computing", positionTitle: "Instructor I", isDemo: false });
-    expect(r.data[0].office).toBeUndefined(); // no office column known: card says "Office location unconfirmed"
+    expect(r.data[0]).toMatchObject({ id, fullName: "Prof. Real Name", positionTitle: "Instructor I", isDemo: false });
+    expect(r.data[0].office).toBeUndefined();
   });
 
   it("a failed request rejects: no demo faculty in live mode", async () => {
