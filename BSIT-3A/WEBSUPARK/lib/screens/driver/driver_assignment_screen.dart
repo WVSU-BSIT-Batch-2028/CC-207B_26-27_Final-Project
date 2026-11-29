@@ -1,22 +1,25 @@
+
 import 'package:flutter/material.dart';
 import 'package:websupark/screens/driver/driver_common.dart';
 import 'package:websupark/theme/app_colors.dart';
 import 'package:websupark/widgets/status_chip.dart';
 
 // ---------------------------------------------------------------------------
-// SAMPLE DATA (layout only)
-// TODO: replace with repository data
+// SAMPLE DATA
+// TODO: Replace these values with repository data.
 // ---------------------------------------------------------------------------
-const String _areaName = 'AREA A'; // TODO: replace with repository data
-const String _parkingNumber = 'A-025'; // TODO: replace with repository data
-const String _passName = 'Blue Pass'; // TODO: replace with repository data
-const String _passCode = 'BLUE-025'; // TODO: replace with repository data
-const String _locationName = 'North Campus · Area A'; // TODO: replace with repository data
-const String _passValidUntil = 'March 31, 2027'; // TODO: replace with repository data
-const int _openSpaces = 8; // TODO: replace with repository data
-const int _totalSpaces = 50; // TODO: replace with repository data
 
-/// How one parking slot looks on the map.
+const String _areaName = 'P-1';
+const String _parkingNumber = 'P-1-01';
+const String _passName = 'Blue Pass';
+const String _passCode = 'S123';
+const String _locationName = 'WVSU Main Campus';
+const String _passValidUntil = 'March 31, 2027';
+
+const int _openSpaces = 8;
+const int _totalSpaces = 50;
+const int _occupiedSpaces = _totalSpaces - _openSpaces;
+
 enum _SlotState { yours, available, occupied }
 
 class _Slot {
@@ -26,80 +29,97 @@ class _Slot {
   final _SlotState state;
 }
 
-// TODO: replace with repository data
 const List<_Slot> _topRow = [
-  _Slot('A-021', _SlotState.occupied),
-  _Slot('A-022', _SlotState.available),
-  _Slot('A-023', _SlotState.occupied),
-  _Slot('A-024', _SlotState.available),
-  _Slot('A-025', _SlotState.yours),
+  _Slot('P-1-01', _SlotState.yours),
+  _Slot('P-1-02', _SlotState.occupied),
+  _Slot('P-1-03', _SlotState.available),
+  _Slot('P-1-04', _SlotState.occupied),
+  _Slot('P-1-05', _SlotState.available),
 ];
 
-// TODO: replace with repository data
 const List<_Slot> _bottomRow = [
-  _Slot('A-026', _SlotState.occupied),
-  _Slot('A-027', _SlotState.available),
-  _Slot('A-028', _SlotState.occupied),
-  _Slot('A-029', _SlotState.available),
-  _Slot('A-030', _SlotState.occupied),
+  _Slot('P-1-06', _SlotState.occupied),
+  _Slot('P-1-07', _SlotState.available),
+  _Slot('P-1-08', _SlotState.occupied),
+  _Slot('P-1-09', _SlotState.available),
+  _Slot('P-1-10', _SlotState.occupied),
 ];
 
-/// D2 My Parking Assignment: assigned area, slot map and pass validity.
+// ---------------------------------------------------------------------------
+// DRIVER ASSIGNMENT SCREEN
+// ---------------------------------------------------------------------------
+
 class DriverAssignmentScreen extends StatelessWidget {
   const DriverAssignmentScreen({super.key});
 
   @override
   Widget build(BuildContext context) {
-    return const DriverPage(
+    return DriverPage(
       children: [
-        DriverHeader(
+        const DriverHeader(
           title: 'My Parking Assignment',
-          subtitle: 'Your designated parking location',
-          icon: Icons.help_outline,
+          subtitle: 'View your assigned parking area and vehicle pass',
+          icon: Icons.local_parking_outlined,
         ),
-        SizedBox(height: 16),
-        // Two columns on a wide screen, one column (same order) on a phone.
-        DriverColumns(
-          leftFlex: 2,
-          rightFlex: 3,
-          left: [_AssignmentCard()],
-          right: [
-            DriverSectionHeader(
-              title: 'Parking Map',
-              action: 'Area A · $_openSpaces available',
-            ),
-            SizedBox(height: 10),
-            _MapCard(),
-            SizedBox(height: 12),
-            _PassValidCard(),
-          ],
+        const SizedBox(height: 22),
+
+        const DriverSectionHeader(title: 'Assignment Overview'),
+        const SizedBox(height: 12),
+
+        const _AssignmentSummaryCard(),
+        const SizedBox(height: 22),
+
+        const DriverSectionHeader(
+          title: 'Parking Area Map',
+          action: 'P-1',
         ),
+        const SizedBox(height: 12),
+
+        const _MapCard(),
+        const SizedBox(height: 22),
+
+        const DriverSectionHeader(title: 'Vehicle Pass Information'),
+        const SizedBox(height: 12),
+
+        const _PassValidCard(),
       ],
     );
   }
 }
 
-/// Dark blue card: assigned area, slot number and pass.
-class _AssignmentCard extends StatelessWidget {
-  const _AssignmentCard();
+// ---------------------------------------------------------------------------
+// ASSIGNMENT SUMMARY
+// ---------------------------------------------------------------------------
+
+class _AssignmentSummaryCard extends StatelessWidget {
+  const _AssignmentSummaryCard();
 
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.all(14),
+      width: double.infinity,
+      padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
         color: AppColors.navy,
         borderRadius: BorderRadius.circular(18),
       ),
       child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              DriverIconBox(
-                icon: Icons.local_parking,
-                iconColor: Colors.white,
-                backgroundColor: Colors.white.withValues(alpha: 0.12),
-                size: 38,
+              Container(
+                width: 44,
+                height: 44,
+                decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: const Icon(
+                  Icons.local_parking,
+                  color: Colors.white,
+                  size: 23,
+                ),
               ),
               const SizedBox(width: 12),
               const Expanded(
@@ -107,41 +127,79 @@ class _AssignmentCard extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'ASSIGNED PARKING AREA',
+                      'YOUR ASSIGNED AREA',
                       style: TextStyle(
+                        color: Colors.white70,
                         fontSize: 10,
                         fontWeight: FontWeight.w600,
-                        letterSpacing: 0.8,
-                        color: Colors.white70,
+                        letterSpacing: 1,
                       ),
                     ),
-                    SizedBox(height: 2),
+                    SizedBox(height: 3),
                     Text(
                       _areaName,
                       style: TextStyle(
-                        fontSize: 20,
-                        fontWeight: FontWeight.w600,
                         color: Colors.white,
+                        fontSize: 23,
+                        fontWeight: FontWeight.w700,
                       ),
                     ),
                   ],
                 ),
               ),
-              const StatusChip(label: 'ACTIVE', kind: StatusKind.success),
+              const StatusChip(
+                label: 'ACTIVE',
+                kind: StatusKind.success,
+              ),
             ],
+          ),
+          const SizedBox(height: 20),
+          Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: Colors.white.withValues(alpha: 0.08),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Row(
+              children: [
+                const Expanded(
+                  child: _AssignmentDetail(
+                    label: 'Assigned Parking Slot',
+                    value: _parkingNumber,
+                    icon: Icons.local_parking_outlined,
+                  ),
+                ),
+                Container(
+                  width: 1,
+                  height: 42,
+                  color: Colors.white24,
+                ),
+                const SizedBox(width: 14),
+                const Expanded(
+                  child: _AssignmentDetail(
+                    label: 'Vehicle Pass',
+                    value: _passName,
+                    icon: Icons.badge_outlined,
+                  ),
+                ),
+              ],
+            ),
           ),
           const SizedBox(height: 14),
           const Row(
             children: [
-              Expanded(
-                child: _InfoBox(
-                  label: 'Assigned Parking No.',
-                  value: _parkingNumber,
-                ),
+              Icon(
+                Icons.location_on_outlined,
+                size: 15,
+                color: Colors.white70,
               ),
-              SizedBox(width: 10),
-              Expanded(
-                child: _InfoBox(label: 'Vehicle Pass', value: _passName),
+              SizedBox(width: 5),
+              Text(
+                _locationName,
+                style: TextStyle(
+                  color: Colors.white70,
+                  fontSize: 12,
+                ),
               ),
             ],
           ),
@@ -151,44 +209,55 @@ class _AssignmentCard extends StatelessWidget {
   }
 }
 
-/// Translucent box inside the dark card.
-class _InfoBox extends StatelessWidget {
-  const _InfoBox({required this.label, required this.value});
+class _AssignmentDetail extends StatelessWidget {
+  const _AssignmentDetail({
+    required this.label,
+    required this.value,
+    required this.icon,
+  });
 
   final String label;
   final String value;
+  final IconData icon;
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.08),
-        borderRadius: BorderRadius.circular(10),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            label,
-            style: const TextStyle(fontSize: 11, color: Colors.white70),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            value,
-            style: const TextStyle(
-              fontSize: 15,
-              fontWeight: FontWeight.w600,
-              color: Colors.white,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Icon(icon, size: 13, color: Colors.white70),
+            const SizedBox(width: 5),
+            Expanded(
+              child: Text(
+                label,
+                style: const TextStyle(
+                  color: Colors.white70,
+                  fontSize: 10,
+                ),
+              ),
             ),
+          ],
+        ),
+        const SizedBox(height: 7),
+        Text(
+          value,
+          style: const TextStyle(
+            color: Colors.white,
+            fontSize: 16,
+            fontWeight: FontWeight.w700,
           ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 }
 
-/// White card with the slot map: two rows of slots and an entry lane.
+// ---------------------------------------------------------------------------
+// PARKING MAP
+// ---------------------------------------------------------------------------
+
 class _MapCard extends StatelessWidget {
   const _MapCard();
 
@@ -197,80 +266,143 @@ class _MapCard extends StatelessWidget {
     return Card(
       margin: EdgeInsets.zero,
       child: Padding(
-        padding: const EdgeInsets.all(14),
+        padding: const EdgeInsets.all(16),
         child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Row(
+            Row(
               children: [
-                Icon(Icons.location_on_outlined,
-                    size: 16, color: AppColors.primary),
-                SizedBox(width: 4),
-                Expanded(
+                const Icon(
+                  Icons.location_on_outlined,
+                  color: AppColors.primary,
+                  size: 18,
+                ),
+                const SizedBox(width: 6),
+                const Expanded(
                   child: Text(
-                    _locationName,
+                    'Parking Area P-1',
                     style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w500,
                       color: AppColors.textPrimary,
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
                     ),
                   ),
                 ),
                 Text(
-                  '$_openSpaces / $_totalSpaces open',
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
+                  '$_openSpaces available',
+                  style: const TextStyle(
                     color: AppColors.success,
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            const _SlotRow(slots: _topRow),
-            const SizedBox(height: 10),
-            // Entry lane between the two rows.
-            const Row(
-              children: [
-                Icon(Icons.arrow_forward, size: 14, color: AppColors.primary),
-                SizedBox(width: 4),
-                Text(
-                  'ENTRY',
-                  style: TextStyle(
-                    fontSize: 11,
+                    fontSize: 12,
                     fontWeight: FontWeight.w700,
-                    color: AppColors.primary,
                   ),
-                ),
-                Expanded(
-                  child: Padding(
-                    padding: EdgeInsets.symmetric(horizontal: 8),
-                    child: Divider(height: 1, color: AppColors.border),
-                  ),
-                ),
-                Text(
-                  'ONE WAY',
-                  style: TextStyle(fontSize: 10, color: AppColors.textMuted),
                 ),
               ],
             ),
-            const SizedBox(height: 10),
-            const _SlotRow(slots: _bottomRow),
-            const SizedBox(height: 14),
-            // Wrap moves a legend item to the next line when there is no room.
-            const SizedBox(
-              width: double.infinity,
-              child: Wrap(
-                spacing: 14,
-                runSpacing: 6,
-                children: [
-                  _LegendItem(color: AppColors.navy, label: 'Your space'),
-                  _LegendItem(color: AppColors.successSoft, label: 'Available'),
-                  _LegendItem(color: AppColors.border, label: 'Occupied'),
-                ],
+            const SizedBox(height: 5),
+            const Text(
+              'Illustrative view of the assigned parking area',
+              style: TextStyle(
+                color: AppColors.textMuted,
+                fontSize: 11,
               ),
             ),
+            const SizedBox(height: 18),
+
+            const _SlotRow(slots: _topRow),
+
+            const SizedBox(height: 13),
+
+            const _EntryLane(),
+
+            const SizedBox(height: 13),
+
+            const _SlotRow(slots: _bottomRow),
+
+            const SizedBox(height: 18),
+
+            const Divider(color: AppColors.border, height: 1),
+
+            const SizedBox(height: 14),
+
+            const Wrap(
+              spacing: 16,
+              runSpacing: 10,
+              children: [
+                _LegendItem(
+                  color: AppColors.navy,
+                  label: 'Your slot',
+                ),
+                _LegendItem(
+                  color: AppColors.successSoft,
+                  label: 'Available',
+                ),
+                _LegendItem(
+                  color: AppColors.border,
+                  label: 'Occupied',
+                ),
+              ],
+            ),
+
+            const SizedBox(height: 18),
+
+            const _AvailabilitySummary(),
           ],
         ),
+      ),
+    );
+  }
+}
+
+class _EntryLane extends StatelessWidget {
+  const _EntryLane();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(
+        horizontal: 12,
+        vertical: 9,
+      ),
+      decoration: BoxDecoration(
+        color: AppColors.background,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: AppColors.border),
+      ),
+      child: const Row(
+        children: [
+          Icon(
+            Icons.arrow_forward,
+            color: AppColors.primary,
+            size: 16,
+          ),
+          SizedBox(width: 7),
+          Text(
+            'ENTRY',
+            style: TextStyle(
+              color: AppColors.primary,
+              fontSize: 10,
+              fontWeight: FontWeight.w700,
+              letterSpacing: 0.8,
+            ),
+          ),
+          Expanded(
+            child: Padding(
+              padding: EdgeInsets.symmetric(horizontal: 10),
+              child: Divider(
+                color: AppColors.border,
+                height: 1,
+              ),
+            ),
+          ),
+          Text(
+            'ONE WAY',
+            style: TextStyle(
+              color: AppColors.textMuted,
+              fontSize: 10,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -304,9 +436,12 @@ class _SlotTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // background, text color, border color for each state
     final (background, foreground, border) = switch (slot.state) {
-      _SlotState.yours => (AppColors.navy, Colors.white, AppColors.navy),
+      _SlotState.yours => (
+          AppColors.navy,
+          Colors.white,
+          AppColors.navy,
+        ),
       _SlotState.available => (
           AppColors.successSoft,
           AppColors.success,
@@ -320,13 +455,12 @@ class _SlotTile extends StatelessWidget {
     };
 
     return Container(
-      height: 46,
+      height: 55,
       decoration: BoxDecoration(
         color: background,
         borderRadius: BorderRadius.circular(8),
         border: Border.all(color: border),
       ),
-      // FittedBox shrinks the icon and text to fit when a tile gets narrow.
       child: Center(
         child: FittedBox(
           fit: BoxFit.scaleDown,
@@ -334,15 +468,28 @@ class _SlotTile extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               if (slot.state == _SlotState.yours)
-                Icon(Icons.directions_car, size: 14, color: foreground),
+                Icon(
+                  Icons.directions_car,
+                  color: foreground,
+                  size: 15,
+                ),
               Text(
                 slot.id,
                 style: TextStyle(
-                  fontSize: 9,
-                  fontWeight: FontWeight.w600,
                   color: foreground,
+                  fontSize: 9,
+                  fontWeight: FontWeight.w700,
                 ),
               ),
+              if (slot.state == _SlotState.yours)
+                const Text(
+                  'YOU',
+                  style: TextStyle(
+                    color: Colors.white70,
+                    fontSize: 8,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
             ],
           ),
         ),
@@ -352,7 +499,10 @@ class _SlotTile extends StatelessWidget {
 }
 
 class _LegendItem extends StatelessWidget {
-  const _LegendItem({required this.color, required this.label});
+  const _LegendItem({
+    required this.color,
+    required this.label,
+  });
 
   final Color color;
   final String label;
@@ -363,63 +513,139 @@ class _LegendItem extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       children: [
         Container(
-          width: 10,
-          height: 10,
+          width: 11,
+          height: 11,
           decoration: BoxDecoration(
             color: color,
-            borderRadius: BorderRadius.circular(2),
+            borderRadius: BorderRadius.circular(3),
           ),
         ),
-        const SizedBox(width: 5),
+        const SizedBox(width: 6),
         Text(
           label,
-          style: const TextStyle(fontSize: 11, color: AppColors.textMuted),
+          style: const TextStyle(
+            color: AppColors.textMuted,
+            fontSize: 11,
+          ),
         ),
       ],
     );
   }
 }
 
-/// "Pass Valid Until" card at the bottom.
+class _AvailabilitySummary extends StatelessWidget {
+  const _AvailabilitySummary();
+
+  @override
+  Widget build(BuildContext context) {
+    final occupancy = _occupiedSpaces / _totalSpaces;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            const Text(
+              'Parking Occupancy',
+              style: TextStyle(
+                color: AppColors.textPrimary,
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            Text(
+              '$_occupiedSpaces / $_totalSpaces occupied',
+              style: const TextStyle(
+                color: AppColors.textMuted,
+                fontSize: 11,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 9),
+        ClipRRect(
+          borderRadius: BorderRadius.circular(10),
+          child: LinearProgressIndicator(
+            value: occupancy,
+            minHeight: 8,
+            backgroundColor: AppColors.border,
+            valueColor: const AlwaysStoppedAnimation<Color>(
+              AppColors.primary,
+            ),
+          ),
+        ),
+        const SizedBox(height: 8),
+        Text(
+          '$_openSpaces parking spaces are currently available.',
+          style: const TextStyle(
+            color: AppColors.textMuted,
+            fontSize: 11,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// VEHICLE PASS VALIDITY
+// ---------------------------------------------------------------------------
+
 class _PassValidCard extends StatelessWidget {
   const _PassValidCard();
 
   @override
   Widget build(BuildContext context) {
-    return const Card(
+    return Card(
       margin: EdgeInsets.zero,
       child: Padding(
-        padding: EdgeInsets.all(14),
+        padding: const EdgeInsets.all(16),
         child: Row(
           children: [
-            DriverIconBox(icon: Icons.event_available_outlined),
-            SizedBox(width: 12),
-            Expanded(
+            const DriverIconBox(
+              icon: Icons.event_available_outlined,
+            ),
+            const SizedBox(width: 13),
+            const Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
                     'Pass Valid Until',
-                    style: TextStyle(fontSize: 11, color: AppColors.textMuted),
+                    style: TextStyle(
+                      color: AppColors.textMuted,
+                      fontSize: 11,
+                    ),
                   ),
-                  SizedBox(height: 2),
+                  SizedBox(height: 4),
                   Text(
                     _passValidUntil,
                     style: TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w600,
                       color: AppColors.textPrimary,
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
                     ),
                   ),
                 ],
               ),
             ),
-            Text(
-              _passCode,
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w700,
-                color: AppColors.primary,
+            Container(
+              padding: const EdgeInsets.symmetric(
+                horizontal: 11,
+                vertical: 8,
+              ),
+              decoration: BoxDecoration(
+                color: AppColors.successSoft,
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: const Text(
+                _passCode,
+                style: TextStyle(
+                  color: AppColors.success,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                ),
               ),
             ),
           ],
