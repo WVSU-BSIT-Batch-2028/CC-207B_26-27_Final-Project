@@ -1,14 +1,15 @@
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { Link } from "react-router-dom";
-import { MAX_QUESTION, type Citation, type GuideAnswer, type Lang } from "../../../supabase/functions/ai-guide/logic";
-import { GuideUnavailable } from "../../lib/guideClient";
+import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
+import { Link, useNavigate } from "react-router-dom";
+import { MAX_QUESTION, type Citation, type ConversationContext, type Lang, type LanguageChoice } from "../../../supabase/functions/ai-guide/logic";
+import { GuideUnavailable, type GuideResult } from "../../lib/guideClient";
 import { I, W, enc, useWF } from "../core";
 import { BUNDLED_ROOMS } from "../data/roomDirectory";
+import "./askChat.css";
 
 const suggestions: Record<Lang, string[]> = {
-  en: ["Where is the Registrar?", "Where is QH 1?", "How do I request a transcript?"],
-  tl: ["Saan ang Registrar?", "Saan ang QH 1?", "Paano ako hihingi ng transcript?"],
-  hil: ["Diin ang Registrar?", "Diin ang QH 1?", "Paano ako makapangayo sang transcript?"],
+  en: ["Where is the Registrar?", "Where is QH 1?", "Where is CICT Building?"],
+  tl: ["Saan ang Registrar?", "Saan ang QH 1?", "Saan ang CICT Building?"],
+  hil: ["Diin ang Registrar?", "Diin ang QH 1?", "Diin ang CICT Building?"],
 };
 
 function destination(citation: Citation): string | null {
@@ -29,45 +30,132 @@ function failureMessage(error: GuideUnavailable) {
   return "The AI Guide couldn’t load an answer. You can retry or browse the directory.";
 }
 
+const sourceKind = {
+  place: { icon: "pin", label: "Campus location" },
+  faculty: { icon: "user", label: "Faculty profile" },
+  process: { icon: "list", label: "University process" },
+};
+const floorLabels = { en: "Floor", tl: "Palapag", hil: "Andana" };
+
+function SourceCard({ citation, lang }: { citation: Citation; lang: Lang }) {
+  const id = useId();
+  const to = destination(citation);
+  const { icon, label } = sourceKind[citation.type];
+  const details = [citation.location, citation.floor === undefined ? undefined : `${floorLabels[lang]} ${citation.floor}`]
+    .filter(Boolean).join(" · ");
+  const content = <>
+    <span className="live-chat-source-icon"><I n={icon} /></span>
+    <span className="live-chat-source-text">
+      <span className="live-chat-source-kind">{label}</span>
+      <strong id={id}>{citation.label}</strong>
+      {details && <span id={`${id}-details`} className="live-chat-source-detail">{details}</span>}
+    </span>
+    {to && <I n="chev" />}
+  </>;
+  return to
+    ? <Link className="live-chat-source" to={to} aria-labelledby={id} aria-describedby={details ? `${id}-details` : undefined}>{content}</Link>
+    : <div className="live-chat-source">{content}</div>;
+}
+
+function AnswerStatus({ value }: { value: GuideResult }) {
+  const status = !value.grounded ? "Insufficient evidence" : value.answerMode === "ai" ? "AI-assisted answer" :
+    value.answerMode === "records" ? (value.fallbackReason ? "AI unavailable · Verified records only" : "Verified records only") : "Verified answer";
+  return <p className={`live-chat-state ${!value.grounded ? "is-insufficient" : value.answerMode === "ai" ? "is-ai" : ""}`}>
+    <I n={!value.grounded ? "info" : value.answerMode === "ai" ? "ask" : "check"} />{status}
+  </p>;
+}
+
 type Result =
   | { phase: "loading" }
-  | { phase: "done"; value: GuideAnswer }
+  | { phase: "done"; value: GuideResult }
   | { phase: "error"; error: GuideUnavailable };
+type Turn = { id: number; question: string; lang: LanguageChoice; context?: ConversationContext; result: Result };
 
 export function LiveAskSheet({ back, under }: { back: string; under: ReactNode }) {
   const { services: { askGuide } } = useWF();
-  const [lang, setLang] = useState<Lang>("en");
+  const navigate = useNavigate();
+  const [lang, setLang] = useState<LanguageChoice>("auto");
   const [input, setInput] = useState("");
-  const [question, setQuestion] = useState("");
-  const [result, setResult] = useState<Result | null>(null);
-  const [waiting, setWaiting] = useState(false);
+  const [turns, setTurns] = useState<Turn[]>([]);
+  const [cooldown, setCooldown] = useState(0);
   const request = useRef<AbortController | null>(null);
-  const retryAfter = result?.phase === "error" ? result.error.retryAfter : 0;
+  const nextId = useRef(0);
+  const history = useRef<HTMLDivElement>(null);
+  const dialog = useRef<HTMLDivElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const composer = useRef<HTMLTextAreaElement>(null);
+  const latest = turns.at(-1);
+  const waiting = cooldown > 0;
+  const blocked = waiting && latest?.result.phase === "error";
+  const loading = turns.some(({ result }) => result.phase === "loading");
   useEffect(() => () => request.current?.abort(), []);
   useEffect(() => {
-    if (!retryAfter) return;
-    const timer = window.setTimeout(() => setWaiting(false), retryAfter * 1000);
+    const opener = document.activeElement;
+    heading.current?.focus({ preventScroll: true });
+    const panel = dialog.current;
+    const viewport = window.visualViewport;
+    function fitViewport() {
+      if (!viewport || !panel) return;
+      // A mobile keyboard can shrink the visible viewport without resizing the layout viewport.
+      panel.style.setProperty("--chat-viewport", `${viewport.height}px`);
+      panel.style.setProperty("--chat-occluded", `${Math.max(0, window.innerHeight - viewport.height - viewport.offsetTop)}px`);
+    }
+    fitViewport();
+    viewport?.addEventListener("resize", fitViewport);
+    viewport?.addEventListener("scroll", fitViewport);
+    return () => {
+      viewport?.removeEventListener("resize", fitViewport);
+      viewport?.removeEventListener("scroll", fitViewport);
+      if (opener instanceof HTMLElement && opener.isConnected) opener.focus({ preventScroll: true });
+    };
+  }, []);
+  useEffect(() => {
+    if (!cooldown) return;
+    const timer = window.setTimeout(() => setCooldown(0), Math.max(0, cooldown - Date.now()));
     return () => window.clearTimeout(timer);
-  }, [result, retryAfter]);
+  }, [cooldown]);
+  useEffect(() => {
+    if (history.current) history.current.scrollTop = history.current.scrollHeight;
+  }, [turns]);
 
-  async function ask(value: string) {
+  async function ask(value: string, retry?: Turn) {
     const q = value.trim();
-    if (!askGuide || !q || q.length > MAX_QUESTION || request.current || waiting) return;
+    if (!askGuide || !q || q.length > MAX_QUESTION || request.current || blocked || (retry && waiting)) return;
     const controller = new AbortController();
     request.current = controller;
-    setQuestion(q);
-    setResult({ phase: "loading" });
+    const previous = turns.filter(({ result }) => result.phase === "done").at(-1);
+    const turn: Turn = retry ?? {
+      id: nextId.current++, question: q, lang, result: { phase: "loading" },
+      context: previous?.result.phase === "done" ? previous.result.value.context : undefined,
+    };
+    const update = (result: Result) => setTurns((all) => all.map((entry) => entry.id === turn.id ? { ...turn, result } : entry));
+    if (retry) update({ phase: "loading" });
+    else {
+      setTurns((all) => [...all, turn]);
+      setInput("");
+    }
     try {
-      const answer = await askGuide(q, lang, controller.signal);
-      if (!controller.signal.aborted) setResult({ phase: "done", value: answer });
+      const answer = await askGuide(q, turn.lang, controller.signal, turn.context);
+      if (!controller.signal.aborted) {
+        if (answer.retryAfter) setCooldown(Date.now() + answer.retryAfter * 1000);
+        update({ phase: "done", value: answer });
+      }
     } catch (reason) {
       if (controller.signal.aborted) return;
       const error = reason instanceof GuideUnavailable ? reason : new GuideUnavailable("network");
-      setWaiting(error.retryAfter > 0);
-      setResult({ phase: "error", error });
+      if (error.retryAfter) setCooldown(Date.now() + error.retryAfter * 1000);
+      update({ phase: "error", error });
     } finally {
-      request.current = null;
+      if (request.current === controller) request.current = null;
     }
+  }
+
+  function reset() {
+    request.current?.abort();
+    request.current = null;
+    setTurns([]);
+    setInput("");
+    heading.current?.focus({ preventScroll: true });
   }
 
   function submit(event: FormEvent<HTMLFormElement>) {
@@ -75,56 +163,97 @@ export function LiveAskSheet({ back, under }: { back: string; under: ReactNode }
     void ask(input);
   }
 
+  function panelKeys(event: KeyboardEvent<HTMLDivElement>) {
+    if (event.key === "Escape" && !event.defaultPrevented && !event.nativeEvent.isComposing) {
+      event.preventDefault();
+      void navigate(back);
+    }
+    if (event.key !== "Tab") return;
+    const items = Array.from(event.currentTarget.querySelectorAll<HTMLElement>(
+      'a[href], button:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex="0"]',
+    ));
+    const [first] = items;
+    const last = items.at(-1);
+    if (event.shiftKey && (document.activeElement === first || !items.includes(document.activeElement as HTMLElement))) {
+      event.preventDefault();
+      last?.focus();
+    } else if (!event.shiftKey && document.activeElement === last) {
+      event.preventDefault();
+      first?.focus();
+    }
+  }
+
   return <>
     {under}
-    <Link className="scrim ask-scrim" to={back} aria-label="Close AI Guide" />
-    <div className="sheet ask-sheet" role="dialog" aria-modal="true" aria-label="Ask WayFinder">
-      <div className="ask-head">
-        <span className="ask-badge"><I n="ask" /></span>
-        <h2 className="h2 grow">Ask WayFinder</h2>
-        <Link className="icon-btn" to={back} aria-label="Close"><I n="x" /></Link>
+    <Link className="scrim ask-scrim" to={back} aria-label="Close AI Guide" tabIndex={-1} />
+    <div ref={dialog} className="sheet ask-sheet live-chat" role="dialog" aria-modal="true" aria-label="Ask WayFinder" onKeyDown={panelKeys}>
+      <div className="live-chat-head">
+        <span className="live-chat-brand"><I n="ask" /></span>
+        <h2 ref={heading} tabIndex={-1} className="h2 grow">Ask WayFinder</h2>
+        {turns.length > 0 && <button type="button" className="live-chat-tool" onClick={reset} aria-label="New conversation" title="New conversation"><I n="plus" /></button>}
+        <Link className="live-chat-tool" to={back} aria-label="Close"><I n="x" /></Link>
       </div>
-      {!askGuide ? <p className="body" role="status">The AI Guide requires a Supabase connection.</p> : <>
-        <p className="small">Ask about public campus information. Keep personal details out of your question.</p>
-        <label className="small row" style={{ gap: 8, marginBlock: 12 }}>
+      {askGuide && <div className="live-chat-toolbar">
+        <label>
           Answer language
-          <select value={lang} disabled={result?.phase === "loading"} onChange={(event) => setLang(event.target.value as Lang)}>
+          <select value={lang} disabled={loading} onChange={(event) => setLang(event.target.value as LanguageChoice)}>
+            <option value="auto">Automatic</option>
             <option value="en">English</option>
             <option value="tl">Filipino</option>
             <option value="hil">Hiligaynon</option>
           </select>
         </label>
-        {!result && <div className="ask-list">{suggestions[lang].map((q) =>
-          <button key={q} className="ask-q" type="button" onClick={() => void ask(q)}><span>{q}</span><I n="arrow" /></button>
-        )}</div>}
-        <form className="field ask-field" onSubmit={submit}>
-          <input value={input} onChange={(event) => setInput(event.target.value)} maxLength={MAX_QUESTION}
-            placeholder="Ask about a place, faculty member or process" aria-label="Campus question" />
-          <button className="icon-btn" type="submit" aria-label="Send" disabled={!input.trim() || waiting || result?.phase === "loading"}><I n="arrow" /></button>
-        </form>
-      </>}
-      {result && <div className="stack gap-12" style={{ marginBlock: 12 }}>
-        <p className="bubble me">{question}</p>
-        {result.phase === "loading" && <p role="status" className="body">Checking verified campus records…</p>}
-        {result.phase === "error" && <div className="answer stack gap-12">
-          <p className="body" role="alert">{failureMessage(result.error)}</p>
-          {result.error.reason !== "private-question" &&
-            <button type="button" className="btn outline" disabled={waiting} onClick={() => void ask(question)}>
-              {waiting ? "Retry after the cooldown" : "Retry"}
-            </button>}
-        </div>}
-        {result.phase === "done" && <article className="answer stack gap-12" aria-live="polite">
-          <p className="body" lang={result.value.lang === "tl" ? "fil" : result.value.lang} style={{ whiteSpace: "pre-line" }}>{result.value.answer}</p>
-          {result.value.grounded ? <ul className="stack gap-8" aria-label="Verified sources">
-            {result.value.citations.map((citation) => {
-              const to = destination(citation);
-              return <li key={`${citation.type}:${citation.id}`}>
-                {to ? <Link className="link" to={to}>{citation.label}</Link> : <span className="small">{citation.label}</span>}
-              </li>;
-            })}
-          </ul> : <Link className="link" to="/directory">Browse the directory</Link>}
-        </article>}
       </div>}
+      <div ref={history} className="live-chat-history" tabIndex={0} role="log" aria-label="Conversation history">
+        {!askGuide && <p role="status">The AI Guide requires a Supabase connection.</p>}
+        {askGuide && !turns.length && <div className="live-chat-empty">
+          <h3>What can I help you find?</h3>
+          <p>Ask about public campus information. Keep personal details out of your question.</p>
+          <div className="live-chat-suggestions">{suggestions[lang === "auto" ? "en" : lang].map((q, index) =>
+            <button key={q} type="button" onClick={() => { history.current?.focus({ preventScroll: true }); void ask(q); }}>
+              <I n={index === 0 ? "pin" : index === 1 ? "door" : "bldg"} /><span>{q}</span><I n="chev" />
+            </button>
+          )}</div>
+        </div>}
+        {turns.map((turn) => {
+          const { question, result } = turn;
+          return <div key={turn.id} className="live-chat-turn">
+          <p className="live-chat-question"><span className="live-chat-sr">You: </span>{question}</p>
+          {result.phase === "loading" && <p role="status" className="live-chat-reply live-chat-loading"><span aria-hidden="true" />Checking verified campus records…</p>}
+          {result.phase === "error" && <div className="live-chat-reply is-error">
+            <p role="alert"><I n="alert" />{failureMessage(result.error)}</p>
+            {result.error.reason !== "private-question" &&
+              <button type="button" className="live-chat-retry" disabled={waiting || loading} onClick={() => void ask(question, turn)}>
+                {waiting ? "Retry after the cooldown" : "Retry"}
+              </button>}
+          </div>}
+          {result.phase === "done" && <article className="live-chat-reply" aria-label="WayFinder answer">
+            <AnswerStatus value={result.value} />
+            <p className="live-chat-copy" lang={result.value.lang === "tl" ? "fil" : result.value.lang}>{result.value.answer}</p>
+            {result.value.grounded ? <ul className="live-chat-sources" aria-label="Verified sources">
+              {result.value.citations.map((citation) => <li key={`${citation.type}:${citation.id}`}>
+                <SourceCard citation={citation} lang={result.value.lang} />
+              </li>)}
+            </ul> : <Link className="live-chat-retry" to="/directory">Browse the directory <I n="chev" /></Link>}
+            {result.value.fallbackReason &&
+              <button type="button" className="live-chat-retry" disabled={waiting || loading} onClick={() => void ask(question, turn)}>
+                {waiting ? "Retry after the cooldown" : "Retry AI answer"}
+              </button>}
+          </article>}
+          </div>;
+        })}
+      </div>
+      {askGuide && <form className="live-chat-composer" onSubmit={submit}>
+        <textarea ref={composer} rows={1} value={input} onChange={(event) => setInput(event.target.value)} maxLength={MAX_QUESTION}
+          placeholder="Ask about campus…" aria-label="Campus question"
+          onKeyDown={(event) => {
+            if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+              event.preventDefault();
+              void ask(input);
+            }
+          }} />
+        <button type="submit" aria-label="Send" title="Send" disabled={!input.trim() || blocked || loading}><I n="arrow" /></button>
+      </form>}
     </div>
   </>;
 }

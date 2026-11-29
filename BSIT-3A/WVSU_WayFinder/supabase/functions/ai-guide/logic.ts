@@ -1,92 +1,73 @@
 // Shared response types and pure retrieval/grounding rules.
 export type Lang = "en" | "tl" | "hil";
+export type LanguageChoice = Lang | "auto";
 export type SourceType = "place" | "process" | "faculty";
-export interface Citation { type: SourceType; id: string; label: string }
-export interface GuideAnswer { answer: string; lang: Lang; citations: Citation[]; grounded: boolean }
-export interface Evidence extends Citation {
-  terms?: string[];
-  roomCode?: string;
-  publicText: Record<Lang, string>;
+export interface Citation { type: SourceType; id: string; label: string; location?: string; floor?: number }
+export type Intent = "lookup" | "location" | "identity" | "requirements" | "procedure";
+export interface ConversationContext {
+  intent: Intent;
+  choices: boolean;
+  refs: Pick<Citation, "type" | "id">[];
+  lang?: Lang;
 }
+export type FallbackReason = "provider_timeout" | "provider_unavailable" | "invalid_output" | "rate_limited";
+export interface GuideAnswer {
+  answer: string;
+  lang: Lang;
+  citations: Citation[];
+  grounded: boolean;
+  answerMode?: "ai" | "records";
+  fallbackReason?: FallbackReason;
+  context?: ConversationContext;
+}
+interface Located { parent?: string; parentId?: string; floor?: number; qualifierAliases?: string[] }
+export type Evidence =
+  | (Citation & Located & { type: "place"; kind: string; shortName?: string; aliases?: string[];
+      roomCode?: string; roomLabel?: string; hasMapLocation?: boolean })
+  | (Citation & Located & { type: "faculty"; position?: string; college?: string; office?: string })
+  | (Citation & { type: "process"; summary?: string; before?: string; requirements: string[]; steps: string[] });
 
 export const MAX_QUESTION = 500;
 export const isLang = (x: unknown): x is Lang => x === "en" || x === "tl" || x === "hil";
 export const isObject = (value: unknown): value is Record<string, unknown> =>
   Boolean(value && typeof value === "object" && !Array.isArray(value));
 
+export function readContext(value: unknown): ConversationContext | undefined {
+  if (!isObject(value) || !Object.keys(value).every((key) => ["intent", "choices", "refs", "lang"].includes(key)) ||
+    (Object.hasOwn(value, "lang") && !isLang(value.lang)) || typeof value.choices !== "boolean" ||
+    typeof value.intent !== "string" || !["lookup", "location", "identity", "requirements", "procedure"].includes(value.intent) ||
+    !Array.isArray(value.refs) || value.refs.length < 1 || value.refs.length > 3) return;
+  const refs = value.refs;
+  if (!refs.every((ref) => isObject(ref) && Object.keys(ref).length === 2 &&
+    (ref.type === "place" || ref.type === "faculty" || ref.type === "process") &&
+    typeof ref.id === "string" && /^[a-zA-Z0-9_-]{1,250}$/.test(ref.id))) return;
+  if (new Set(refs.map((ref) => `${ref.type}:${ref.id}`)).size !== refs.length) return;
+  return { intent: value.intent as Intent, choices: value.choices, refs, ...(isLang(value.lang) && { lang: value.lang }) } as ConversationContext;
+}
+
 const STOP = new Set((
   "the a an is are where what how do does i my to of in on at for and or can find get go please tell me about " +
   "saan ang ng sa mga ko ako paano po ba makikita makuha dito doon ano sang diin kag kun paagi ako ka nimo asa " +
   "campus wvsu university room classroom code floor level step year building office place map location faculty teacher professor process"
 ).split(" "));
-const normalize = (s: string) => s.toLowerCase().normalize("NFKD").replace(/\p{M}/gu, "").replace(/[^a-z0-9]+/g, " ").trim();
-const compact = (s: string) => normalize(s).replace(/ /g, "");
+export const normalize = (s: string) => s.toLowerCase().normalize("NFKD").replace(/\p{M}/gu, "").replace(/[^a-z0-9]+/g, " ").trim();
 
 export function keywords(q: string): string[] {
   return [...new Set(normalize(q).split(" ").filter((w) => w.length >= 2 && !STOP.has(w)))];
 }
 
-export function pickContext(records: Evidence[], q: string) {
-  const question = normalize(q);
-  const terms = keywords(q);
-  const codes = [...question.matchAll(/\b([a-z]{1,6})\s?(\d{1,4}[a-z]?)\b/g)]
-    .filter((match) => !STOP.has(match[1]))
-    .map((match) => compact(match[0]));
-  if (codes.length) {
-    const matches = records.filter((r) => r.roomCode && codes.includes(compact(r.roomCode)));
-    // Do not offer another room from the same building when any requested code is absent.
-    if (!codes.every((code) => matches.some((r) => compact(r.roomCode!) === code))) return [];
-    return matches.slice(0, 6);
-  }
-  if (!terms.length) return [];
-  return records.map((record) => {
-    const names = normalize([record.label, ...(record.terms ?? [])].join(" "));
-    const title = normalize(record.label);
-    const nameTokens = new Set(names.split(" "));
-    const detail = new Set(normalize(record.publicText.en).split(" "));
-    const score = terms.reduce((n, word) => n + (nameTokens.has(word) ? 5 : detail.has(word) ? 1 : 0), 0)
-      + (title.length > 2 && ` ${question} `.includes(` ${title} `) ? 8 : 0);
-    return { record, score };
-  }).filter((item) => item.score > 0)
-    .sort((a, b) => b.score - a.score || a.record.label.localeCompare(b.record.label))
-    .slice(0, 6).map(({ record }) => record);
-}
-
-export const noEvidence: Record<Lang, string> = {
-  en: "I couldn’t find enough verified WVSU information to answer that.",
-  tl: "Wala akong nahanap na sapat na beripikadong impormasyon mula sa WVSU para masagot iyan.",
-  hil: "Wala ako sing nakita nga bastante nga napamatud-an nga impormasyon halin sa WVSU para masabat ina.",
-};
-const intro: Record<Lang, string> = {
-  en: "From verified WVSU records",
-  tl: "Mula sa mga beripikadong tala ng WVSU",
-  hil: "Halin sa napamatud-an nga mga rekord sang WVSU",
-};
-
-export function requestContext(records: Evidence[], q: string, lang: Lang) {
-  return {
-    question: q,
-    sources: records.map((record, index) => ({
-      ref: String(index + 1),
-      type: record.type,
-      label: record.label,
-      facts: record.publicText[lang],
-    })),
-  };
-}
-
-// The model can select records but cannot supply any text, labels, URLs, or claims for the user.
-export function renderAnswer(selection: unknown, records: Evidence[], lang: Lang): GuideAnswer {
-  const empty = { answer: noEvidence[lang], lang, grounded: false, citations: [] };
-  if (!isObject(selection) || !Array.isArray(selection.refs) || selection.refs.length > 3) return empty;
-  const allowed = new Map(records.map((record, i) => [String(i + 1), record]));
-  if (!selection.refs.every((ref) => typeof ref === "string" && allowed.has(ref))) return empty;
-  const selected = [...new Set<string>(selection.refs)].map((ref) => allowed.get(ref)!);
-  if (!selected.length) return empty;
-  return {
-    answer: [intro[lang], ...selected.map((record) => `${record.label}\n${record.publicText[lang]}`)].join("\n\n"),
-    lang,
-    grounded: true,
-    citations: selected.map(({ type, id, label }) => ({ type, id, label })),
-  };
+export function detectLanguage(q: string, previous?: Lang): Lang {
+  const normalized = normalize(q);
+  const words = new Set(normalized.split(" "));
+  const score = (markers: string[]) => markers.filter((word) => words.has(word)).length;
+  const hil = score(["diin", "sang", "sing", "kag", "ara", "indi", "makadto", "kadto", "pakadto",
+    "subong", "maayo", "sin-o", "sin", "gid", "bala", "makapangayo", "ginatawag", "kinahanglan"]) +
+    Number(words.has("diin")) + Number(words.has("sang"));
+  const tl = score(["saan", "nasaan", "sino", "po", "yung", "iyong", "nito", "makikita", "pupunta", "pumunta",
+    "magpunta", "hihingi", "humingi", "kailangan", "matatagpuan", "pwede", "puwede"]) + Number(words.has("saan") || words.has("nasaan"));
+  if (hil || tl) return hil >= tl ? "hil" : "tl";
+  if (/\b(?:where|what|which|who|how)\b/.test(normalized) &&
+    !/\b(?:ano|nga|ang|sa|ba|eto|ito|iyan|ina|ini)\b/.test(normalized)) return "en";
+  if (previous) return previous;
+  return score(["paano", "ano", "ba", "kung", "pwede"]) ? "tl" : "en";
 }
