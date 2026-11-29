@@ -1,6 +1,7 @@
 // Campus building polygons from the team's MapTiler "Wayfinder" dataset, fetched directly from
 // MapTiler Data so edits published there show up on reload without republishing the map style.
 // Pure helpers so tapping, naming and camera logic can be unit-tested without WebGL.
+import { appMode } from "../../config/runtimeMode";
 
 /** The MapTiler Data dataset that holds the WVSU building polygons. */
 export const CAMPUS_DATASET_ID = "01a202a4-e7ef-7779-876d-014e0ffe2b35";
@@ -34,6 +35,7 @@ let pending: Promise<CampusCollection | null> | null = null;
  * tries again; a reload always fetches the live dataset afresh.
  */
 export function campusDatasetOnce(key: string = import.meta.env.VITE_MAPTILER_KEY ?? ""): Promise<CampusCollection | null> {
+  if (appMode === "demo") return Promise.resolve(null);
   if (!pending) {
     pending = loadCampusDataset(key);
     void pending.then((fc) => { if (!fc) pending = null; });

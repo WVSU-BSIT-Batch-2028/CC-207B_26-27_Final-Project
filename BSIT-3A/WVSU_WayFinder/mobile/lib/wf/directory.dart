@@ -4,6 +4,8 @@ import 'package:go_router/go_router.dart';
 import 'package:flutter/services.dart';
 
 import 'core.dart';
+import 'demo/ask.dart';
+import 'unavailable.dart';
 import 'faculty.dart';
 import 'map_catalog.dart';
 import 'ui.dart';
@@ -40,6 +42,10 @@ class _ProcCard extends StatelessWidget {
 /// Official WVSU links: the app has no browser plugin, so the link is copied for the student to open.
 Future<void> openUrl(BuildContext context, String url) async {
   final s = context.wf;
+  if (s.demo) {
+    s.showToast('External links and calls are available in Live Mode.');
+    return;
+  }
   await Clipboard.setData(ClipboardData(text: url.replaceFirst('tel:', '')));
   s.showToast(url.startsWith('tel:') ? 'Number copied: **${url.substring(4)}**' : 'Link copied. Paste it in your browser.');
 }
@@ -57,6 +63,7 @@ class _DirState extends State<DirectoryScreen> {
   @override
   Widget build(BuildContext context) {
     final s = context.wf, d = s.data, tab = widget.tab, raw = widget.q, q = raw.trim().toLowerCase();
+    final processes = d.processes.entries.where((e) => s.processFor(e.key) != null);
     bool officeMatch(Map o) => q.isEmpty || [o['name'], d.places[o['place']]['name'], ...(d.places[o['place']]['aka'] as List? ?? []), ...(o['keywords'] as List? ?? [])].join(' ').toLowerCase().contains(q);
     bool procMatch(Map pr) => q.isEmpty || [pr['title'], ...(pr['keywords'] as List)].join(' ').toLowerCase().contains(q);
     Widget noResults(String kind) { final other = kind == 'office' ? 'buildings' : 'offices';
@@ -64,7 +71,7 @@ class _DirState extends State<DirectoryScreen> {
         Wrap(spacing: 8, children: [Btn('Search $other', kind: BK.outline, small: true, onTap: () => context.replace('/directory?tab=$other&q=${enc(q)}')), Btn('Ask WayFinder', kind: BK.outline, small: true, onTap: () => openAsk(context))])])); }
     final content = <Widget>[];
     if (tab == 'offices') {
-      final hits = d.offices.entries.where((e) => officeMatch(e.value as Map)).toList(), procHits = q.isEmpty ? <MapEntry<String, dynamic>>[] : d.processes.entries.where((e) => procMatch(e.value as Map)).toList();
+      final hits = d.offices.entries.where((e) => officeMatch(e.value as Map)).toList(), procHits = q.isEmpty ? <MapEntry<String, dynamic>>[] : processes.where((e) => procMatch(e.value as Map)).toList();
       final byPlace = <String, List<MapEntry<String, dynamic>>>{}; for (final e in hits) { byPlace.putIfAbsent(e.value['place'] as String, () => []).add(e); }
       if (hits.isEmpty) { content.add(noResults('office')); }
       byPlace.forEach((pid, list) { final pl = d.places[pid], fl = list.map((e) => e.value['floor']).whereType<int>().toSet().toList()..sort();
@@ -77,7 +84,7 @@ class _DirState extends State<DirectoryScreen> {
         Container(padding: const EdgeInsets.all(14), color: const Color(0xFFFFF8E8), child: const Row(children: [Icon(Ic.list, color: C.navy2), SizedBox(width: 12), Text('Related process', style: T.h3)])),
         for (final e in procHits) Row2(title: e.value['title'] as String, sub: '${d.offices[e.value['office']]['name']} · ${(e.value['steps'] as List).length} steps', to: '/directory/process/${e.key}')]))); }
     }
-    if (tab == 'processes') { final list = d.processes.entries.where((e) => procMatch(e.value as Map)).toList(); content.addAll(list.isEmpty ? [noResults('process')] : [for (final e in list) Padding(padding: const EdgeInsets.only(bottom: 12), child: _ProcCard(e.key, e.value as Map))]); }
+    if (tab == 'processes') { final list = processes.where((e) => procMatch(e.value as Map)).toList(); content.addAll(list.isEmpty ? [noResults('process')] : [for (final e in list) Padding(padding: const EdgeInsets.only(bottom: 12), child: _ProcCard(e.key, e.value as Map))]); }
     if (tab == 'buildings') {
       final rows = d.places.entries.where((e) => q.isEmpty || [e.value['name'], ...(e.value['aka'] as List? ?? [])].join(' ').toLowerCase().contains(q)).toList()
         ..sort((a, b) { final pa = a.value['photo'] != null ? 1 : 0, pb = b.value['photo'] != null ? 1 : 0; if (pa != pb) return pb - pa; final ba = (a.value['blueprints'] as List? ?? []).isNotEmpty ? 1 : 0, bb = (b.value['blueprints'] as List? ?? []).isNotEmpty ? 1 : 0; if (ba != bb) return bb - ba; return (a.value['name'] as String).compareTo(b.value['name'] as String); });
@@ -147,6 +154,7 @@ class OfficeScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = context.wf, d = s.data, o = d.offices[id] as Map, pl = d.places[o['place']] as Map, chain = o['reportsTo'] as List?;
+    final services = (o['services'] as List? ?? []).whereType<String>().where((id) => s.processFor(id) != null);
     return Screen(tab: s.signed ? Tab4.directory : null, child: Column(children: [TopBar(title: o['name'] as String, backLabel: 'Directory', back: '/directory'),
       Expanded(child: ListView(padding: const EdgeInsets.fromLTRB(20, 0, 20, 110), children: [
         if (pl['photo'] != null) ...[ClipRRect(borderRadius: BorderRadius.circular(20), child: Stack(children: [Image.asset(asset(pl['photo']['src'] as String), height: 170, width: double.infinity, fit: BoxFit.cover),
@@ -155,7 +163,7 @@ class OfficeScreen extends StatelessWidget {
           Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(o['name'] as String, style: T.h1()), const SizedBox(height: 6), Row(children: [const Icon(Ic.pin, size: 18, color: C.goldDeep), const SizedBox(width: 6), Expanded(child: Text(d.where(o), style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: C.body)))])]))]),
         if (o['note'] != null) ...[const SizedBox(height: 16), NoteBox(Text(o['note'] as String))],
         const SizedBox(height: 20), Btn('Show on map', icon: Ic.map, wide: true, to: '/map/place/${o['place']}?office=$id&from=office'),
-        if ((o['services'] as List? ?? []).isNotEmpty) ...[const SizedBox(height: 20), const Text('Services', style: T.h2), const SizedBox(height: 8), for (final sid in o['services'] as List) _ProcCard(sid as String, d.processes[sid] as Map)],
+        if (services.isNotEmpty) ...[const SizedBox(height: 20), const Text('Services', style: T.h2), const SizedBox(height: 8), for (final sid in services) _ProcCard(sid, d.processes[sid] as Map)],
         if (chain != null) ...[const SizedBox(height: 20), Container(decoration: cardDeco(), clipBehavior: Clip.antiAlias, child: Column(children: [
           InkWell(onTap: () => s.update(() => s.orgOpen = !s.orgOpen), child: Padding(padding: const EdgeInsets.all(16), child: Row(children: [Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [const Text('Office reporting structure', style: T.h3), Text('Who the ${o['name']} reports to', style: T.small)])),
             AnimatedRotation(turns: s.orgOpen ? .5 : 0, duration: const Duration(milliseconds: 200), child: const Icon(Ic.caret, color: C.navy2))]))),
@@ -179,7 +187,9 @@ class _ProcState extends State<ProcessScreen> {
   void _goStep(int k) { final c = keys[k]?.currentContext; if (c != null) Scrollable.ensureVisible(c, duration: const Duration(milliseconds: 400), alignment: .3); }
   @override
   Widget build(BuildContext context) {
-    final s = context.wf, d = s.data, id = widget.id, pr = d.processes[id] as Map, o = d.offices[pr['office']] as Map, steps = pr['steps'] as List;
+    final s = context.wf, d = s.data, id = widget.id, pr = s.processFor(id);
+    if (pr == null) return const UnavailableScreen('University process', 'This process guide is unavailable.', back: '/directory?tab=processes');
+    final o = d.offices[pr['office']] as Map, steps = pr['steps'] as List;
     final done = s.procDone[id] ?? [], n = steps.length, stops = procStops(pr), next = nextOf(pr, done);
     void toggle(int k) => s.update(() { final a = s.procDone.putIfAbsent(id, () => []); a.contains(k) ? a.remove(k) : a.add(k); });
     final orderIc = {'ticket': Icons.confirmation_number_outlined, 'door': Icons.door_front_door_outlined, 'pay': Icons.payments_outlined};
@@ -236,24 +246,27 @@ class _ProcState extends State<ProcessScreen> {
 
 /* ---------- 31–32 Ask WayFinder: a sheet over the screen you were on ---------- */
 const _q1 = 'Where is my Wednesday CIT 213 class?';
-void registerAsk() => openAskHandler = (context) => showModalBottomSheet(context: context, isScrollControlled: true, backgroundColor: C.cream, barrierColor: const Color(0x6B131728),
-    shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(28))), builder: (_) => const AskSheet());
+void registerAsk() => openAskHandler = (context) {
+  final demo = context.wf.demo;
+  showModalBottomSheet(context: context, isScrollControlled: true, backgroundColor: C.cream, barrierColor: const Color(0x6B131728),
+    shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(28))), builder: (sheet) => demo
+        ? const AskSheet()
+        : SafeArea(child: Padding(padding: const EdgeInsets.all(20), child: Column(
+            mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+              const Text('Ask WayFinder', style: T.h2),
+              const SizedBox(height: 8),
+              const Text('The AI Guide is not available yet.', style: T.body),
+              const SizedBox(height: 12),
+              Btn('Close', kind: BK.outline, onTap: () => Navigator.of(sheet).pop()),
+            ],
+          ))));
+};
 class AskSheet extends StatefulWidget { const AskSheet({super.key}); @override State<AskSheet> createState() => _AskState(); }
 class _AskState extends State<AskSheet> {
   String? q; final tc = TextEditingController();
-  ({String text, List<(String, String, bool)> actions, String src, String? time, String? room}) answer(WFState s, String q) {
-    final sch = s.saved;
-    if (sch == null) return (text: 'I can answer that once your timetable is saved.', actions: [('Scan timetable', '/scan', true)], src: '', time: null, room: null);
-    if (RegExp('registrar', caseSensitive: false).hasMatch(q)) return (text: 'The Registrar’s Office is on Floor 1 of the Administration Building.', actions: [('Show on map', '/map/place/administration?office=registrar&from=ask', true), ('Open in Directory', '/directory/office/registrar', false)], src: 'From the campus directory', time: null, room: null);
-    if (RegExp('monday', caseSensitive: false).hasMatch(q)) {
-      final items = [for (final x in sch) for (final m in x.m) if (m.day == 1) '${x.code} · ${range(m.start, m.end)} · ${m.room}'], rooms = {for (final x in sch) for (final m in x.m) if (m.day == 1) m.room}.toList();
-      return (text: 'On Monday you’re in ${rooms.length > 1 ? '${rooms.sublist(0, rooms.length - 1).join(', ')} and ${rooms.last}' : rooms.join()}:\n${items.join('\n')}', actions: [('Open Monday', '/schedule?view=week&day=1', true)], src: 'From your saved schedule', time: null, room: null);
-    }
-    final cit = sch.where((x) => x.code == 'CIT 213').firstOrNull ?? sch[1], m = cit.m.length > 1 ? cit.m[1] : cit.m.first;
-    return (text: 'Your Wednesday CIT 213 class is ${range(m.start, m.end)} in ${m.room}, CICT Building.\nThe building is confirmed, but ${m.room}’s exact spot isn’t mapped yet, so the map opens on the CICT Building.',
-      actions: [('Open CICT Building on map', '/map/place/cict-building?room=${enc(m.room)}&from=ask', true), ('View Wednesday meeting', '/class/CIT%20213/1', false)], src: 'From your saved schedule · CIT 213, Wednesday', time: range(m.start, m.end), room: m.room);
-  }
   void go(String to) { Navigator.of(context).pop(); GoRouter.of(context).push(to); }
+  @override
+  void dispose() { tc.dispose(); super.dispose(); }
   @override
   Widget build(BuildContext context) {
     final s = context.wf;
@@ -267,7 +280,7 @@ class _AskState extends State<AskSheet> {
         const SizedBox(height: 6),
         TextField(controller: tc, textInputAction: TextInputAction.send, onSubmitted: (v) { if (v.trim().isNotEmpty) setState(() { q = v.trim(); s.ask.add(q!); }); },
           decoration: fieldDeco('Ask where a class or office is', suffix: IconBtn(Ic.arrow, label: 'Send', onTap: () { if (tc.text.trim().isNotEmpty) setState(() { q = tc.text.trim(); s.ask.add(q!); }); }))),
-      ] else Builder(builder: (_) { final a = answer(s, q!);
+      ] else Builder(builder: (_) { final a = demoAnswer(s, q!);
         return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Row(children: [TextButton.icon(onPressed: () => setState(() => q = null), icon: const Icon(Ic.back, color: C.navy2), label: const Text('Questions', style: TextStyle(fontWeight: FontWeight.w700, color: C.navy2))), const Spacer(), IconBtn(Ic.close, label: 'Close', onTap: () => Navigator.of(context).pop())]),
           Align(alignment: Alignment.centerRight, child: Container(constraints: const BoxConstraints(maxWidth: 300), padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12), decoration: const BoxDecoration(color: C.navy2, borderRadius: BorderRadius.only(topLeft: Radius.circular(20), topRight: Radius.circular(20), bottomLeft: Radius.circular(20), bottomRight: Radius.circular(6))),

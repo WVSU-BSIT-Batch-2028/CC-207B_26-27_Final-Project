@@ -4,7 +4,14 @@ import type { CampusPaths } from "../../lib/types";
 export { catalog };
 export const bundledPaths: CampusPaths = {
   ...catalog.paths,
-  edges: catalog.paths.edges.map((edge) => ({ ...edge, lengthM: edge.lengthM ?? undefined })),
+  nodes: catalog.paths.nodes.map((node) => ({ ...node, landmark: node.landmark ?? undefined })),
+  edges: catalog.paths.edges.map((edge) => ({
+    ...edge,
+    lengthM: edge.lengthM ?? undefined,
+    access: edge.access ?? undefined,
+    wayName: edge.wayName ?? undefined,
+    accessNote: edge.accessNote ?? undefined,
+  })),
   floorPlans: [],
   roomSpots: [],
 };

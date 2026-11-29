@@ -1,12 +1,13 @@
 /* 26–32: Directory page, office page, process page, Ask WayFinder. */
 import { type FormEvent, type ReactNode } from "react";
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { I, Needle, W, asset, enc, range, useWF, type State } from "../core";
+import { I, Needle, W, asset, enc, processForMode, useWF, type State } from "../core";
 import { Bar, LockupBar, Tabs, Toast } from "../ui/chrome";
 import { Silhouette, where } from "./Map";
 import { BUNDLED_ROOMS, TYPE_LABEL, matchRoom, type RoomEntry } from "../data/roomDirectory";
-import { resolveRoom } from "../data/mapCatalog";
+import { answerFor, Q1 } from "../demo/ask";
 import { FacultyList } from "./Faculty";
+import { Unavailable } from "../ui/Unavailable";
 
 /* ---------- process helpers ---------- */
 /** The buildings a process sends you to, in walking order (consecutive steps in one building share a stop). */
@@ -24,7 +25,12 @@ export const shortOf = (oid: string) => W.offices[oid].short || W.offices[oid].n
 export const ProgressBar = ({ done, total, label }: { done: number; total: number; label: string }) => (
   <div className="pbar" role="progressbar" aria-valuemin={0} aria-valuemax={total} aria-valuenow={done} aria-label={label}><span style={{ width: `${(done / total * 100).toFixed(1)}%` }} /></div>
 );
-const Ext = ({ href, label, cls = "link" }: { href: string; label: string; cls?: string }) => <a className={cls} href={href} target="_blank" rel="noopener">{label} <I n="ext" /></a>;
+function Ext({ href, label, cls = "link" }: { href: string; label: string; cls?: string }) {
+  const { demo } = useWF();
+  return demo
+    ? <span className="small">{label} is available in Live Mode.</span>
+    : <a className={cls} href={href} target="_blank" rel="noopener">{label} <I n="ext" /></a>;
+}
 function ProcCard({ id, pr }: { id: string; pr: any }) {
   const { S } = useWF(), d = procDone(S, id).length, n = pr.steps.length, stops = procStops(pr);
   const sub = pr.order ? `Start online, then ${pr.order.slice(1).map((o: string[]) => o[0]).join(" → ")}.` : `${stops.length} buildings: ${stops.map((x) => W.places[x.place].name).join(" → ")}.`;
@@ -38,8 +44,9 @@ const officeMatch = (o: any, q: string) => !q || [o.name, W.places[o.place].name
 
 /* ---------- 26–26C, 29–30 Directory ---------- */
 export function Directory() {
-  const { S } = useWF(), [p] = useSearchParams(), nav = useNavigate(), loc = useLocation();
+  const { S, demo } = useWF(), [p] = useSearchParams(), nav = useNavigate(), loc = useLocation();
   const tab = p.get("tab") || "offices", raw = p.get("q") || "", q = raw.trim().toLowerCase(), signed = S.signed;
+  const processes = Object.entries(W.processes).filter(([id]) => processForMode(id, demo)) as [string, any][];
   const chips: [string, string][] = [["offices", "Offices"], ["rooms", "Rooms"], ["processes", "Processes"], ["buildings", "Buildings"], ["faculty", "Faculty"], ["people", "People"]];
   const noResults = (kind: string) => {
     const other = kind === "office" ? "buildings" : "offices";
@@ -51,7 +58,7 @@ export function Directory() {
   let content: ReactNode = null;
   if (tab === "offices") {
     const hits = Object.entries(W.offices).filter(([, o]) => officeMatch(o, q)) as [string, any][];
-    const procHits = q ? (Object.entries(W.processes) as [string, any][]).filter(([, pr]) => [pr.title, ...pr.keywords].join(" ").toLowerCase().includes(q)) : [];
+    const procHits = q ? processes.filter(([, pr]) => [pr.title, ...pr.keywords].join(" ").toLowerCase().includes(q)) : [];
     const byPlace: Record<string, [string, any][]> = {}; hits.forEach(([id, o]) => (byPlace[o.place] = byPlace[o.place] || []).push([id, o]));
     content = hits.length ? <>
       {Object.entries(byPlace).map(([pid, list]) => { const pl = W.places[pid], floors = [...new Set(list.map(([, o]) => o.floor))].filter(Boolean).sort();
@@ -64,7 +71,7 @@ export function Directory() {
     </> : noResults("office");
   }
   if (tab === "rooms") content = <RoomsTab rooms={BUNDLED_ROOMS} q={raw.trim()} none={() => noResults("room")} />;
-  if (tab === "processes") { const list = (Object.entries(W.processes) as [string, any][]).filter(([, pr]) => !q || [pr.title, ...pr.keywords].join(" ").toLowerCase().includes(q));
+  if (tab === "processes") { const list = processes.filter(([, pr]) => !q || [pr.title, ...pr.keywords].join(" ").toLowerCase().includes(q));
     content = <div className="stack gap-12">{list.length ? list.map(([id, pr]) => <ProcCard key={id} id={id} pr={pr} />) : noResults("process")}</div>; }
   if (tab === "buildings") {
     const rows = (Object.entries(W.places) as [string, any][]).filter(([, pl]) => !q || [pl.name, ...(pl.aka || [])].join(" ").toLowerCase().includes(q));
@@ -85,7 +92,7 @@ export function Directory() {
       <div key={x.name} className="item ppl-row"><span className="ppl-av" aria-hidden="true">{i2[0]}{i2[i2.length - 1]}</span>
         <span className="grow"><span className="h3">{x.name}<span className="ppl-cred">, {x.cred}</span></span><span className="ppl-role">{x.role}</span><span className="small">{x.unit}</span>
           <span className="ppl-ph">{x.phone || "No phone listed"}</span></span>
-        {x.tel && <a className="icon-btn ppl-call" href={`tel:${x.tel}`} aria-label={`Call ${x.name}'s office`}><I n="phone" /></a>}</div>); })}</div>
+        {x.tel && !demo && <a className="icon-btn ppl-call" href={`tel:${x.tel}`} aria-label={`Call ${x.name}'s office`}><I n="phone" /></a>}</div>); })}</div>
       : noResults("person");
   }
   const submit = (e: FormEvent<HTMLFormElement>) => { e.preventDefault(); nav(`/directory?tab=${tab}&q=${enc(String(new FormData(e.currentTarget).get("q") || ""))}`, { replace: true }); };
@@ -128,9 +135,10 @@ function RoomsTab({ rooms, q, none }: { rooms: RoomEntry[]; q: string; none: () 
 
 /* ---------- 27 office page: name, location and map first; services; reporting line ---------- */
 export function Office() {
-  const { id = "" } = useParams(), { S, set } = useWF();
+  const { id = "" } = useParams(), { S, set, demo } = useWF();
   const o = W.offices[id]; if (!o) return <Directory />;
   const pl = W.places[o.place];
+  const services = (o.services as string[] | undefined)?.filter((id) => processForMode(id, demo)) ?? [];
   return (
     <section className={`view${S.signed ? " has-tabs" : ""} office2`}><Bar title={o.name} back="/directory" backLabel="Directory" />
       <div className="scroll" style={{ top: 60 }}><div className="pad stack gap-20" style={{ paddingBottom: 28 }}>
@@ -138,7 +146,7 @@ export function Office() {
         <header className="of-head">{!pl.photo && <Silhouette shape={pl.shape} size={56} />}<div className="grow"><h1 className="h1">{o.name}</h1><p className="of-where"><I n="pin" /><span>{where(o)}</span></p></div></header>
         {o.note && <p className="note info"><I n="info" /><span>{o.note}</span></p>}
         <Link className="btn primary wide" to={`/map/place/${o.place}?office=${id}&from=office`}><I n="map" /> Show on map</Link>
-        {(o.services || []).length > 0 && <section className="stack gap-8"><h2 className="h2">Services</h2>{o.services.map((sid: string) => <ProcCard key={sid} id={sid} pr={W.processes[sid]} />)}</section>}
+        {services.length > 0 && <section className="stack gap-8"><h2 className="h2">Services</h2>{services.map((sid) => <ProcCard key={sid} id={sid} pr={W.processes[sid]} />)}</section>}
         {o.reportsTo && <section className="orgbox">
           <button className="org-head" type="button" aria-expanded={S.orgOpen} aria-controls="orgchain" onClick={() => set((d) => { d.orgOpen = !d.orgOpen; })}><span className="grow"><span className="h3">Office reporting structure</span><span className="small">Who the {o.name} reports to</span></span><I n="caret" cls="ico caret" /></button>
           <div className="org-body" id="orgchain" hidden={!S.orgOpen}><ol className="org-chain">{o.reportsTo.map((n: string, i: number, a: string[]) => <li key={n} className={i === a.length - 1 ? "here" : ""}>{n}</li>)}</ol>
@@ -154,8 +162,9 @@ const STEP_IC: Record<string, ReactNode> = {
   pay: <><rect x="3" y="6" width="18" height="12" rx="2" /><circle cx="12" cy="12" r="2.5" /></>,
 };
 export function Process() {
-  const { id = "" } = useParams(), [p] = useSearchParams(), { S, set } = useWF();
-  const pr = W.processes[id]; if (!pr) return <Directory />;
+  const { id = "" } = useParams(), [p] = useSearchParams(), { S, set, demo } = useWF();
+  const pr = processForMode(id, demo);
+  if (!pr) return <Unavailable title="University process" message="This process guide is unavailable." back="/directory?tab=processes" />;
   const o = W.offices[pr.office], done = procDone(S, id), reading = +(p.get("step") || 0), n = pr.steps.length, stops = procStops(pr), nextStep = nextOf(pr, done);
   const toggle = (k: number) => set((d) => { const a = d.procDone[id] = d.procDone[id] || []; const i = a.indexOf(k); if (i >= 0) a.splice(i, 1); else a.push(k); });
   const stepMap = (st: any, k: number) => `/map/place/${st.place}?${st.office ? `office=${st.office}&` : ""}from=process&pid=${id}&step=${k}&settled=1`;
@@ -200,18 +209,6 @@ export function Process() {
 }
 
 /* ---------- 31–32 Ask WayFinder: a sheet over the screen you were on ---------- */
-const Q1 = "Where is my Wednesday CIT 213 class?";
-function answerFor(S: State, q: string) {
-  const s = S.saved;
-  if (!s) return { text: "I can answer that once your timetable is saved.", actions: [["Scan timetable", "/scan", "primary"]], src: "", rich: false };
-  if (/registrar/i.test(q)) return { text: "The Registrar’s Office is on Floor 1 of the Administration Building.", actions: [["Show on map", "/map/place/administration?office=registrar&from=ask", "primary"], ["Open in Directory", "/directory/office/registrar", "outline"]], src: "From the campus directory", rich: false };
-  if (/monday/i.test(q)) { const items: string[] = []; s.forEach((x) => x.m.forEach((m) => { if (m[0] === 1) items.push(`${x.code} · ${range(m[1], m[2])} · ${m[3]}`); })); const rooms = [...new Set(s.flatMap((x) => x.m.filter((m) => m[0] === 1).map((m) => m[3])))];
-    return { text: `On Monday you’re in ${rooms.slice(0, -1).join(", ")}${rooms.length > 1 ? " and " : ""}${rooms[rooms.length - 1]}:\n${items.join("\n")}`, actions: [["Open Monday", "/schedule?view=week&day=1", "primary"]], src: "From your saved schedule", rich: false }; }
-  const cit = s.find((x) => x.code === "CIT 213") || s[1], m = cit.m[1] || cit.m[0];
-  const rr = resolveRoom(W.places["cict-building"], m[3]), fl = rr?.floor ?? null;
-  return { text: `Your Wednesday CIT 213 class is ${range(m[1], m[2])} in ${m[3]}, CICT Building.\n${fl ? `${m[3]} is on Floor ${fl}. The map opens Floor ${fl} with the room outlined.` : `The building is confirmed, but ${m[3]}’s exact spot isn’t mapped yet, so the map opens on the CICT Building.`}`, rich: true,
-    actions: [["Open CICT Building on map", `/map/place/cict-building?room=${enc(m[3])}&from=ask`, "primary"], ["View Wednesday meeting", "/class/CIT%20213/1", "outline"]], src: "From your saved schedule · CIT 213, Wednesday", time: range(m[1], m[2]), room: m[3] };
-}
 export function AskSheet({ answer = false, under }: { answer?: boolean; under: ReactNode }) {
   const { S, set } = useWF(), nav = useNavigate(), loc = useLocation();
   const back = (loc.state as { back?: string } | null)?.back || "/home";

@@ -13,7 +13,7 @@ let prevTab: number | null = null;
 
 /** Four tabs. A gold circle marks where you are and glides from the tab you left. Ask floats above them (not on Map). */
 export function Tabs({ on }: { on: "Home" | "Schedule" | "Map" | "Directory" }) {
-  const { S } = useWF();
+  const { S, demo } = useWF();
   const idx = Math.max(0, TABS.findIndex((t) => t[1] === on));
   const from = useRef(prevTab == null ? idx : prevTab).current;
   useEffect(() => { prevTab = idx; }, [idx]);
@@ -23,7 +23,7 @@ export function Tabs({ on }: { on: "Home" | "Schedule" | "Map" | "Directory" }) 
         <Link className="tabs-brand" to="/home" aria-label="WayFinder home"><img src="/wf/logo-lockup.png" alt="" width={881} height={399} /></Link>
         <span className="tab-ind" style={{ ["--i" as string]: idx, ["--from" as string]: from }} aria-hidden="true"><span /></span>
         {TABS.map(([ic, l, h]) => (
-          <Link key={l} className={`tab${l === on ? " on" : ""}`} to={h(!!sched(S))} aria-current={l === on ? "page" : undefined}>
+          <Link key={l} className={`tab${l === on ? " on" : ""}`} to={h(!demo || !!sched(S))} aria-current={l === on ? "page" : undefined}>
             <span className="tab-ic"><I n={ic} /></span><span>{l}</span>
           </Link>
         ))}

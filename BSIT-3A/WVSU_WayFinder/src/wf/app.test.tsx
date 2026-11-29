@@ -10,7 +10,7 @@ import { routeFor } from "./screens/Map";
 import { bundledPaths, campusPoint, catalog, normalize } from "./data/mapCatalog";
 import synthetic from "../../mobile/test/fixtures/wf_cict_route.json";
 
-const at = (url: string) => render(<MemoryRouter initialEntries={[url]}><App /></MemoryRouter>);
+const at = (url: string) => render(<MemoryRouter initialEntries={[url]}><App mode="demo" /></MemoryRouter>);
 
 describe("redesigned WayFinder app", () => {
   beforeEach(() => localStorage.clear());

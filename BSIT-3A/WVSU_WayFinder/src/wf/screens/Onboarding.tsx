@@ -1,7 +1,8 @@
 /* 00A–04: splash → three intro slides → sign-in → profile setup. Sign-in is simulated (see HANDOFF.md in the prototype). */
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
-import { CAMPUS, GoogleG, I, Needle, ROLES, W, YEARS, college, copySchedule, initials, pfBlank, pfLine, pfName, pfSample, useWF, type Profile } from "../core";
+import { copySchedule } from "../demo/schedule";
+import { CAMPUS, GoogleG, I, Needle, ROLES, W, YEARS, college, initials, pfBlank, pfLine, pfName, pfSample, useWF, type Profile } from "../core";
 import { esc, toastHtml, useBack } from "../ui/chrome";
 
 const Emblem = ({ cls }: { cls: string }) => <img src="/wf/emblem-white-flat.png" alt="" width={457} height={457} className={cls} />;
@@ -148,7 +149,7 @@ function Hero({ play }: { play: boolean }) {
   );
 }
 export function Login({ google = false }: { google?: boolean }) {
-  const [p] = useSearchParams(), nav = useNavigate(), { S, set } = useWF();
+  const [p] = useSearchParams(), nav = useNavigate(), { S, set, demo } = useWF();
   const [play] = useState(() => !S.introPlayed || !!p.get("replay"));
   useEffect(() => { if (!S.introPlayed) set((d) => { d.introPlayed = true; }); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (!google) return; const t = setTimeout(() => nav("/signing-in", { replace: true }), 1600); return () => clearTimeout(t); }, [google, nav]);
@@ -156,16 +157,17 @@ export function Login({ google = false }: { google?: boolean }) {
     <section className="view login2">
       <Hero play={play && !google} />
       <div className="lg-sheet">
-        {p.get("out") && <p className="lg-out" role="status"><I n="check" /><span>You’re logged out.</span></p>}
+        {demo && p.get("out") && <p className="lg-out" role="status"><I n="check" /><span>You’re logged out.</span></p>}
         <h2 className="lg-title">Find your next class.</h2>
-        <p className="lg-body">Use your <b>@wvsu.edu.ph</b> account to see your schedule and find your room.</p>
+        <p className="lg-body">{demo ? <>Use your <b>@wvsu.edu.ph</b> account to see your schedule and find your room.</> : "Student sign-in is not available yet."}</p>
         <div className="lg-actions">
-          <button className="btn google wide" type="button" onClick={() => nav("/google")}><span className="g"><GoogleG /></span><span className="lbl">Continue with Google</span><span className="btn-spin" aria-hidden="true" /></button>
-          {p.get("state") === "cancelled" && <p className="lg-err" role="alert"><I n="alert" /><span>Sign-in cancelled. Nothing changed. You can try again.</span></p>}
+          {demo ? <button className="btn google wide" type="button" onClick={() => nav("/google")}><span className="g"><GoogleG /></span><span className="lbl">Continue with Google</span><span className="btn-spin" aria-hidden="true" /></button>
+            : <Link className="btn primary wide" to="/home">Continue as guest</Link>}
+          {demo && p.get("state") === "cancelled" && <p className="lg-err" role="alert"><I n="alert" /><span>Sign-in cancelled. Nothing changed. You can try again.</span></p>}
           <div className="lg-or" aria-hidden="true"><span>or</span></div>
           <Link className="btn outline wide" to="/map?guest=1"><I n="map" /> Explore campus map</Link>
         </div>
-        <p className="lg-fine">Only WVSU Google accounts can sign in. WayFinder never posts to your account.</p>
+        {demo && <p className="lg-fine">Only WVSU Google accounts can sign in. WayFinder never posts to your account.</p>}
       </div>
       {google && <>
         <div className="scrim" />

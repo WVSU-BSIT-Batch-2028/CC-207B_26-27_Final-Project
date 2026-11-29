@@ -6,11 +6,11 @@ import 'package:go_router/go_router.dart';
 
 import 'core.dart';
 import 'map_catalog.dart';
-import '../core/config.dart';
-import '../data/campus.dart' show CampusPaths, LiveCampusRepository, routeBetween, walkingInstructions;
+import '../data/campus.dart' show CampusPaths, routeBetween, walkingInstructions;
 import '../data/location_service.dart';
 import 'directory.dart' show procStops, nextOf, stopState, shortOf;
 import 'ui.dart';
+import 'unavailable.dart';
 
 String _startText(WFState s) => s.start?.label ?? 'Choose a starting point';
 Offset? _startPt(WFState s) { final st = s.start; if (st == null) return null; if (st.pt != null) return st.pt; final sh = s.data.shapeBy(st.shape); return sh == null ? null : Offset(sh.cx, sh.cy); }
@@ -42,7 +42,7 @@ Widget backPill(BuildContext context, String label, {String? to}) => Material(co
 class MapHomeScreen extends StatefulWidget { const MapHomeScreen({super.key, this.q = '', this.guest = false, this.focus = false, this.routeFrom, this.routePreview = false}); final String? routeFrom; final bool routePreview; final String q; final bool guest, focus; @override State<MapHomeScreen> createState() => _MapHomeState(); }
 class _MapHomeState extends State<MapHomeScreen> {
   late final tc = TextEditingController(text: widget.q);
-  @override void initState() { super.initState(); if (widget.guest) context.wfr.signed = false; }
+  @override void initState() { super.initState(); final s = context.wfr; if (s.demo && widget.guest) s.signed = false; }
   @override
   Widget build(BuildContext context) {
     final s = context.wf, d = s.data, q = widget.q.trim().toLowerCase();
@@ -67,7 +67,7 @@ class _MapHomeState extends State<MapHomeScreen> {
     final hits = [...results.where((r) => r.$4), ...results.where((r) => !r.$4)];
     return _MapFrame(map: CampusMap(startPt: _startPt(s), startShape: s.start?.shape, onTapShape: (n) => _tapShape(context, n)),
       top: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        if (!s.signed) ...[Row(children: [backPill(context, 'Welcome', to: '/login'), const Spacer(), Btn('Sign in', small: true, onTap: () => context.go('/google'))]), const SizedBox(height: 8)],
+        if (!s.signed) ...[Row(children: [backPill(context, 'Welcome', to: '/login'), const Spacer(), Btn(s.demo ? 'Sign in' : 'Home', small: true, to: s.demo ? '/google' : '/home')]), const SizedBox(height: 8)],
         Material(elevation: 6, shadowColor: const Color(0x3C3C2800), borderRadius: BorderRadius.circular(16), child: TextField(controller: tc, autofocus: widget.focus, textInputAction: TextInputAction.search,
           onSubmitted: (v) => context.replace('/map?q=${enc(v)}${routeFrom == null ? '' : '&routeFrom=${enc(routeFrom)}'}$preview'), decoration: fieldDeco('Search buildings, rooms, offices', prefix: const Icon(Ic.search, color: C.navy2)).copyWith(enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: BorderSide.none)))),
         if (q.isNotEmpty) ...[const SizedBox(height: 8), ConstrainedBox(constraints: const BoxConstraints(maxHeight: 460), child: SingleChildScrollView(child: ListBox(hits.isEmpty
@@ -88,12 +88,13 @@ class PlaceScreen extends StatelessWidget {
     final s = context.wf, d = s.data, pl = d.places[id] as Map?;
     if (pl == null) return const MapHomeScreen();
     final room = qp['room'], oid = qp['office'], office = oid == null ? null : d.offices[oid] as Map?, from = qp['from'];
-    final fromRoute = from == 'route', fromProcess = from == 'process' && qp['pid'] != null, fromOffice = from == 'office' && office != null, fromStops = from == 'stops' && qp['pid'] != null;
+    final process = s.processFor(qp['pid']);
+    final fromRoute = from == 'route', fromProcess = from == 'process' && process != null, fromOffice = from == 'office' && office != null, fromStops = from == 'stops' && process != null;
     final start = s.start?.kind == 'named' ? s.start?.id : null, dest = _destination(room, oid);
     final route = start != null && start != id ? _routeHref(start, id, dest) : null;
     final routeStart = qp['routeStart'] ?? start;
     final backTo = fromStops ? '/map/stops?pid=${qp['pid']}' : fromProcess ? '/directory/process/${qp['pid']}?step=${qp['step'] ?? 0}' : fromOffice ? '/directory/office/$oid' : fromRoute && routeStart != null ? '${_routeHref(routeStart, id, dest)}&walk=done${qp['preview'] == '1' ? '&preview=1' : ''}${_routeCamera(qp)}' : null;
-    final backLabel = fromStops ? 'All stops' : fromProcess ? 'Back to ${d.processes[qp['pid']]['short']} steps' : fromOffice ? office['name'] as String : fromRoute ? 'Route' : from == 'class' ? 'Class' : from == 'ask' ? 'Answer' : 'Map';
+    final backLabel = fromStops ? 'All stops' : fromProcess ? 'Back to ${process['short']} steps' : fromOffice ? office['name'] as String : fromRoute ? 'Route' : from == 'class' ? 'Class' : from == 'ask' ? 'Answer' : 'Map';
     final floors = (pl['floors'] as List).cast<int>(), shape = pl['shape'] as String?;
     final map = CampusMap(focus: shape, sel: shape, startPt: _startPt(s), startShape: s.start?.shape, onTapShape: (n) => _tapShape(context, n));
     final top = Row(children: [backPill(context, backLabel, to: backTo)]);
@@ -327,17 +328,18 @@ class RouteScreen extends StatefulWidget {
 }
 
 class _RouteScreenState extends State<RouteScreen> {
-  final config = AppConfig.fromEnvironment();
+  late final Future<CampusPaths> Function()? loadGraph;
   Future<CampusPaths>? loading;
   @override
   void initState() {
     super.initState();
-    if (config.isLive && widget.qp['preview'] != '1') loading = LiveCampusRepository(config).loadGraph();
+    loadGraph = context.wfr.services.walkingGraph;
+    if (widget.qp['preview'] != '1') loading = loadGraph?.call();
   }
 
   @override
   Widget build(BuildContext context) {
-    final d = context.d, qp = widget.qp, from = qp['from'] ?? '', to = qp['to'] ?? '', preview = qp['preview'] == '1';
+    final s = context.wf, d = s.data, qp = widget.qp, from = qp['from'] ?? '', to = qp['to'] ?? '', preview = qp['preview'] == '1';
     final dest = d.places[to] as Map?, start = d.places[from] as Map?;
     if (dest == null) return const MapHomeScreen();
     return FutureBuilder<CampusPaths>(future: loading, builder: (_, snapshot) {
@@ -347,7 +349,7 @@ class _RouteScreenState extends State<RouteScreen> {
       final destId = dest['dbId'] as String?;
       final result = !preview && paths != null && startId != null && destId != null && from != to
           ? routeBetween(paths, fromBuildingId: startId, toBuildingId: destId) : null;
-      final sketch = d.routeFor(from, to);
+      final sketch = s.demo ? d.routeFor(from, to) : null;
       final r = preview ? sketch : result != null && result.route.points.length >= 2 ? {
         'from': from, 'to': to, 'fromLabel': start?['name'] ?? 'Main Gate', 'toLabel': result.entrance.name, 'toShort': result.entrance.name,
         'pts': result.route.points.map((p) { final o = d.catalog.point(p.$1, p.$2); return [o.dx, o.dy]; }).toList(), 'verified': true, 'instructions': walkingInstructions(result.route).toList(),
@@ -358,7 +360,8 @@ class _RouteScreenState extends State<RouteScreen> {
           .map((id) => d.places[id]?['name'] ?? id).join(' and ');
       final previewMessage = (sketch?['pts'] as List?)?.length == 1 ? 'Both places share the same estimated walkway access.'
           : 'Route preview unavailable. Entrance connection needs a field check${missing.isEmpty ? '' : ' for $missing'}.';
-      final message = preview && from != to ? previewMessage : result?.route.points.length == 1 ? 'Arrive at the shared entrance. ${result!.entrance.name}' : from == 'gps' || from == 'pin'
+      final message = preview && !s.demo ? 'Estimated route previews are available in Demo Mode.'
+          : preview && from != to ? previewMessage : result?.route.points.length == 1 ? 'Arrive at the shared entrance. ${result!.entrance.name}' : from == 'gps' || from == 'pin'
           ? 'Walking route unavailable. A walkable connection from this point could not be established. Choose a campus place.'
           : from == to ? 'You’re already at this building.' : snapshot.hasError ? 'Couldn’t load verified walkways.'
           : paths == null ? 'Loading verified walkways…' : 'Walking route unavailable. No verified walkway links this start and entrance.';
@@ -367,10 +370,11 @@ class _RouteScreenState extends State<RouteScreen> {
         top: Row(children: [Expanded(child: backPill(context, dest['name'] as String, to: details))]),
         sheet: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Text(preview ? 'Route preview' : 'Walking directions', style: T.h2), const SizedBox(height: 8), Text(message, style: T.body), const SizedBox(height: 12),
-          if (snapshot.hasError) Btn('Retry', kind: BK.outline, onTap: () => setState(() => loading = LiveCampusRepository(config).loadGraph())),
+          if (snapshot.hasError) Btn('Retry', kind: BK.outline, onTap: () => setState(() => loading = loadGraph?.call())),
           Btn('Change start', kind: BK.outline, to: '/map/start?for=$to$query'),
           Btn('Change destination', kind: BK.outline, to: '/map?focus=1&routeFrom=${enc(from)}${preview ? '&preview=1' : ''}'),
           if (start != null && from != to) Btn('Swap', kind: BK.outline, to: '${_routeHref(to, from)}${preview ? '&preview=1' : ''}'),
+          if (preview && !s.demo) Btn('Open verified directions', kind: BK.outline, to: _routeHref(from, to, query)),
           if (!preview && sketch != null)
             Btn('Open route preview', kind: BK.outline, to: '${_routeHref(from, to, query)}&preview=1'),
           Btn(query.isEmpty ? 'View building' : 'View destination details', to: details),
@@ -504,7 +508,10 @@ class StopsScreen extends StatelessWidget {
   const StopsScreen({super.key, required this.pid}); final String? pid;
   @override
   Widget build(BuildContext context) {
-    final s = context.wf, d = s.data, id = d.processes[pid] != null ? pid! : 'activity', pr = d.processes[id] as Map, stops = procStops(pr), done = s.procDone[id] ?? [], nextStep = nextOf(pr, done);
+    final s = context.wf, d = s.data, id = s.demo && d.processes[pid] == null ? 'activity' : pid ?? '';
+    final pr = s.processFor(id), stops = pr == null ? null : procStops(pr);
+    if (pr == null || stops == null || stops.isEmpty) return const UnavailableScreen('Campus stops', 'This process guide is unavailable.', back: '/directory?tab=processes');
+    final done = s.procDone[id] ?? [], nextStep = nextOf(pr, done);
     final pts = [for (final stp in stops) Offset(d.shapeBy(d.places[stp.place]['shape'] as String)!.cx, d.shapeBy(d.places[stp.place]['shape'] as String)!.cy)];
     return Screen(tab: s.signed ? Tab4.map : null, child: LayoutBuilder(builder: (_, c) {
       const sheetH = 330.0; final f = fitPoints(pts, Size(c.maxWidth, c.maxHeight - sheetH - 70), const EdgeInsets.all(60)), k = math.min(f.k, 5.5);

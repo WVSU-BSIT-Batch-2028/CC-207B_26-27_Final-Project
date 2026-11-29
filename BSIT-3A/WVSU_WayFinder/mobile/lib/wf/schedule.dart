@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 import 'core.dart';
 import 'map_catalog.dart';
 import 'ui.dart';
+import 'unavailable.dart';
 
 /* ---------- class reminder banner (slides in from the top) ---------- */
 class PushHost extends StatefulWidget { const PushHost({super.key, required this.child, required this.go}); final Widget child; final void Function(String) go; @override State<PushHost> createState() => _PushHostState(); }
@@ -49,19 +50,23 @@ class _HomeState extends State<HomeScreen> {
   @override
   void initState() {
     super.initState(); final s = context.wfr;
-    if (widget.returning) { s.signed = true; s.saved ??= s.copySchedule(); }
-    if (widget.first) { s.firstTime = true; s.saved = null; }
-    if (!s.notified && s.saved != null) t = Timer(const Duration(milliseconds: 3500), () { if (mounted) s.sendReminder(); });
+    if (s.demo) {
+      if (widget.returning) { s.signed = true; s.saved ??= s.copySchedule(); }
+      if (widget.first) { s.firstTime = true; s.saved = null; }
+      if (!s.notified && s.saved != null) t = Timer(const Duration(milliseconds: 3500), () { if (mounted) s.sendReminder(); });
+    } else {
+      t = Timer.periodic(const Duration(seconds: 30), (_) => setState(() {}));
+    }
   }
   @override void dispose() { t?.cancel(); super.dispose(); }
   @override
   Widget build(BuildContext context) {
-    final s = context.wf, d = s.data, list = s.upcoming(), now = s.now;
+    final s = context.wf, d = s.data, demo = s.demo, list = s.upcoming(), now = s.currentMinutes;
     final next = list.where((it) => mins(it.m.start) > now).firstOrNull, current = list.where((it) => mins(it.m.start) <= now && mins(it.m.end) > now).firstOrNull;
     final startsIn = next == null ? 0 : mins(next.m.start) - now, moved = next == null ? null : s.movedNote(next.x.code, next.mi);
     final hour = now ~/ 60, greet = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
     var free = 0; List<int>? freeAt; for (var i = 1; i < list.length; i++) { final g = mins(list[i].m.start) - mins(list[i - 1].m.end); if (g > 0) { free += g; freeAt ??= [mins(list[i - 1].m.end), mins(list[i].m.start)]; } }
-    final week = s.saved?.fold<int>(0, (a, x) => a + x.m.length) ?? 0, b = next == null ? null : d.places[d.catalog.buildingFor(next.m.room)], me = s.me;
+    final week = s.saved?.fold<int>(0, (a, x) => a + x.m.length) ?? 0, b = next == null ? null : d.places[d.catalog.buildingFor(next.m.room)], me = demo ? s.me : s.profile;
     final nextCard = next != null ? Container(margin: const EdgeInsets.only(top: 14), padding: const EdgeInsets.all(16), decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(22), boxShadow: const [BoxShadow(color: Color(0x47132D6B), blurRadius: 40, offset: Offset(0, 18), spreadRadius: -12)]),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Row(children: [const Tag('NEXT CLASS', gold: true, leading: Needle(size: 14)), const Spacer(), TextButton(onPressed: () => context.go('/schedule'), child: const Row(children: [Text('My schedule', style: TextStyle(fontFamily: T.ui, fontWeight: FontWeight.w700, fontSize: 14.5, color: C.navy2)), Icon(Ic.chev, size: 18, color: C.navy2)]))]),
@@ -81,9 +86,10 @@ class _HomeState extends State<HomeScreen> {
         if (moved != null) ...[const SizedBox(height: 10), Btn('Show the way from CICT', kind: BK.outline, icon: Ic.route, wide: true, to: '/map/route?from=${d.reminder['from']}&to=${d.catalog.buildingFor(next.m.room)}&room=${enc(next.m.room)}')],
       ]))
       : Container(margin: const EdgeInsets.only(top: 14), padding: const EdgeInsets.all(16), decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(22), boxShadow: const [BoxShadow(color: Color(0x47132D6B), blurRadius: 40, offset: Offset(0, 18), spreadRadius: -12)]),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [const Tag('GET STARTED', icon: Ic.cal), const SizedBox(height: 12), const Text('Add your class schedule', style: T.h2), const SizedBox(height: 6),
-          const Text('Scan your timetable once. WayFinder shows your next class and where it meets.', style: T.body), const SizedBox(height: 16),
-          Btn('Scan timetable', icon: Ic.camera, wide: true, to: '/scan'), Center(child: LinkBtn('Add a class by hand', to: '/manual'))]));
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [const Tag('GET STARTED', icon: Ic.cal), const SizedBox(height: 12), Text(!demo && week > 0 ? 'No upcoming classes today' : 'Add your class schedule', style: T.h2), const SizedBox(height: 6),
+          Text(demo ? 'Scan your timetable once. WayFinder shows your next class and where it meets.' : 'Add classes by hand. Your schedule is saved on this device.', style: T.body), const SizedBox(height: 16),
+          if (demo) ...[const Btn('Scan timetable', icon: Ic.camera, wide: true, to: '/scan'), const Center(child: LinkBtn('Add a class by hand', to: '/manual'))]
+          else const Btn('Add a class by hand', wide: true, to: '/manual')]));
     return Screen(tab: Tab4.home, bg: C.home2, child: ListView(padding: const EdgeInsets.only(bottom: 110), children: [
       Container(margin: const EdgeInsets.fromLTRB(10, 10, 10, 0), padding: const EdgeInsets.fromLTRB(16, 14, 16, 16), decoration: BoxDecoration(borderRadius: BorderRadius.circular(30),
           gradient: const LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Colors.white, Color(0xFFF2F6FD)]), border: Border.all(color: const Color(0x0F132D6B))),
@@ -92,11 +98,24 @@ class _HomeState extends State<HomeScreen> {
             Stack(clipBehavior: Clip.none, children: [IconBtn(Ic.bell, label: 'Notifications${s.unread > 0 ? ', ${s.unread} new' : ''}', onTap: () => context.push('/notifications')),
               if (s.unread > 0) Positioned(right: 6, top: 6, child: Container(width: 16, height: 16, alignment: Alignment.center, decoration: const BoxDecoration(color: C.err, shape: BoxShape.circle), child: Text('${s.unread}', style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w700))))]),
             const SizedBox(width: 6),
-            Semantics(button: true, label: 'Your profile, ${me.name}', child: GestureDetector(onTap: () => context.push('/profile?step=3&edit=1'), child: Container(width: 40, height: 40, alignment: Alignment.center,
-              decoration: const BoxDecoration(color: C.navy, shape: BoxShape.circle, boxShadow: [BoxShadow(color: Colors.white, spreadRadius: 3), BoxShadow(color: C.gold, spreadRadius: 4.5)]), child: Text(me.initials, style: const TextStyle(fontFamily: T.ui, fontWeight: FontWeight.w700, fontSize: 14, color: Colors.white)))))]),
+            Semantics(
+              button: true,
+              label: me == null ? 'Profile' : 'Your profile, ${me.name}',
+              child: GestureDetector(
+                onTap: () => context.push('/profile?step=3&edit=1'),
+                child: Container(
+                  width: 40, height: 40, alignment: Alignment.center,
+                  decoration: const BoxDecoration(color: C.navy, shape: BoxShape.circle, boxShadow: [BoxShadow(color: Colors.white, spreadRadius: 3), BoxShadow(color: C.gold, spreadRadius: 4.5)]),
+                  child: me == null
+                      ? const Icon(Ic.user, color: Colors.white, size: 18)
+                      : Text(me.initials, style: const TextStyle(fontFamily: T.ui, fontWeight: FontWeight.w700, fontSize: 14, color: Colors.white)),
+                ),
+              ),
+            ),
+          ]),
           const SizedBox(height: 18),
-          Text('${d.day(d.todayDay).toUpperCase()} · ${fmtMin(now)}', style: T.eyebrow), const SizedBox(height: 6),
-          Text('$greet, ${me.first}.', style: const TextStyle(fontFamily: T.display, fontWeight: FontWeight.w700, fontSize: 34, height: 1.04, letterSpacing: -.7, color: C.navy)), const SizedBox(height: 8),
+          Text('${d.day(s.todayDay).toUpperCase()} · ${fmtMin(now)}', style: T.eyebrow), const SizedBox(height: 6),
+          Text(me == null ? '$greet.' : '$greet, ${me.first}.', style: const TextStyle(fontFamily: T.display, fontWeight: FontWeight.w700, fontSize: 34, height: 1.04, letterSpacing: -.7, color: C.navy)), const SizedBox(height: 8),
           rich(current != null && next != null ? '${current.x.code} is on now in ${current.m.room}. Next: **${next.x.code} in $startsIn minutes**.' : next != null ? '${list.length} classes today. The first starts in **$startsIn minutes**.' : 'Let’s get your classes in one place.', style: const TextStyle(fontFamily: T.ui, fontSize: 16, height: 1.45, color: C.body), bold: const TextStyle(color: C.navy, fontWeight: FontWeight.w700)),
           const SizedBox(height: 16),
           InkWell(onTap: () => context.push('/map?focus=search'), borderRadius: BorderRadius.circular(16), child: Container(height: 50, padding: const EdgeInsets.symmetric(horizontal: 16), decoration: BoxDecoration(color: const Color(0xE6FFFFFF), borderRadius: BorderRadius.circular(16), border: Border.all(color: const Color(0x14132D6B))),
@@ -110,16 +129,17 @@ class _HomeState extends State<HomeScreen> {
           _Stat(free >= 60 ? '${(free / 60).round()}h' : '${free}m', freeAt != null ? 'free ${fmtMin(freeAt[0]).replaceAll(RegExp(r' (AM|PM)'), '')}–${fmtMin(freeAt[1])}' : 'no gaps'), const SizedBox(width: 10),
           _Stat('$week', 'meetings this week')])),
         const SizedBox(height: 22),
-        Padding(padding: const EdgeInsets.symmetric(horizontal: 20), child: Row(children: [const Text('Today', style: T.h2), const Spacer(), TextButton(onPressed: () => context.go('/schedule?view=week&day=${d.todayDay}'), child: const Text('Week view ›', style: TextStyle(fontWeight: FontWeight.w700, color: C.navy2)))])),
+        Padding(padding: const EdgeInsets.symmetric(horizontal: 20), child: Row(children: [const Text('Today', style: T.h2), const Spacer(), TextButton(onPressed: () => context.go('/schedule?view=week&day=${s.todayDay}'), child: const Text('Week view ›', style: TextStyle(fontWeight: FontWeight.w700, color: C.navy2)))])),
         _Today(items: list.where((it) => mins(it.m.end) > now).toList(), next: next),
       ],
       const SizedBox(height: 22),
       const Padding(padding: EdgeInsets.symmetric(horizontal: 20), child: Text('Get around campus', style: T.h2)), const SizedBox(height: 10),
-      SizedBox(height: 262, child: PageView(controller: suite, padEnds: false, onPageChanged: (i) => setState(() => card = i), children: [
-        _Suite(title: 'Walk to Quezon Hall', sub: 'Preview the path from CICT, turn by turn.', tag: 'WALK', to: '/map/route?from=cict-building&to=quezon-hall&preview=1', preview: const MiniRoute()),
+      SizedBox(height: 286, child: PageView(controller: suite, padEnds: false, onPageChanged: (i) => setState(() => card = i), children: [
+        if (demo) _Suite(title: 'Walk to Quezon Hall', sub: 'Preview the path from CICT, turn by turn.', tag: 'WALK', to: '/map/route?from=cict-building&to=quezon-hall&preview=1', preview: const MiniRoute())
+        else const _Suite(title: 'Campus map', sub: 'Browse campus buildings and floor plans.', tag: 'WALK', to: '/map', preview: Center(child: Icon(Ic.map, size: 36, color: C.navy))),
         _Suite(title: 'Directory', sub: 'Find an office and see which building and floor.', tag: 'FIND', to: '/directory', preview: Container(color: const Color(0xFFEEF3FC), padding: const EdgeInsets.all(12), child: const Column(mainAxisAlignment: MainAxisAlignment.center, children: [
           _ScRow('Registrar', 'Admin · F1', first: true), SizedBox(height: 6), _ScRow('Admission Office', 'Admin · F1'), SizedBox(height: 6), _ScRow('CAS-SC Office', 'Student’s Center · F2')]))),
-        _Suite(title: 'Ask WayFinder', sub: 'Ask where and when your classes meet.', tag: 'ASK', onTap: () => openAsk(context), preview: Container(color: const Color(0xFFEEF3FC), padding: const EdgeInsets.all(12), child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+        _Suite(title: 'Ask WayFinder', sub: demo ? 'Ask where and when your classes meet.' : 'The AI Guide is not available yet.', tag: 'ASK', onTap: () => openAsk(context), preview: !demo ? const Center(child: Icon(Ic.ask, size: 36, color: C.navy)) : Container(color: const Color(0xFFEEF3FC), padding: const EdgeInsets.all(12), child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
           Align(alignment: Alignment.centerRight, child: Container(padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8), decoration: const BoxDecoration(color: C.navy2, borderRadius: BorderRadius.only(topLeft: Radius.circular(14), topRight: Radius.circular(14), bottomLeft: Radius.circular(14), bottomRight: Radius.circular(4))),
             child: const Text('Where is my Wednesday CIT 213 class?', style: TextStyle(fontSize: 12, color: Colors.white)))),
           const SizedBox(height: 8),
@@ -130,8 +150,8 @@ class _HomeState extends State<HomeScreen> {
       Row(mainAxisAlignment: MainAxisAlignment.center, children: [for (var i = 0; i < 3; i++) AnimatedContainer(duration: const Duration(milliseconds: 300), width: i == card ? 22 : 8, height: 8, margin: const EdgeInsets.all(3), decoration: BoxDecoration(color: i == card ? C.gold : C.line2, borderRadius: BorderRadius.circular(4)))]),
       if (s.saved != null) ...[const SizedBox(height: 22), Container(margin: const EdgeInsets.symmetric(horizontal: 12), padding: const EdgeInsets.all(14), decoration: BoxDecoration(borderRadius: BorderRadius.circular(20), gradient: const LinearGradient(colors: [Color(0xFFEAF1FC), Color(0xFFF6F1E6)]), border: Border.all(color: const Color(0x292E6FB8))),
         child: Row(children: [Container(width: 44, height: 44, decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14)), child: const Icon(Ic.cal, color: C.navy2)), const SizedBox(width: 12),
-          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [const Text('SY 2026–2027 · 1ST SEMESTER', style: TextStyle(fontFamily: T.ui, fontSize: 10.5, fontWeight: FontWeight.w800, letterSpacing: 1.2, color: C.blue)), Text('${s.saved!.length} subjects saved', style: T.h3), const Text('Read from your timetable photo.', style: T.small)])),
-          Btn('Rescan', kind: BK.outline, small: true, to: '/scan')]))],
+          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(demo ? 'SY 2026–2027 · 1ST SEMESTER' : 'LOCAL SCHEDULE', style: const TextStyle(fontFamily: T.ui, fontSize: 10.5, fontWeight: FontWeight.w800, letterSpacing: 1.2, color: C.blue)), Text('${s.saved!.length} subjects saved', style: T.h3), Text(demo ? 'Read from your timetable photo.' : 'Saved on this device.', style: T.small)])),
+          Btn(demo ? 'Rescan' : 'Open schedule', kind: BK.outline, small: true, to: demo ? '/scan' : '/schedule')]))],
     ]));
   }
 }
@@ -178,8 +198,12 @@ class _Stat extends StatelessWidget {
 class _ScRow extends StatelessWidget {
   const _ScRow(this.a, this.b, {this.first = false}); final String a, b; final bool first;
   @override
-  Widget build(BuildContext context) => Container(padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7), decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(10), border: first ? Border.all(color: C.goldLine, width: 1.5) : null),
-      child: Row(children: [Text(a, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: C.ink)), const Spacer(), Text(b, style: const TextStyle(fontSize: 12, color: C.muted))]));
+  Widget build(BuildContext context) => Container(padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5), decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(10), border: first ? Border.all(color: C.goldLine, width: 1.5) : null),
+      child: Row(children: [
+        Expanded(child: Text(a, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: C.ink))),
+        const SizedBox(width: 6),
+        Flexible(child: Text(b, maxLines: 1, overflow: TextOverflow.ellipsis, textAlign: TextAlign.end, style: const TextStyle(fontSize: 12, color: C.muted))),
+      ]));
 }
 class _Suite extends StatelessWidget {
   const _Suite({required this.title, required this.sub, required this.tag, required this.preview, this.to, this.onTap}); final String title, sub, tag; final Widget preview; final String? to; final VoidCallback? onTap;
@@ -188,7 +212,7 @@ class _Suite extends StatelessWidget {
       child: InkWell(onTap: onTap ?? () => context.push(to!), child: Container(decoration: BoxDecoration(borderRadius: BorderRadius.circular(22), border: Border.all(color: const Color(0x12132D6B))), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         SizedBox(height: 124, width: double.infinity, child: preview),
         Padding(padding: const EdgeInsets.fromLTRB(16, 14, 16, 16), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Row(children: [Text(title, style: const TextStyle(fontFamily: T.display, fontWeight: FontWeight.w700, fontSize: 18, color: C.navy)), const Icon(Ic.chev, size: 18, color: C.navy)]),
+          Row(children: [Flexible(child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontFamily: T.display, fontWeight: FontWeight.w700, fontSize: 18, color: C.navy))), const Icon(Ic.chev, size: 18, color: C.navy)]),
           const SizedBox(height: 6), Text(sub, style: T.small, maxLines: 2), const SizedBox(height: 8), Tag(tag)])),
       ])))));
 }
@@ -303,6 +327,12 @@ class _ReviewState extends State<ReviewScreen> {
 class ManualScreen extends StatefulWidget { const ManualScreen({super.key}); @override State<ManualScreen> createState() => _ManualState(); }
 class _ManualState extends State<ManualScreen> {
   int d0 = 3; final subject = TextEditingController(), start = TextEditingController(), end = TextEditingController(), room = TextEditingController();
+  String? error;
+  @override
+  void dispose() {
+    for (final controller in [subject, start, end, room]) { controller.dispose(); }
+    super.dispose();
+  }
   @override
   Widget build(BuildContext context) {
     final s = context.wf;
@@ -315,12 +345,30 @@ class _ManualState extends State<ManualScreen> {
         Seg([for (var k = 1; k <= 6; k++) s.data.day(k).substring(0, 3)], selected: d0 - 1, onTap: (i) => setState(() => d0 = i + 1)), const SizedBox(height: 16),
         Row(children: [Expanded(child: f('Starts', start, '7:00 AM')), const SizedBox(width: 10), Expanded(child: f('Ends', end, '10:00 AM'))]), const SizedBox(height: 16),
         f('Room', room, 'e.g. ICT 306'), const SizedBox(height: 16),
+        if (error != null) NoteBox(Text(error!), kind: NK.warn),
         Btn('Save class', wide: true, onTap: () {
-          s.update(() { s.saved ??= s.copySchedule(); s.signed = true;
-            final subj = subject.text.trim(), r = room.text.trim();
-            if (subj.isNotEmpty && r.isNotEmpty) { final parts = subj.split(RegExp(r'\s+(?=[A-Z][a-z])')); s.saved!.add(Subject(parts.first, parts.length > 1 ? parts.skip(1).join(' ') : subj, null, [Meeting(d0, start.text.isEmpty ? '7:00 AM' : start.text, end.text.isEmpty ? '8:00 AM' : end.text, r)])); }
-            s.toast = 'Class saved'; });
-          context.go('/schedule');
+          final subj = subject.text.trim(), r = room.text.trim(), begins = start.text.trim().toUpperCase(), ends = end.text.trim().toUpperCase();
+          final time = RegExp(r'^(?:[1-9]|1[0-2])(?::[0-5]\d)? [AP]M$');
+          if (!s.demo && (subj.isEmpty || r.isEmpty || !time.hasMatch(begins) || !time.hasMatch(ends) || mins(ends) <= mins(begins))) {
+            setState(() => error = 'Enter a subject and room, and use times like 7:00 AM with the end after the start.');
+            return;
+          }
+          s.update(() {
+            s.saved ??= s.demo ? s.copySchedule() : [];
+            if (s.demo) s.signed = true;
+            if (subj.isNotEmpty && r.isNotEmpty) {
+              final parts = subj.split(RegExp(r'\s+(?=[A-Z][a-z])'));
+              final meeting = Meeting(d0, begins.isEmpty ? '7:00 AM' : begins, ends.isEmpty ? '8:00 AM' : ends, r);
+              final existing = s.demo ? null : s.saved!.where((x) => x.code == parts.first).firstOrNull;
+              if (existing != null) {
+                existing.m.add(meeting);
+              } else {
+                s.saved!.add(Subject(parts.first, parts.length > 1 ? parts.skip(1).join(' ') : subj, null, [meeting]));
+              }
+            }
+            s.toast = 'Class saved';
+          });
+          context.go(s.demo ? '/schedule' : '/schedule?view=week&day=$d0');
         }),
         const Center(child: LinkBtn('Cancel', to: '/home')),
       ]))]));
@@ -332,22 +380,24 @@ class ScheduleScreen extends StatelessWidget {
   const ScheduleScreen({super.key, this.view, this.day, this.saved = false}); final String? view; final int? day; final bool saved;
   @override
   Widget build(BuildContext context) {
-    final s = context.wf, d = s.data; s.saved ??= s.copySchedule();
-    final v = view ?? s.view, wd = day ?? s.weekDay; s.view = v; s.weekDay = wd;
-    final sched = s.saved!, showDay = v == 'today' ? d.todayDay : wd, isToday = showDay == d.todayDay && v == 'today';
+    final s = context.wf, d = s.data, today = s.todayDay;
+    if (s.demo) s.saved ??= s.copySchedule();
+    final v = view ?? s.view, wd = (day ?? s.weekDay).clamp(1, 7); s.view = v; s.weekDay = wd;
+    final sched = s.saved ?? <Subject>[], showDay = v == 'today' ? today : wd, isToday = v == 'today';
     final items = <Item>[]; for (var si = 0; si < sched.length; si++) { for (var mi = 0; mi < sched[si].m.length; mi++) { if (sched[si].m[mi].day == showDay) items.add(Item(sched[si], si, mi, sched[si].m[mi])); } }
     items.sort((a, b) => mins(a.m.start) - mins(b.m.start));
     final total = sched.fold<int>(0, (a, x) => a + x.m.length);
     final span = items.isNotEmpty ? '${items.length} class${items.length > 1 ? 'es' : ''}, ${items.first.m.start} to ${items.last.m.end}' : 'No classes';
     return Screen(tab: Tab4.schedule, child: Column(children: [const LockupBar(), Expanded(child: ListView(padding: const EdgeInsets.fromLTRB(20, 0, 20, 110), children: [
-      if (saved) ...[NoteBox(rich('**Schedule saved.** ${sched.length} subjects · $total weekly meetings.', style: const TextStyle(fontFamily: T.ui, fontSize: 14.5, color: Color(0xFF0E5730)), bold: const TextStyle(fontWeight: FontWeight.w700)), kind: NK.ok, icon: Ic.check), const SizedBox(height: 16)],
+      if (s.demo && saved) ...[NoteBox(rich('**Schedule saved.** ${sched.length} subjects · $total weekly meetings.', style: const TextStyle(fontFamily: T.ui, fontSize: 14.5, color: Color(0xFF0E5730)), bold: const TextStyle(fontWeight: FontWeight.w700)), kind: NK.ok, icon: Ic.check), const SizedBox(height: 16)],
       Row(children: [Expanded(child: Text('My schedule', style: T.h1())), Seg(const ['Today', 'Week'], small: true, selected: v == 'today' ? 0 : 1, onTap: (i) => context.go(i == 0 ? '/schedule?view=today' : '/schedule?view=week&day=$wd'))]),
       const SizedBox(height: 16),
       if (v == 'week') ...[Row(children: [for (var k = 1; k <= 6; k++) Expanded(child: Padding(padding: const EdgeInsets.symmetric(horizontal: 3), child: _WeekDay(k, on: k == wd, ms: [for (final x in sched) ...x.m.where((m) => m.day == k)])))]), const SizedBox(height: 16)],
-      Text(v == 'today' ? 'Today · ${d.day(d.todayDay)}' : d.day(wd), style: T.h2), Text(span, style: T.small), const SizedBox(height: 16),
+      Text(v == 'today' ? 'Today · ${d.day(today)}' : d.day(wd), style: T.h2), Text(span, style: T.small), const SizedBox(height: 16),
       if (items.isNotEmpty) _Rail(items: items, isToday: isToday)
       else Container(padding: const EdgeInsets.all(18), decoration: cardDeco(color: C.sand, border: C.line2), child: Column(children: [Text('No classes on ${d.day(showDay)}', style: T.h3), const SizedBox(height: 4), const Text('Pick another day above to see its classes.', style: T.small)])),
-      const Center(child: LinkBtn('Scan a new timetable', to: '/scan')),
+      Center(child: LinkBtn(s.demo ? 'Scan a new timetable' : 'Add a class by hand', to: s.demo ? '/scan' : '/manual')),
+      if (!s.demo) const Center(child: LinkBtn('Timetable import', to: '/scan')),
     ]))]));
   }
 }
@@ -355,7 +405,7 @@ class _WeekDay extends StatelessWidget {
   const _WeekDay(this.k, {required this.on, required this.ms}); final int k; final bool on; final List<Meeting> ms;
   @override
   Widget build(BuildContext context) {
-    final d = context.d, today = k == d.todayDay; const s0 = 7 * 60, s1 = 18 * 60;
+    final s = context.wf, d = s.data, today = k == s.todayDay; const s0 = 7 * 60, s1 = 18 * 60;
     return Semantics(selected: on, button: true, label: '${d.day(k)}, ${ms.length} classes', child: GestureDetector(onTap: () => context.go('/schedule?view=week&day=$k'), child: Container(padding: const EdgeInsets.symmetric(vertical: 8),
       decoration: BoxDecoration(color: on ? C.navy2 : Colors.white, borderRadius: BorderRadius.circular(16), border: on ? null : Border.all(color: C.line)),
       child: Column(children: [Text(d.day(k).substring(0, 3), style: TextStyle(fontFamily: T.ui, fontWeight: FontWeight.w700, fontSize: 13.5, color: on ? Colors.white : C.ink)),
@@ -370,7 +420,7 @@ class _Rail extends StatelessWidget {
   const _Rail({required this.items, required this.isToday}); final List<Item> items; final bool isToday;
   @override
   Widget build(BuildContext context) {
-    final s = context.wf, now = s.now, first = mins(items.first.m.start), last = items.map((it) => mins(it.m.end)).reduce((a, b) => a > b ? a : b);
+    final s = context.wf, now = s.currentMinutes, first = mins(items.first.m.start), last = items.map((it) => mins(it.m.end)).reduce((a, b) => a > b ? a : b);
     final s0 = ((isToday && now < first ? now : first) ~/ 60) * 60, s1 = ((last + 59) ~/ 60) * 60; const k = 1.05;
     double y(int m) => (m - s0) * k;
     final next = isToday ? items.where((it) => mins(it.m.start) > now).firstOrNull : null;
@@ -400,8 +450,11 @@ class ClassScreen extends StatelessWidget {
   const ClassScreen({super.key, required this.code, required this.mi, this.flash = false, this.fromAnswer = false}); final String code; final int mi; final bool flash, fromAnswer;
   @override
   Widget build(BuildContext context) {
-    final s = context.wf, d = s.data, list = s.saved ?? s.copySchedule(), x = list.where((c) => c.code == code).firstOrNull ?? list[1];
-    final m = mi < x.m.length ? x.m[mi] : x.m.first, bid = d.catalog.buildingFor(m.room), b = d.places[bid], mv = s.movedNote(x.code, mi);
+    final s = context.wf, d = s.data, list = s.saved ?? (s.demo ? s.copySchedule() : <Subject>[]);
+    final x = list.where((c) => c.code == code).firstOrNull ?? (s.demo ? s.copySchedule().elementAtOrNull(1) : null);
+    final m = x?.m.elementAtOrNull(mi) ?? (s.demo ? x?.m.firstOrNull : null);
+    if (x == null || m == null) return const UnavailableScreen('Class details', 'This class meeting is not in your saved schedule.', back: '/schedule');
+    final bid = d.catalog.buildingFor(m.room), b = d.places[bid], mv = s.movedNote(x.code, mi);
     Widget tile(String l, Widget v) => Expanded(child: TweenAnimationBuilder<Color?>(key: ValueKey('$mi$l'), tween: ColorTween(begin: flash ? C.goldSoft : Colors.white, end: Colors.white), duration: const Duration(milliseconds: 900),
         builder: (_, c, child) => Container(padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14), decoration: BoxDecoration(color: c, borderRadius: BorderRadius.circular(18), border: Border.all(color: C.line)), child: child),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(l, style: T.label), const SizedBox(height: 6), v])));

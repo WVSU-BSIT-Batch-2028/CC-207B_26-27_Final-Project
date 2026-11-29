@@ -1,22 +1,14 @@
 # WVSU WayFinder
 
 Campus wayfinding for WVSU Main Campus (CIT 210 – Web Systems and Technologies).
-Two clients share one Supabase project and the same place IDs:
+The redesigned clients share the same place IDs and support Live and Demo modes.
 
 - **Web app** (React + Vite + TypeScript) in this folder: the CIT 210 submission.
 - **Mobile app** (Flutter) in [`mobile/`](mobile/README.md).
 
-## Features
+## Demo and Live modes
 
-| # | Feature | Where |
-|---|---------|-------|
-| 1 | **My Schedule**: timetable image upload, weekly classes (add/edit/delete), next class on Home (Asia/Manila) with room code, professor and *Find room*, reminders | `src/features/schedule`, `src/lib/schedule` |
-| 2 | **Student Processes**: searchable guides with Before You Start, required documents, ordered steps, saved progress, *Show office on map* | `src/features/processes` |
-| 3 | **AI Guide**: English / Tagalog / Hiligaynon, answers grounded in published records with links; labeled directory/process search when the AI is unavailable | `src/features/guide`, `supabase/functions/ai-guide` |
-| 4 | **Campus Map**: MapLibre + MapTiler, verified buildings/entrances/floor plans, walking routes and time over verified walkways | `src/features/map`, `src/lib/routing` |
-| 5 | **My Location**: *Use my location* (accuracy shown) or *Choose starting point*; the destination is kept when the start changes | `src/lib/location.ts`, `src/features/map` |
-| 6 | **Directory**: category filters and verified faculty profiles on web and Flutter | `src/wf/screens/Directory.tsx`, `mobile/lib/wf/directory.dart` |
-| 7 | **Admin dashboard**: manage faculty and campus directory records with Supabase Auth and administrator membership | `/admin`, `src/admin/` |
+**Live is the default.** Set `VITE_DEMO_MODE=true` for React or pass `--dart-define=DEMO_MODE=true` for Flutter to enable Demo. See [launch and build commands, feature availability, and development ownership](docs/demo-live-modes.md).
 
 ## Design (2026-11-28 redesign)
 
@@ -24,7 +16,7 @@ Both apps follow the WayFinder design in `~/Downloads/WayFinder-SVGs` (exported 
 
 - **Web:** `src/App.tsx` routes to the redesigned screens in `src/wf/`. The prototype stylesheet is `src/wf/app.css`, and its data is in `src/wf/data/`. Logos, building photos, blueprints and floor plans are in `public/wf/`.
 - **Mobile:** `lib/main.dart` runs `lib/wf/` (`WFApp`). It uses the same routes, `assets/wf/wayfinder.json` (generated from the prototype data), and the Signika and Fira Sans fonts.
-- **Content:** the redesigned student sign-in, timetable scan and Ask WayFinder answers are simulated. The Map and Rooms directory use the same verified SQL catalog and bundled floor-plan images. Faculty profiles are read from the configured Supabase project.
+- **Content:** both modes use the bundled campus map, rooms, and floor plans. Demo enables the existing student sign-in, timetable scan, and Ask WayFinder simulations. Live reads faculty profiles from the configured Supabase project and shows an unavailable state for unfinished student features.
 - **Previous UI:** the old screens (`src/LegacyApp.tsx` and `src/features/`, `mobile/lib/app.dart` and `mobile/lib/screens/`) and the live Supabase/AI Guide data layer are kept and still tested, but no longer routed.
 
 ## Data rules
@@ -32,44 +24,16 @@ Both apps follow the WayFinder design in `~/Downloads/WayFinder-SVGs` (exported 
 - **Submitted room catalog:** `node scripts/build-map-catalog.mjs` evaluates the migrations and room seed in local PGlite and generates the shared web/Flutter catalog. Run it after updating the reviewed seed. Use `node scripts/build-map-catalog.mjs --check` to verify the catalog and images and audit older drafts. Draft SQL is replayed in a separate local database for the audit and excluded from the catalog.
 - **Redesigned directions:** the six campus-verifier-approved walks from CICT are bundled from `supabase/seed/campus_walkways.sql`. A configured Supabase project with verified edges supplies the live graph. Apply the walkway seed after `room_directory.sql` to publish the same graph to Supabase. With no connected entrance, the app leaves the floor plan available.
 
-- **Live mode:** live data is used when Supabase is configured. Students only see published, verified rows. A failed request shows an error with **Retry**; it never substitutes demo data.
-- **Demo mode:** labeled demo fixtures (`src/data/demo/*.json`) are used only when Supabase is not configured. They are invented placeholders, not WVSU information.
+- **Live mode:** faculty reads require Supabase configuration and return verified rows. Failed requests offer **Retry**. Missing configuration shows an unavailable message.
+- **Demo mode:** labeled demo faculty fixtures and existing scenarios run without backend connections. Student state and preferences are separate from Live.
 - **Unconfirmed locations:**
   - A room code that doesn't match a verified place is kept as typed and shown as *Room location unconfirmed*.
   - Teachers without a verified office link show *Office location unconfirmed*.
-- **Private schedules:** schedules and timetable images are stored on the student's own device only. Cloud sync needs Supabase Auth plus `supabase/migrations/0003_schedule.sql`, and isn't wired yet.
+- **Private schedules:** classes entered in the redesigned app are stored on the current browser or device. Live starts with an empty timetable. Cloud sync and real file import are unfinished in the redesign.
 
 ## Setup
 
-### Run the Flutter app
-
-Install the [Flutter SDK](https://docs.flutter.dev/install) and Chrome. Run these commands from the folder containing this README.
-
-```bash
-cd mobile
-flutter pub get
-flutter run -d chrome
-```
-
-The app opens in Chrome with bundled demo data. You can try it without setting up Supabase.
-
-For a phone or emulator, start the emulator or connect the phone. From `mobile/`, run `flutter devices` and use the listed ID in place of `DEVICE_ID`.
-
-```bash
-flutter run -d DEVICE_ID
-```
-
-If your device is missing, run `flutter doctor` to check the platform setup. See the [mobile README](mobile/README.md) for optional live Supabase configuration.
-
-### Run the React web app
-
-```bash
-npm install
-cp .env.example .env.local   # fill in the Supabase URL, publishable key and MapTiler key
-npm run dev                  # http://localhost:5173
-```
-
-Leave `.env.local` empty to run on the labeled demo data. Never commit `.env.local`.
+Follow the [mode setup and exact run commands](docs/demo-live-modes.md). For Flutter platform requirements, see the [mobile README](mobile/README.md).
 
 ### Supabase for a fresh installation
 

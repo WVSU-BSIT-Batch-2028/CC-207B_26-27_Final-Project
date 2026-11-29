@@ -1,13 +1,13 @@
 /* 17–25E, 28–28E, 34A–35I: campus map, building card, floor plans, blueprints, outlines, start picker, pin, route walk, process stops. */
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { CAMPUS, I, Needle, W, asset, enc, useWF, useWide, type State } from "../core";
+import { CAMPUS, I, Needle, W, asset, enc, processForMode, useWF, useWide, type State } from "../core";
 import { Bar, Tabs, Toast, toastHtml } from "../ui/chrome";
+import { Unavailable } from "../ui/Unavailable";
 import { CAT_LABEL, SHAPE_META, isGate, metaOf, placeLabels, type MapCat } from "./mapLabels";
 import { procDone, procStops, nextOf, stopState, shortOf, ProgressBar } from "./Directory";
 import { previewAccess, redLineRoute } from "../data/redWalkways";
 import { bundledPaths, campusPoint, floorLabel, matchCatalogRoom, normalize, resolveRoom, roomTitle } from "../data/mapCatalog";
-import { isLiveConfigured, liveWalkGraph } from "../../lib/data/live";
 import { routeBetween, walkingInstructions } from "../../lib/routing/graph";
 import type { CampusPaths } from "../../lib/types";
 import { failureText, getLocation } from "../../lib/location";
@@ -171,13 +171,13 @@ function useTapShape() {
 
 /* ---------- 18–19 campus map + search ---------- */
 export function MapHome() {
-  const { S, set } = useWF(), [p] = useSearchParams(), nav = useNavigate(), tapRecord = useTapShape(), wide = useWide();
+  const { S, set, demo } = useWF(), [p] = useSearchParams(), nav = useNavigate(), tapRecord = useTapShape(), wide = useWide();
   const [cat, setCat] = useState<MapCat | null>(null), [open, setOpen] = useState(false), [fly, setFly] = useState<{ name: string; n: number } | null>(null), [pick, setPick] = useState<string | null>(null);
   // A building with a record opens its card; one without is highlighted where it stands, with its name.
   const go = (name: string) => { if (placeByShape(name)) { tapRecord(name); return; }
     setPick(name); setOpen(false); setFly((f) => ({ name, n: (f?.n || 0) + 1 }));
     set((d) => { d.toast = `<b>${metaOf(name).full}</b><span> · no details recorded yet</span>`; }); };
-  useEffect(() => { if (p.get("guest")) set((d) => { d.signed = false; }); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (demo && p.get("guest")) set((d) => { d.signed = false; }); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const routeFrom = p.get("routeFrom");
   const previewMode = p.get("preview") === "1" ? "&preview=1" : "";
   const guest = !S.signed, raw = p.get("q") || "", q = raw.trim().toLowerCase();
@@ -193,7 +193,7 @@ export function MapHome() {
     <section className={`view${guest ? "" : " has-tabs"}`}>
       <div className="map-wrap home-map"><CampusMap overview={guest ? -99 : -38} pad={wide ? PANEL_PAD : undefined} reserve={wide ? [PANEL_KEEP] : [{ x: 0, y: 0, w: 9999, h: guest ? 124 : 70 }, { x: 0, y: -(guest ? 200 : 278), w: 9999, h: 400 }]} sel={pick} cat={cat} flyTo={fly} start={S.start ? { pt: startPt(S) } : null} startShape={S.start?.shape} onTapShape={go} onTapMap={() => setPick(null)} /></div>
       <div className="map-top">
-        {guest && <div className="row" style={{ justifyContent: "space-between" }}><Link className="btn sm" to="/login" style={{ background: "var(--cream)", color: "var(--navy-2)" }}><I n="back" /> Welcome</Link><Link className="btn sm primary" to="/google">Sign in</Link></div>}
+        {guest && <div className="row" style={{ justifyContent: "space-between" }}><Link className="btn sm" to="/login" style={{ background: "var(--cream)", color: "var(--navy-2)" }}><I n="back" /> Welcome</Link><Link className="btn sm primary" to={demo ? "/google" : "/home"}>{demo ? "Sign in" : "Home"}</Link></div>}
         <form className="field" role="search" onSubmit={submit}><I n="search" /><input name="q" key={raw} defaultValue={raw} placeholder="Search buildings, rooms, offices" aria-label="Search campus" autoFocus={!!p.get("focus")} /></form>
         {q && <div className="list" style={{ maxHeight: "min(460px, 65vh)", overflowY: "auto" }}>{results.length ? results.map((r) => <Link key={r.href} className="item" to={r.href} aria-label={r.name + " · " + r.sub}><span className="grow"><span className="h3">{r.name}</span><span className="small">{r.sub}</span></span><I n="chev" cls="ico chev" /></Link>)
           : <div className="item" style={{ flexDirection: "column", alignItems: "flex-start" }}><span className="h3">No place called “{raw}” yet</span><span className="small">Try a building name, a room like QH 1, or an office like Registrar.</span></div>}</div>}
@@ -277,7 +277,7 @@ function useFloorPlan({ id, pl, floor, plan, hlR, hlKey, isDest, keep, picked, h
 
 /* ---------- 20 / 21 / 28 place: building card, room or office on its floor plan ---------- */
 export function Place() {
-  const { id = "" } = useParams(), [p] = useSearchParams(), { S, set } = useWF(), loc = useLocation(), wide = useWide();
+  const { id = "" } = useParams(), [p] = useSearchParams(), { S, set, demo } = useWF(), loc = useLocation(), wide = useWide();
   const pl = W.places[id];
   const room = p.get("room"), oid = p.get("office"), office = oid ? W.offices[oid] : null, from = p.get("from");
   useEffect(() => { if (from === "ask") set((d) => { d.from = "/ask/answer"; }); }, [from]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -296,13 +296,14 @@ export function Place() {
   const tap = useTapShape(), nav = useNavigateReplace();
   if (!pl) return <MapHome />;
   const guest = !S.signed;
-  const fromRoute = from === "route", fromProcess = from === "process" && p.get("pid"), fromOffice = from === "office" && office, fromStops = from === "stops" && p.get("pid");
+  const process = processForMode(p.get("pid") || "", demo);
+  const fromRoute = from === "route", fromProcess = from === "process" && process, fromOffice = from === "office" && office, fromStops = from === "stops" && process;
   const fromClass = from === "class";
   const start = S.start?.kind === "named" ? S.start.id : null;
   const route = start && start !== id ? routeHref(start, id, room, oid) : null;
   const backRoute = p.get("routeStart") ?? start;
   const backTo = fromStops ? `/map/stops?pid=${p.get("pid")}` : fromProcess ? `/directory/process/${p.get("pid")}?step=${p.get("step") || 0}` : fromOffice ? `/directory/office/${oid}` : fromRoute && backRoute ? `${routeHref(backRoute, id, room, oid)}&walk=done${p.get("preview") === "1" ? "&preview=1" : ""}${routeCamera(p)}` : from === "ask" || (S.from === "/ask/answer" && from !== "map" && !fromRoute) ? "/ask/answer" : fromClass ? null : "/map";
-  const backLabel = fromStops ? "All stops" : fromProcess ? `Back to ${W.processes[p.get("pid")!].short} steps` : fromOffice ? W.offices[oid!].name : fromRoute ? "Route" : fromClass ? "Class" : backTo === "/ask/answer" ? "Answer" : "Map";
+  const backLabel = fromStops ? "All stops" : fromProcess ? `Back to ${process.short} steps` : fromOffice ? W.offices[oid!].name : fromRoute ? "Route" : fromClass ? "Class" : backTo === "/ask/answer" ? "Answer" : "Map";
   const opening = !p.get("floor") && !p.get("settled");
   const mapEl = <CampusMap pad={wide ? PANEL_PAD : undefined} reserve={wide ? [PANEL_KEEP] : [{ x: 0, y: 0, w: 220, h: 70 }]} focus={pl.shape} sel={pl.shape} start={S.start ? { pt: startPt(S) } : null} startShape={S.start?.shape} onTapShape={tap} />;
   const topBar = <div className="map-top"><div className="row"><BackPill to={backTo} label={backLabel} /></div></div>;
@@ -318,7 +319,7 @@ export function Place() {
         <div className={`map-sheet compact${opening ? " open" : ""}`} key={loc.key}>
           <div className="grab" />
           {pl.photo && <div className="bphoto"><img src={asset(pl.photo.src)} alt={pl.name} width={pl.photo.w} height={pl.photo.h} style={pl.photo.focus ? { objectPosition: pl.photo.focus } : undefined} />
-            {pl.photo.credit && <a className="ph-credit" href={pl.photo.credit.url} target="_blank" rel="noopener">{pl.photo.credit.text}</a>}</div>}
+            {pl.photo.credit && (demo ? <span className="ph-credit">{pl.photo.credit.text}</span> : <a className="ph-credit" href={pl.photo.credit.url} target="_blank" rel="noopener">{pl.photo.credit.text}</a>)}</div>}
           <div className="row" style={{ alignItems: "flex-start" }}><div className="stack" style={{ flex: 1, gap: 3, minWidth: 0 }}>
             <p className="label">BUILDING</p><h1 className="h1" style={{ fontSize: 26 }}>{pl.name}</h1>
             <p className="small clamp2">{pl.about || (offices.length ? `${offices.length} offices` : pl.note || "No details recorded yet.")}</p>
@@ -551,23 +552,23 @@ const routeStatus = (g: Geom, st: ReturnType<typeof routeAt>, r: any) => st.phas
 
 export function RouteView() {
   const [p] = useSearchParams();
-  const { S } = useWF();
-  const [paths, setPaths] = useState<CampusPaths | null>(isLiveConfigured && import.meta.env.MODE !== "test" ? null : bundledPaths);
+  const { S, demo, services: { walkingGraph } } = useWF();
+  const [paths, setPaths] = useState<CampusPaths | null>(walkingGraph ? null : bundledPaths);
   const [failed, setFailed] = useState(false);
   const [attempt, retry] = useState(0);
   const preview = p.get("preview") === "1", from = p.get("from") || "", to = p.get("to") || "";
   useEffect(() => {
-    if (preview || !isLiveConfigured || import.meta.env.MODE === "test") return;
+    if (preview || !walkingGraph) return;
     let current = true;
-    liveWalkGraph().then((graph) => {
-      if (current) setPaths(graph.edges.length ? { ...graph, floorPlans: [], roomSpots: [] } : bundledPaths);
+    walkingGraph().then((graph) => {
+      if (current) setPaths(graph.edges.length ? graph : bundledPaths);
     }, () => { if (current) setFailed(true); });
     return () => { current = false; };
-  }, [preview, attempt]);
+  }, [preview, attempt, walkingGraph]);
   const dest = W.places[to], start = W.places[from];
-  const graph = paths && dest?.dbId && (start?.dbId || from === "main-gate") && from !== to
+  const graph = !preview && paths && dest?.dbId && (start?.dbId || from === "main-gate") && from !== to
     ? routeBetween(paths, { buildingId: start?.dbId ?? "landmark-entrance-main-gate" }, dest.dbId) : null;
-  const sketch = routeFor(from, to);
+  const sketch = demo ? routeFor(from, to) : null;
   const r = preview ? sketch : graph && graph.route.coords.length >= 2 ? {
     from, to, fromLabel: start?.name ?? "Main Gate", toLabel: graph.entrance.name, toShort: graph.entrance.name,
     pts: graph.route.coords.map(campusPoint), verified: true, instructions: walkingInstructions(graph.route),
@@ -577,13 +578,14 @@ export function RouteView() {
   const query = destinationQuery(p.get("room"), p.get("office"));
   const missingAccess = [from, to].filter((id) => id && !previewAccess[id]?.nodeId).map((id) => id === "main-gate" ? "Main Gate" : W.places[id]?.name ?? id);
   const previewMessage = sketch?.pts.length === 1 ? "Both places share the same estimated walkway access." : `Route preview unavailable. Entrance connection needs a field check${missingAccess.length ? ` for ${missingAccess.join(" and ")}` : ""}.`;
-  const message = preview && from !== to ? previewMessage : graph?.route.coords.length === 1 ? `Arrive at the shared entrance. ${graph.entrance.name}` : from === "gps" || from === "pin" ? "Walking route unavailable. A walkable connection from this point could not be established. Choose a campus place." : from === to ? "You’re already at this building." : failed ? "Couldn’t load verified walkways." : !paths && !preview ? "Loading verified walkways…" : "Walking route unavailable. No verified walkway links this start and entrance.";
+  const message = preview && !demo ? "Estimated route previews are available in Demo Mode." : preview && from !== to ? previewMessage : graph?.route.coords.length === 1 ? `Arrive at the shared entrance. ${graph.entrance.name}` : from === "gps" || from === "pin" ? "Walking route unavailable. A walkable connection from this point could not be established. Choose a campus place." : from === to ? "You’re already at this building." : failed ? "Couldn’t load verified walkways." : walkingGraph && !paths ? "Loading verified walkways…" : "Walking route unavailable. No verified walkway links this start and entrance.";
   return <section className={`view${S.signed ? " has-tabs" : ""}`}>
     <div className="map-wrap"><CampusMap focus={dest.shape} sel={dest.shape} start={from === "gps" || from === "pin" ? { pt: startPt(S) } : undefined} /></div>
     <div className="map-top"><BackPill to={`/map/place/${to}?settled=1${query}`} label={dest.name} /></div>
     <div className="map-sheet stack gap-12"><div className="grab" /><h1 className="h2">{preview ? "Route preview" : "Walking directions"}</h1><p role="status">{message}</p>
       {failed && <button className="btn outline" onClick={() => { setFailed(false); retry((n) => n + 1); }}>Retry</button>}
       <RouteChoices from={from} to={to} query={query} preview={preview} />
+      {preview && !demo && <Link className="btn outline" to={routeHref(from, to, p.get("room"), p.get("office"))}>Open verified directions</Link>}
       {!preview && sketch && <Link className="btn outline" to={`${routeHref(from, to, p.get("room"), p.get("office"))}&preview=1`}>Open route preview</Link>}
       <Link className="btn primary" to={`/map/place/${to}?settled=1${query || (dest.floors.length ? `&floor=${dest.floors[0]}` : "")}`}>{query ? "View destination details" : "View building"}</Link>
     </div>{S.signed && <Tabs on="Map" />}</section>;
@@ -704,8 +706,15 @@ function RouteWalk({ r }: { r: any }) {
 
 /* ---------- 28D all stops of a process, in walking order ---------- */
 export function Stops() {
-  const [p] = useSearchParams(), { S } = useWF();
-  const id = W.processes[p.get("pid") || ""] ? p.get("pid")! : "activity", pr = W.processes[id], stops = procStops(pr), done = procDone(S, id), nextStep = nextOf(pr, done);
+  const [p] = useSearchParams(), { demo } = useWF();
+  const requested = p.get("pid") || "";
+  const id = demo && !W.processes[requested] ? "activity" : requested;
+  if (!processForMode(id, demo)) return <Unavailable title="Campus stops" message="This process guide is unavailable." back="/directory?tab=processes" />;
+  return <ProcessStops key={id} id={id} />;
+}
+
+function ProcessStops({ id }: { id: string }) {
+  const { S } = useWF(), pr = W.processes[id], stops = procStops(pr), done = procDone(S, id), nextStep = nextOf(pr, done);
   const wrap = useRef<HTMLDivElement>(null), top = useRef<HTMLDivElement>(null), sheet = useRef<HTMLDivElement>(null);
   const [vb, setVb] = useState<{ v: number[]; k: number } | null>(null);
   const pts = stops.map((stp) => { const sp = shapeBy(W.places[stp.place].shape); return [sp.cx, sp.cy]; });
