@@ -57,7 +57,7 @@ Copy-Item build/app/outputs/flutter-apk/app-release.apk build/wayfinder-demo.apk
 | Student sign-in and profile | Existing simulated sign-in and editable sample profile | Unavailable message. Guest campus and manual schedule access |
 | OCR and PDF import | Existing preset scan results and editable review | Unavailable message, with a link to manual entry |
 | Reminders and room change | Existing in-app demonstration, including the lock-screen example | Unavailable message |
-| Ask WayFinder | Existing scripted replies | Unavailable message |
+| Ask WayFinder | Existing scripted replies | Verified-campus answers through the configured `ai-guide` Edge Function. [Setup and limits](live-ai-guide.md) |
 | Map, rooms, floor plans, My Location | Bundled campus and floor plans. One-time location fix and manual pin | Same campus assets and location features |
 | Walking directions | Reviewed offline graph, plus the estimated route preview | Configured verified graph. Uses reviewed bundled routes when unconfigured or when the backend returns an empty graph. Failed requests offer Retry |
 | Faculty | Labeled sample records | Verified `faculty_directory` records with office links when configured |
@@ -72,7 +72,7 @@ Student state is saved as `wf-demo-state-v1` or `wf-live-state-v1` in browser lo
 | Owner | Main files and directories | Remaining work |
 | --- | --- | --- |
 | Demo developer | `src/wf/demo/`, `mobile/lib/wf/demo/`, `src/data/demo/`, `mobile/assets/demo/`, and the estimated route preview data in `src/wf/data/redWalkways.ts` and `mobile/assets/wf/red-walkways.json` | Rehearse the existing offline sequence. Refine scenario behavior and sample fixture consistency as needed. Retest the no-backend guarantee whenever adding a demo action |
-| Live developer | `src/wf/live/`, `mobile/lib/wf/live/`, `src/lib/data/live.ts`, `mobile/lib/data/` live repositories, and `src/admin/` | Verify deployed faculty, admin permissions, and walking routes. Plan real student auth, import, notifications, and the AI Guide behind the shared UI. Verify further live integrations as they are connected |
+| Live developer | `src/wf/live/`, `mobile/lib/wf/live/`, `src/lib/data/live.ts`, `mobile/lib/data/` live repositories, and `src/admin/` | Verify deployed faculty, admin permissions, walking routes, and the AI Guide. Plan student authentication, import, and notifications behind the shared UI |
 | Shared | `src/config/mode.ts`, `mobile/lib/core/mode.dart`, both `wf/services` contracts, routers, screen widgets, and the genuine campus catalog and assets | Coordinate contract or screen changes. Keep shared screens focused on rendering and add mode-specific data behavior in the appropriate directory |
 
 The old standalone screen trees remain in the repo for reference and tests. The active React and Flutter routers select the behavior used by the redesigned UI. The separate campus preview entry points honor the same mode flags.

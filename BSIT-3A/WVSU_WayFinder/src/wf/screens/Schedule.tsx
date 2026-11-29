@@ -154,7 +154,7 @@ export function Home() {
           <Link className="suite-card" role="listitem" to="/directory"><div className="sc-prev dir"><div className="sc-row"><b>Registrar</b><span>Admin · F1</span></div><div className="sc-row"><b>Admission Office</b><span>Admin · F1</span></div><div className="sc-row"><b>CAS-SC Office</b><span>Student’s Center · F2</span></div></div>
             <div className="sc-body"><p className="sc-title">Directory <I n="chev" /></p><p className="small">Find an office and see which building and floor.</p><span className="tag">FIND</span></div></Link>
           <Link className="suite-card" role="listitem" to="/ask"><div className="sc-prev ask">{demo ? <><span className="q">Where is my Wednesday CIT 213 class?</span><span className="a"><Needle size={12} /> ICT 306 · 7:00 AM</span></> : <span className="suite-icon"><I n="ask" /></span>}</div>
-            <div className="sc-body"><p className="sc-title">Ask WayFinder <I n="chev" /></p><p className="small">{demo ? "Ask where and when your classes meet." : "The AI Guide is not available yet."}</p><span className="tag">ASK</span></div></Link>
+            <div className="sc-body"><p className="sc-title">Ask WayFinder <I n="chev" /></p><p className="small">{demo ? "Ask where and when your classes meet." : "Ask about verified campus places, people and processes."}</p><span className="tag">ASK</span></div></Link>
         </div>
         <div className="suite-dots" role="tablist" aria-label="Get around campus cards">{[0, 1, 2].map((i) => <button key={i} role="tab" aria-selected={i === card} aria-label={`Card ${i + 1} of 3`} onClick={() => { const su = suite.current, c = su && su.children[i] as HTMLElement; if (su && c) su.scrollTo({ left: c.offsetLeft - 12, behavior: "smooth" }); }} />)}</div></section>
       {s && <div className="banner"><span className="banner-ico"><I n="cal" /></span><div className="grow"><p className="eyebrow">{demo ? "SY 2026–2027 · 1ST SEMESTER" : "LOCAL SCHEDULE"}</p><p className="h3">{s.length} subjects saved</p><p className="small">{demo ? "Read from your timetable photo." : "Saved in this browser."}</p></div><Link className="btn sm outline" to={demo ? "/scan" : "/schedule"}>{demo ? "Rescan" : "Open schedule"}</Link></div>}
@@ -376,7 +376,7 @@ export function Klass() {
         {movedNote(S, s.code, mi) && <p className="moved"><I n="alert" /><span>Today only: moved from <b>{S.moved!.from}</b> to <b>{S.moved!.to}</b>.</span></p>}
         <p className="body">{b ? b.name : "Building not recorded"} · {day(m[0])}s</p>
         <Link className="btn primary wide" to={bid ? `/map/place/${bid}?room=${enc(m[3])}&from=class` : `/map?q=${enc(m[3])}`}><I n="pin" /> Find classroom</Link>
-        <Link className="btn outline wide" to="/ask">Ask about this class</Link>
+        <Link className="btn outline wide" to="/ask" state={demo ? undefined : { back: loc.pathname + loc.search }}>{demo ? "Ask about this class" : "Ask about campus"}</Link>
       </div></div><Tabs on="Schedule" /></section>
   );
 }

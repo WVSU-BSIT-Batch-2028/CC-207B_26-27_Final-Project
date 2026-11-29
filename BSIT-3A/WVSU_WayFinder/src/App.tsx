@@ -7,6 +7,7 @@ import { Home, Klass, Lock, Manual, Notifications, PushHost, Reading, Review, Sc
 import { Blueprint, FloorView, MapHome, PinPicker, Place, RouteView, StartPicker, Stops } from "./wf/screens/Map";
 import { AskSheet, Directory, Office, Process } from "./wf/screens/Directory";
 import { FacultyProfile } from "./wf/screens/Faculty";
+import { LiveAskSheet } from "./wf/live/AskSheet";
 import type { AppMode } from "./config/mode";
 import { appMode } from "./config/runtimeMode";
 import { Unavailable } from "./wf/ui/Unavailable";
@@ -72,9 +73,10 @@ function Screens() {
     const back = (loc.state as { back?: string } | null)?.back || "/home";
     const [pathname, search = ""] = back.split("?");
     const under: Location = { ...loc, pathname, search: search ? `?${search}` : "", state: null, key: "ask-under" };
+    const underScreen = <Routes location={under}>{screenRoutes(demo)}</Routes>;
     return demo
-      ? <Signed><AskSheet answer={!!ask[1]} under={<Routes location={under}>{screenRoutes(demo)}</Routes>} /></Signed>
-      : <Unavailable title="Ask WayFinder" message="The AI Guide is not available yet." back={back} />;
+      ? <Signed><AskSheet answer={!!ask[1]} under={underScreen} /></Signed>
+      : <LiveAskSheet back={back} under={underScreen} />;
   }
   return (
     <Routes>

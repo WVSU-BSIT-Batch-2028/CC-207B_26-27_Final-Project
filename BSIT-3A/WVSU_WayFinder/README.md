@@ -17,7 +17,8 @@ Both apps follow the WayFinder design in `~/Downloads/WayFinder-SVGs` (exported 
 - **Web:** `src/App.tsx` routes to the redesigned screens in `src/wf/`. The prototype stylesheet is `src/wf/app.css`, and its data is in `src/wf/data/`. Logos, building photos, blueprints and floor plans are in `public/wf/`.
 - **Mobile:** `lib/main.dart` runs `lib/wf/` (`WFApp`). It uses the same routes, `assets/wf/wayfinder.json` (generated from the prototype data), and the Signika and Fira Sans fonts.
 - **Content:** both modes use the bundled campus map, rooms, and floor plans. Demo enables the existing student sign-in, timetable scan, and Ask WayFinder simulations. Live reads faculty profiles from the configured Supabase project and shows an unavailable state for unfinished student features.
-- **Previous UI:** the old screens (`src/LegacyApp.tsx` and `src/features/`, `mobile/lib/app.dart` and `mobile/lib/screens/`) and the live Supabase/AI Guide data layer are kept and still tested, but no longer routed.
+- **AI Guide:** redesigned Live builds use the Supabase Edge Function to answer from verified campus records. Demo keeps its scripted answers. See the [AI Guide deployment and operation guide](docs/live-ai-guide.md).
+- **Previous UI:** the old screens (`src/LegacyApp.tsx` and `src/features/`, `mobile/lib/app.dart` and `mobile/lib/screens/`) remain available for reference and tests.
 
 ## Data rules
 
@@ -51,11 +52,7 @@ This sequence is for a new, empty project or a local test database. For the manu
    - `0009` walkway evidence and direction
    - `0010` administrator membership and campus directory policies
    - `0011` faculty admin view, save RPC and verified-only public endpoint
-2. Deploy the AI Guide:
-   - `supabase secrets set ANTHROPIC_API_KEY=...`
-   - `supabase functions deploy ai-guide --no-verify-jwt`
-   The provider key stays server-side. `--no-verify-jwt` is needed because the apps call the function with the
-   publishable key, which is not a JWT; with verification on, every request gets 401 and the apps fall back to search.
+2. Follow the [AI Guide deployment instructions](docs/live-ai-guide.md) to configure the server-side Gemini key and deploy the Edge Function.
 
 ### Admin dashboard and faculty directory
 

@@ -1,4 +1,5 @@
 import type { AppMode } from "../config/mode";
+import type { AskGuide } from "../lib/guideClient";
 import type { CampusPaths, DataResult, Faculty } from "../lib/types";
 import { demoServices } from "./demo/services";
 import { liveServices } from "./live/services";
@@ -9,6 +10,7 @@ export interface WayFinderServices {
     get(id: string): Promise<DataResult<Faculty | null>>;
   } | null;
   walkingGraph: (() => Promise<CampusPaths>) | null;
+  askGuide: AskGuide | null;
 }
 
 export function servicesFor(mode: AppMode): WayFinderServices {

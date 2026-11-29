@@ -7,4 +7,5 @@ export const demoServices: WayFinderServices = {
     get: async (id) => ({ data: await demoGetFaculty(id), mode: "demo" }),
   },
   walkingGraph: null,
+  askGuide: null,
 };
