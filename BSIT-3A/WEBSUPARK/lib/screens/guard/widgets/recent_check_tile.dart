@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:websupark/screens/guard/check_details_screen.dart';
+import 'package:websupark/widgets/phone_frame.dart';
 import 'package:websupark/screens/guard/models/vehicle_check.dart';
 import 'package:websupark/screens/guard/widgets/guard_colors.dart';
 import 'package:websupark/screens/guard/widgets/guard_widgets.dart';
@@ -6,6 +8,7 @@ import 'package:websupark/theme/app_colors.dart';
 import 'package:websupark/widgets/status_chip.dart';
 
 /// One row of the "Recent checks" list (Patrol Home and Recent Checks).
+/// Tapping it opens the Check Details page.
 class RecentCheckTile extends StatelessWidget {
   final VehicleCheck check;
 
@@ -47,48 +50,63 @@ class RecentCheckTile extends StatelessWidget {
         borderRadius: BorderRadius.circular(14),
         side: const BorderSide(color: AppColors.border),
       ),
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Row(
-          children: [
-            Container(
-              width: 44,
-              height: 44,
-              decoration: BoxDecoration(
-                color: soft,
-                borderRadius: BorderRadius.circular(10),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: () => Navigator.push(
+          context,
+          MaterialPageRoute<void>(
+            builder: (_) => PhoneFrame(child: CheckDetailsScreen(check: check)),
+          ),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Row(
+            children: [
+              Container(
+                width: 44,
+                height: 44,
+                decoration: BoxDecoration(
+                  color: soft,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Icon(icon, color: strong, size: 22),
               ),
-              child: Icon(icon, color: strong, size: 22),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(check.plate, style: monoStyle.copyWith(fontSize: 15)),
-                  const SizedBox(height: 2),
-                  Text(
-                    '${check.time} · ${check.location}',
-                    style: const TextStyle(
-                        fontSize: 11, color: AppColors.textMuted),
-                  ),
-                  if (check.driverName != null)
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(check.plate, style: monoStyle.copyWith(fontSize: 15)),
+                    const SizedBox(height: 2),
                     Text(
-                      '${check.driverName} · ${check.passTypeLabel ?? ''}',
+                      '${check.time} · ${check.location}',
                       style: const TextStyle(
-                          fontSize: 11, color: AppColors.textMuted),
+                        fontSize: 11,
+                        color: AppColors.textMuted,
+                      ),
                     ),
-                  if (check.incidentRef != null)
-                    Text(
-                      check.incidentRef!,
-                      style: monoStyle.copyWith(
-                          fontSize: 10.5, color: AppColors.danger),
-                    ),
-                ],
+                    if (check.driverName != null)
+                      Text(
+                        '${check.driverName} · ${check.passTypeLabel ?? ''}',
+                        style: const TextStyle(
+                          fontSize: 11,
+                          color: AppColors.textMuted,
+                        ),
+                      ),
+                    if (check.incidentRef != null)
+                      Text(
+                        check.incidentRef!,
+                        style: monoStyle.copyWith(
+                          fontSize: 10.5,
+                          color: AppColors.danger,
+                        ),
+                      ),
+                  ],
+                ),
               ),
-            ),
-            chip,
-          ],
+              chip,
+            ],
+          ),
         ),
       ),
     );

@@ -29,13 +29,15 @@ GuardCase _guardCase(BuildContext context) =>
 /// MaterialPageRoute, so they need no entry in AppRoutes.)
 final Map<String, WidgetBuilder> guardRoutes = {
   AppRoutes.guardConsole: (_) => const PhoneFrame(child: PatrolHomeScreen()),
-  AppRoutes.guardScan: (_) =>
-      const PhoneFrame(child: ScanVehiclePassScreen()),
-  AppRoutes.guardVehicleRecord: (context) => PhoneFrame(
-        child: VehicleRecordScreen(
-          record: _args<GuardVehicle>(context) ?? sampleVehicleRecord,
-        ),
-      ),
+  AppRoutes.guardScan: (_) => const PhoneFrame(child: ScanVehiclePassScreen()),
+  AppRoutes.guardVehicleRecord: (context) {
+    final record = _args<GuardVehicle>(context);
+    return PhoneFrame(
+      child: record == null
+          ? const ScanVehiclePassScreen()
+          : VehicleRecordScreen(record: record),
+    );
+  },
   AppRoutes.guardVerifyParking: (context) =>
       PhoneFrame(child: VerifyParkingScreen(guardCase: _guardCase(context))),
   AppRoutes.guardReportViolation: (context) =>

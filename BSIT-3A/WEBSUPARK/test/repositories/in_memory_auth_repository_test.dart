@@ -36,7 +36,7 @@ void main() {
       fullName: 'Priya Nair',
       email: 'priya@example.com',
       password: 'Sample123',
-      passNumber: '00512',
+      passNumber: 'S512',
       plateNumber: 'kjh 482',
     );
     expect(user.role, UserRole.driver);
@@ -54,7 +54,7 @@ void main() {
         fullName: 'Priya Nair',
         email: 'priya@example.com',
         password: 'Sample123',
-        passNumber: '00512',
+        passNumber: 'S512',
         plateNumber: 'ZZZ-999',
       ),
       throwsA(isA<AuthException>()),
@@ -68,7 +68,7 @@ void main() {
         fullName: 'Someone',
         email: 'yana@example.com',
         password: 'Sample123',
-        passNumber: '00512',
+        passNumber: 'S512',
         plateNumber: 'KJH-482',
       ),
       throwsA(isA<AuthException>()),
@@ -78,7 +78,7 @@ void main() {
         fullName: 'Someone',
         email: 'new@example.com',
         password: 'Sample123',
-        passNumber: '00921', // vehicle already has an account
+        passNumber: 'S921', // vehicle already has an account
         plateNumber: 'ABC-1234',
       ),
       throwsA(isA<AuthException>()),

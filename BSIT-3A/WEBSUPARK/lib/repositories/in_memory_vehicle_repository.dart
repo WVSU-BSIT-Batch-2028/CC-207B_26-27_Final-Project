@@ -4,6 +4,7 @@ import 'package:websupark/models/vehicle.dart';
 import 'package:websupark/models/vehicle_pass.dart';
 import 'package:websupark/models/vehicle_record.dart';
 import 'package:websupark/repositories/vehicle_repository.dart';
+import 'package:websupark/utils/pass_number.dart';
 
 /// Keeps the sample data in memory. Used until the Firestore version exists.
 class InMemoryVehicleRepository implements VehicleRepository {
@@ -29,7 +30,8 @@ class InMemoryVehicleRepository implements VehicleRepository {
   Future<VehicleRecord?> findByPassNumber(String passNumber) async {
     if (latency > Duration.zero) await Future<void>.delayed(latency);
 
-    final pass = _passesByNumber[passNumber];
+    // "s-921", "S 921" and "S921" all find the same pass.
+    final pass = _passesByNumber[normalizePassNumber(passNumber)];
     if (pass == null) return null;
     final vehicle = _vehicles[pass.vehicleId];
     if (vehicle == null) return null;

@@ -109,12 +109,13 @@ class _SignUpScreenState extends State<SignUpScreen> {
             const SizedBox(height: 16),
             TextFormField(
               controller: _passNumber,
-              keyboardType: TextInputType.number,
+              textCapitalization: TextCapitalization.characters,
               textInputAction: TextInputAction.next,
-              decoration: InputDecoration(
+              decoration: const InputDecoration(
                 labelText: 'Vehicle pass number',
-                helperText: 'The $passNumberLength digits on your pass, e.g. 00921',
-                prefixIcon: const Icon(Icons.badge_outlined),
+                helperText:
+                    'A letter and 3 digits, e.g. S124 (Yellow pass: 3 digits, e.g. 124)',
+                prefixIcon: Icon(Icons.badge_outlined),
               ),
               validator: validatePassNumberInput,
             ),

@@ -21,6 +21,10 @@ class GuardCase {
   final String? notes;
   final List<Uint8List> photos;
 
+  /// false when the incident was saved but its photos could not be uploaded
+  /// (the Report Submitted screen then offers a retry).
+  final bool evidenceSaved;
+
   const GuardCase({
     required this.record,
     required this.check,
@@ -31,6 +35,7 @@ class GuardCase {
     this.offenseNumber,
     this.notes,
     this.photos = const [],
+    this.evidenceSaved = true,
   });
 
   GuardCase copyWith({
@@ -41,16 +46,17 @@ class GuardCase {
     int? offenseNumber,
     String? notes,
     List<Uint8List>? photos,
-  }) =>
-      GuardCase(
-        record: record,
-        check: check,
-        checkId: checkId ?? this.checkId,
-        incidentRef: incidentRef ?? this.incidentRef,
-        syncedAt: syncedAt ?? this.syncedAt,
-        violationType: violationType ?? this.violationType,
-        offenseNumber: offenseNumber ?? this.offenseNumber,
-        notes: notes ?? this.notes,
-        photos: photos ?? this.photos,
-      );
+    bool? evidenceSaved,
+  }) => GuardCase(
+    record: record,
+    check: check,
+    checkId: checkId ?? this.checkId,
+    incidentRef: incidentRef ?? this.incidentRef,
+    syncedAt: syncedAt ?? this.syncedAt,
+    violationType: violationType ?? this.violationType,
+    offenseNumber: offenseNumber ?? this.offenseNumber,
+    notes: notes ?? this.notes,
+    photos: photos ?? this.photos,
+    evidenceSaved: evidenceSaved ?? this.evidenceSaved,
+  );
 }

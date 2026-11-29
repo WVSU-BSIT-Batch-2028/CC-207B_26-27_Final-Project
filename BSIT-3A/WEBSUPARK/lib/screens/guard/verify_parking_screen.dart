@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
-import 'package:websupark/screens/guard/data/guard_log.dart';
+import 'package:websupark/screens/guard/data/guard_session.dart';
+import 'package:websupark/screens/guard/select_parking_area_screen.dart';
+import 'package:websupark/widgets/phone_frame.dart';
 import 'package:websupark/screens/guard/models/guard_case.dart';
 import 'package:websupark/models/parking_area.dart';
 import 'package:websupark/screens/guard/models/parking_check.dart';
@@ -12,6 +14,8 @@ import 'package:websupark/screens/guard/widgets/guard_colors.dart';
 import 'package:websupark/screens/guard/widgets/guard_widgets.dart';
 import 'package:websupark/widgets/status_chip.dart';
 
+import 'package:websupark/services/app_services.dart';
+
 class VerifyParkingScreen extends StatefulWidget {
   final GuardCase guardCase;
 
@@ -22,7 +26,9 @@ class VerifyParkingScreen extends StatefulWidget {
 }
 
 class _VerifyParkingScreenState extends State<VerifyParkingScreen> {
-  late final String _checkId;
+  /// Saving the check to Firestore (every verification appears in Recent Checks).
+  late final Future<String> _savedCheckId;
+  bool _recordingEntry = false;
 
   GuardCase get guardCase => widget.guardCase;
   GuardVehicle get record => guardCase.record;
@@ -34,23 +40,112 @@ class _VerifyParkingScreenState extends State<VerifyParkingScreen> {
   @override
   void initState() {
     super.initState();
-    // Every vehicle that is verified is added to "Recent checks".
-    _checkId = guardCase.checkId ??
-        GuardLog.instance.recordCheck(
-          plate: record.plate,
-          location: '${area.id} · ${area.name}',
-          status: switch (_result) {
-            VerifyResult.cleared => CheckStatus.cleared,
-            VerifyResult.mismatch => CheckStatus.mismatch,
-            VerifyResult.noOpenEntry => CheckStatus.noEntry,
-          },
-          driverName: record.driverName,
-          passTypeLabel: record.passType.label,
+    _savedCheckId = _saveCheck();
+    _savedCheckId.then(
+      (_) {},
+      onError: (Object error) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not save vehicle check: $error')),
         );
+      },
+    );
   }
 
-  void _backToPatrol() => Navigator.of(context).popUntil((route) =>
-      route.settings.name == AppRoutes.guardConsole || route.isFirst);
+  Future<String> _saveCheck() {
+    final existing = guardCase.checkId;
+    if (existing != null) return Future.value(existing);
+
+    return GuardSession.instance.recordCheck(
+      plate: record.plate,
+      location: '${area.id} · ${area.name}',
+      status: switch (_result) {
+        VerifyResult.cleared => CheckStatus.cleared,
+        VerifyResult.mismatch => CheckStatus.mismatch,
+        VerifyResult.noOpenEntry => CheckStatus.noEntry,
+      },
+      driverName: record.driverName,
+      passTypeLabel: record.passType.label,
+      passNumber: record.passNumber,
+      assignedAreaLabel: record.assignedAreaLabel,
+    );
+  }
+
+  void _backToPatrol() => Navigator.of(context).popUntil(
+    (route) => route.settings.name == AppRoutes.guardConsole || route.isFirst,
+  );
+
+  /// Goes to the report form, carrying the id of the saved check.
+  Future<void> _reportViolation() async {
+    String? checkId;
+    try {
+      checkId = await _savedCheckId;
+    } catch (_) {
+      // The check could not be saved; the report can still be filed.
+    }
+    if (!mounted) return;
+    Navigator.pushNamed(
+      context,
+      AppRoutes.guardReportViolation,
+      arguments: guardCase.copyWith(checkId: checkId),
+    );
+  }
+
+  /// The officer picked the wrong area: choose another and verify again.
+  Future<void> _changeArea() async {
+    final newArea = await Navigator.push<ParkingArea>(
+      context,
+      MaterialPageRoute(
+        builder: (_) =>
+            PhoneFrame(child: SelectParkingAreaScreen(record: record)),
+      ),
+    );
+    if (newArea == null || !mounted) return;
+
+    Navigator.pushReplacementNamed(
+      context,
+      AppRoutes.guardVerifyParking,
+      arguments: GuardCase(
+        record: record,
+        check: ParkingCheck.selected(
+          area: newArea,
+          hasOpenEntry: check.hasOpenEntry,
+        ),
+      ),
+    );
+  }
+
+  /// "No Open Entry": record the gate entry, then verify the parking again.
+  Future<void> _recordEntry() async {
+    if (_recordingEntry) return;
+    setState(() => _recordingEntry = true);
+
+    try {
+      await AppServices.parking.recordEntry(
+        passNumber: record.passNumber,
+        vehicleId: record.base.vehicle.id,
+        plate: record.plate,
+      );
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Entry recorded for ${record.plate}.')),
+      );
+      Navigator.pushReplacementNamed(
+        context,
+        AppRoutes.guardVerifyParking,
+        arguments: GuardCase(
+          record: record,
+          check: ParkingCheck.selected(area: area, hasOpenEntry: true),
+        ),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _recordingEntry = false);
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('Entry failed: $error')));
+    }
+  }
 
   String get _mismatchText {
     final assigned = record.assignedArea;
@@ -69,84 +164,78 @@ class _VerifyParkingScreenState extends State<VerifyParkingScreen> {
     final result = _result;
 
     return Scaffold(
-      appBar: GuardAppBar(
-        title: 'Verify Parking',
-        subtitle: 'AREA ${area.id}',
-        actions: [
-          SquareIconButton(
-            icon: Icons.my_location,
-            onTap: () {}, // TODO: refresh location
-          ),
-        ],
-      ),
+      appBar: GuardAppBar(title: 'Verify Parking', subtitle: 'AREA ${area.id}'),
       body: SafeArea(
         child: ScreenBody(
           bottom: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: switch (result) {
-                      VerifyResult.cleared => ElevatedButton.icon(
-                          onPressed: _backToPatrol,
-                          icon: const Icon(Icons.shield_outlined),
-                          label: const Text('Back to Patrol',
-                              style: TextStyle(
-                                  fontSize: 16, fontWeight: FontWeight.w500)),
-                          style: ElevatedButton.styleFrom(
-                              minimumSize: const Size.fromHeight(56)),
-                        ),
-                      VerifyResult.mismatch => ElevatedButton.icon(
-                          onPressed: () => Navigator.pushNamed(
-                            context,
-                            AppRoutes.guardReportViolation,
-                            arguments: guardCase.copyWith(checkId: _checkId),
-                          ),
-                          icon: const Icon(Icons.report_gmailerrorred_outlined),
-                          label: const Text('Report Violation',
-                              style: TextStyle(
-                                  fontSize: 16, fontWeight: FontWeight.w500)),
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: AppColors.danger,
-                            minimumSize: const Size.fromHeight(56),
-                          ),
-                        ),
-                      VerifyResult.noOpenEntry => ElevatedButton.icon(
-                          onPressed: () {
-                            // TODO: repository.recordEntry(vehicleId)
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(
-                                  content: Text(
-                                      'Entry recorded for ${record.plate}')),
-                            );
-                          },
-                          icon: const Icon(Icons.login),
-                          label: const Text('Record Entry',
-                              style: TextStyle(
-                                  fontSize: 16, fontWeight: FontWeight.w500)),
-                          style: ElevatedButton.styleFrom(
-                              minimumSize: const Size.fromHeight(56)),
-                        ),
-                    },
+              switch (result) {
+                VerifyResult.cleared => ElevatedButton.icon(
+                  onPressed: _backToPatrol,
+                  icon: const Icon(Icons.shield_outlined),
+                  label: const Text(
+                    'Back to Patrol',
+                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.w500),
                   ),
-                ],
-              ),
+                  style: ElevatedButton.styleFrom(
+                    minimumSize: const Size.fromHeight(56),
+                  ),
+                ),
+                VerifyResult.mismatch => ElevatedButton.icon(
+                  onPressed: _reportViolation,
+                  icon: const Icon(Icons.report_gmailerrorred_outlined),
+                  label: const Text(
+                    'Report Violation',
+                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.w500),
+                  ),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.danger,
+                    minimumSize: const Size.fromHeight(56),
+                  ),
+                ),
+                VerifyResult.noOpenEntry => ElevatedButton.icon(
+                  onPressed: _recordingEntry || !record.isPassValid
+                      ? null
+                      : _recordEntry,
+                  icon: _recordingEntry
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.login),
+                  label: Text(
+                    record.isPassValid
+                        ? 'Record Gate Entry'
+                        : 'Pass invalid · cannot record entry',
+                    style: const TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                  style: ElevatedButton.styleFrom(
+                    minimumSize: const Size.fromHeight(56),
+                  ),
+                ),
+              },
               if (result != VerifyResult.cleared) ...[
                 const SizedBox(height: 10),
                 OutlinedButton.icon(
                   onPressed: _backToPatrol,
                   icon: const Icon(Icons.shield_outlined, size: 20),
-                  label: const Text('Back to Patrol',
-                      style:
-                          TextStyle(fontSize: 15, fontWeight: FontWeight.w500)),
+                  label: const Text(
+                    'Back to Patrol',
+                    style: TextStyle(fontSize: 15, fontWeight: FontWeight.w500),
+                  ),
                   style: OutlinedButton.styleFrom(
                     backgroundColor: AppColors.surface,
                     foregroundColor: AppColors.textPrimary,
                     side: const BorderSide(color: AppColors.border),
                     minimumSize: const Size.fromHeight(52),
                     shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12)),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
                   ),
                 ),
               ],
@@ -159,37 +248,41 @@ class _VerifyParkingScreenState extends State<VerifyParkingScreen> {
               statusLabel: record.passStatusLabel,
             ),
             const SizedBox(height: 14),
-            _LocationCard(record: record, check: check, result: result),
+            _LocationCard(
+              record: record,
+              check: check,
+              result: result,
+              onChangeArea: _changeArea,
+            ),
             const SizedBox(height: 14),
             _AreaRulesCard(record: record, area: area),
             const SizedBox(height: 14),
             switch (result) {
               VerifyResult.cleared => _ResultBanner(
-                  icon: Icons.check_circle_outline,
-                  title: 'PARKED IN ASSIGNED AREA',
-                  text:
-                      'Vehicle is in its assigned area (${area.id} · ${area.name}). No violation to report. This check was added to Recent Checks.',
-                  background: AppColors.successSoft,
-                  border: AppColors.success,
-                  color: AppColors.success,
-                ),
+                icon: Icons.check_circle_outline,
+                title: 'CLEARED · PARKED IN ASSIGNED AREA',
+                text:
+                    'Vehicle is in its assigned area (${area.id} · ${area.name}). No violation to report. This check was added to Recent Checks.',
+                background: AppColors.successSoft,
+                border: AppColors.success,
+                color: AppColors.success,
+              ),
               VerifyResult.mismatch => _ResultBanner(
-                  icon: Icons.warning_amber_rounded,
-                  title: 'PARKING AREA MISMATCH',
-                  text: _mismatchText,
-                  background: AppColors.warning,
-                  border: GuardColors.warningText,
-                  color: AppColors.sidebar,
-                ),
+                icon: Icons.warning_amber_rounded,
+                title: 'MISMATCH · DIFFERENT AREA',
+                text: _mismatchText,
+                background: AppColors.warning,
+                border: GuardColors.warningText,
+                color: AppColors.sidebar,
+              ),
               VerifyResult.noOpenEntry => _ResultBanner(
-                  icon: Icons.info_outline,
-                  title: 'NO OPEN ENTRY',
-                  text:
-                      'This vehicle has no open entry record. Record its entry first, or check that it was scanned in at the gate.',
-                  background: AppColors.action.withValues(alpha: 0.08),
-                  border: AppColors.action,
-                  color: AppColors.primary,
-                ),
+                icon: Icons.info_outline,
+                title: 'NO OPEN ENTRY',
+                text: 'This vehicle has no open entry record. Record its gate entry now, or check that it was scanned in at the gate.',
+                background: AppColors.action.withValues(alpha: 0.08),
+                border: AppColors.action,
+                color: AppColors.primary,
+              ),
             },
           ],
         ),
@@ -202,8 +295,11 @@ class _VehicleCard extends StatelessWidget {
   final String plate;
   final bool valid;
   final String statusLabel;
-  const _VehicleCard(
-      {required this.plate, required this.valid, required this.statusLabel});
+  const _VehicleCard({
+    required this.plate,
+    required this.valid,
+    required this.statusLabel,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -220,8 +316,10 @@ class _VehicleCard extends StatelessWidget {
                 color: AppColors.action.withValues(alpha: 0.1),
                 borderRadius: BorderRadius.circular(12),
               ),
-              child: const Icon(Icons.directions_car_outlined,
-                  color: AppColors.action),
+              child: const Icon(
+                Icons.directions_car_outlined,
+                color: AppColors.action,
+              ),
             ),
             const SizedBox(width: 12),
             Expanded(
@@ -234,9 +332,14 @@ class _VehicleCard extends StatelessWidget {
               ),
             ),
             valid
-                ? const StatusChip(label: 'PASS VALID', kind: StatusKind.success)
+                ? const StatusChip(
+                    label: 'PASS VALID',
+                    kind: StatusKind.success,
+                  )
                 : StatusChip(
-                    label: statusLabel.toUpperCase(), kind: StatusKind.danger),
+                    label: statusLabel.toUpperCase(),
+                    kind: StatusKind.danger,
+                  ),
           ],
         ),
       ),
@@ -248,9 +351,14 @@ class _LocationCard extends StatelessWidget {
   final GuardVehicle record;
   final ParkingCheck check;
   final VerifyResult result;
+  final VoidCallback onChangeArea;
 
-  const _LocationCard(
-      {required this.record, required this.check, required this.result});
+  const _LocationCard({
+    required this.record,
+    required this.check,
+    required this.result,
+    required this.onChangeArea,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -268,6 +376,17 @@ class _LocationCard extends StatelessWidget {
 
     return SectionCard(
       title: 'LOCATION CHECK',
+      trailing: GestureDetector(
+        onTap: onChangeArea,
+        child: const Text(
+          'Change area',
+          style: TextStyle(
+            fontSize: 13,
+            fontWeight: FontWeight.w700,
+            color: AppColors.action,
+          ),
+        ),
+      ),
       child: Column(
         children: [
           IntrinsicHeight(
@@ -281,8 +400,8 @@ class _LocationCard extends StatelessWidget {
                     sub: assigned == null
                         ? 'No assigned area'
                         : (record.assignedSlot == null
-                            ? assigned.name
-                            : '${assigned.name} · Slot ${record.assignedSlot}'),
+                              ? assigned.name
+                              : '${assigned.name} · Slot ${record.assignedSlot}'),
                     background: AppColors.action.withValues(alpha: 0.1),
                     captionColor: AppColors.primary,
                   ),
@@ -303,12 +422,15 @@ class _LocationCard extends StatelessWidget {
           const SizedBox(height: 12),
           Row(
             children: [
-              const Icon(Icons.navigation_outlined,
-                  size: 15, color: AppColors.textMuted),
+              const Icon(
+                Icons.navigation_outlined,
+                size: 15,
+                color: AppColors.textMuted,
+              ),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  '${check.beacon} · ${check.accuracyMeters} m accuracy · ${check.checkedAt}',
+                  'Area selected by officer · ${check.checkedAt}',
                   style: const TextStyle(
                     fontSize: 11.5,
                     fontWeight: FontWeight.w600,
@@ -352,13 +474,18 @@ class _InfoBox extends StatelessWidget {
         children: [
           CaptionLabel(caption, color: captionColor),
           const SizedBox(height: 8),
-          Text(value,
-              style: monoStyle.copyWith(
-                  fontSize: 28, fontWeight: FontWeight.w500)),
+          Text(
+            value,
+            style: monoStyle.copyWith(
+              fontSize: 28,
+              fontWeight: FontWeight.w500,
+            ),
+          ),
           const SizedBox(height: 4),
-          Text(sub,
-              style: const TextStyle(
-                  fontSize: 11.5, color: AppColors.textMuted)),
+          Text(
+            sub,
+            style: const TextStyle(fontSize: 11.5, color: AppColors.textMuted),
+          ),
         ],
       ),
     );
@@ -434,14 +561,21 @@ class _ResultBanner extends StatelessWidget {
             children: [
               Icon(icon, size: 18, color: color),
               const SizedBox(width: 6),
-              Text(title,
-                  style: TextStyle(
-                      fontSize: 13, fontWeight: FontWeight.w800, color: color)),
+              Text(
+                title,
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w800,
+                  color: color,
+                ),
+              ),
             ],
           ),
           const SizedBox(height: 6),
-          Text(text,
-              style: TextStyle(fontSize: 13, height: 1.35, color: color)),
+          Text(
+            text,
+            style: TextStyle(fontSize: 13, height: 1.35, color: color),
+          ),
         ],
       ),
     );

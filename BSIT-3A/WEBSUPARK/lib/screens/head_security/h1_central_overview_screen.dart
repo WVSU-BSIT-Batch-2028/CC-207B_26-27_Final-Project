@@ -1,33 +1,122 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:websupark/repositories/firestore_parking_repository.dart';
+import 'package:websupark/screens/head_security/head_data.dart';
+import 'package:websupark/screens/head_security/head_models.dart';
+import 'package:websupark/screens/head_security/head_navigation.dart';
 import 'package:websupark/screens/head_security/head_sample_data.dart';
 import 'package:websupark/screens/head_security/head_widgets.dart';
+import 'package:websupark/screens/head_security/live_guard_feed.dart';
+import 'package:websupark/services/app_services.dart';
 import 'package:websupark/theme/app_colors.dart';
 
-class CentralOverviewScreen extends StatelessWidget {
-  final ValueChanged<int> onNavigate;
+class CentralOverviewScreen extends StatefulWidget {
+  const CentralOverviewScreen({super.key});
 
-  const CentralOverviewScreen({super.key, required this.onNavigate});
+  @override
+  State<CentralOverviewScreen> createState() => _CentralOverviewScreenState();
+}
+
+class _CentralOverviewScreenState extends State<CentralOverviewScreen> {
+  // Each live source is listened to ONCE here and the latest value is kept
+  // in a field. (Several widgets listening to the same Firestore stream
+  // later on would miss its first value and stay on "…".)
+  final List<StreamSubscription<dynamic>> _subs = [];
+  List<ParkingSlot>? _slots;
+  List<HeadVehicle>? _vehicles;
+  List<HeadViolation>? _violations;
+  List<OutsideRecord>? _outside;
+  Object? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    HeadClock.ensureStarted();
+    _subs.addAll([
+      AppServices.parking.watchAllSlots().listen(
+        (v) => setState(() => _slots = v),
+        onError: (e) => setState(() => _error = e),
+      ),
+      HeadData.watchVehicles().listen(
+        (v) => setState(() => _vehicles = v),
+        onError: (e) => setState(() => _error = e),
+      ),
+      HeadData.watchViolations().listen(
+        (v) => setState(() => _violations = v),
+        onError: (e) => setState(() => _error = e),
+      ),
+      HeadData.watchOutside().listen(
+        (v) => setState(() => _outside = v),
+        onError: (e) => setState(() => _error = e),
+      ),
+    ]);
+    // Re-count when the clock passes midnight ("today" changes).
+    HeadClock.now.addListener(_onTick);
+  }
+
+  @override
+  void dispose() {
+    HeadClock.now.removeListener(_onTick);
+    for (final s in _subs) {
+      s.cancel();
+    }
+    super.dispose();
+  }
+
+  void _onTick() => setState(() {});
+
+  Widget _summaryRow(String label, int value, int page) {
+    return InkWell(
+      borderRadius: BorderRadius.circular(8),
+      onTap: () => HeadNavigator.go(page),
+      child: DetailRow(label, '$value'),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
-    // Everything below is calculated from the sample lists.
-    final total = sampleAreas.fold<int>(0, (sum, a) => sum + a.capacity);
-    final occupied = sampleAreas.fold<int>(0, (sum, a) => sum + a.occupied);
-    final double pct = total == 0 ? 0 : occupied / total;
-    final inside = sampleVehicles.where((v) => v.inside).length;
-    final outside = sampleVehicles.length - inside;
-    final open = sampleViolations
-        .where((v) => v.status != ViolationStatus.resolved)
-        .toList();
-    final yellowInside = sampleYellowPasses.where((p) => p.exit == null).length;
-    final outsideOnSite = sampleOutsideVehicles
-        .where((v) => v.exit == null)
+    if (_error != null) {
+      return const Center(child: Text('Unable to load live overview data.'));
+    }
+    if (_slots == null ||
+        _vehicles == null ||
+        _violations == null ||
+        _outside == null) {
+      return const Center(child: CircularProgressIndicator());
+    }
+
+    final total = sampleAreas.fold<int>(0, (sum, area) => sum + area.capacity);
+    final occupied = _slots!
+        .where((s) => s.countsTowardCapacity && s.status != 'available')
+        .length;
+    final pct = total == 0 ? 0.0 : occupied / total;
+
+    // "Inside" = every vehicle scanned inside the campus: registered
+    // vehicles that are parked or hold a Yellow pass, PLUS outside
+    // (temporary) vehicles that are on site. Same rule as Vehicle Lists.
+    final parkedIds = parkedVehicleIds(_slots!);
+    final registered = _vehicles!.length;
+    final registeredInside = _vehicles!
+        .where((v) => isVehicleInside(v, parkedIds))
+        .length;
+    final outsideOnSite = _outside!.where((r) => r.onSite).length;
+    final inside = registeredInside + outsideOnSite;
+    final outsideRegistered = registered - registeredInside;
+    final yellowInside = _vehicles!
+        .where((v) => v.isYellow && isVehicleInside(v, parkedIds))
         .length;
 
+    final today = DateTime.now();
+    final violationsToday = _violations!
+        .where((v) => isSameDay(v.time, today))
+        .length;
+    final open = _violations!
+        .where((v) => v.status != ViolationStatus.resolved)
+        .toList();
+
     return HeadPage(
-      eyebrow: 'COMMAND CENTER · MAIN GATE',
       title: 'Central Overview',
-      subtitle: 'Parking occupancy and field activity',
       children: [
         StatRow(
           cards: [
@@ -36,7 +125,7 @@ class CentralOverviewScreen extends StatelessWidget {
               label: 'TOTAL SPACES',
               value: '$total',
               note: '${sampleAreas.length} areas',
-              onTap: () => onNavigate(2),
+              onTap: () => HeadNavigator.go(HeadPages.parking),
             ),
             StatCard(
               icon: Icons.directions_car_outlined,
@@ -44,7 +133,7 @@ class CentralOverviewScreen extends StatelessWidget {
               value: '$occupied',
               note: '${(pct * 100).toStringAsFixed(1)}%',
               noteColor: AppColors.action,
-              onTap: () => onNavigate(2),
+              onTap: () => HeadNavigator.go(HeadPages.parking),
             ),
             StatCard(
               icon: Icons.check_circle_outline,
@@ -53,31 +142,33 @@ class CentralOverviewScreen extends StatelessWidget {
               value: '${total - occupied}',
               note: '${((1 - pct) * 100).toStringAsFixed(1)}%',
               noteColor: AppColors.success,
-              onTap: () => onNavigate(2),
+              onTap: () => HeadNavigator.go(HeadPages.parking),
             ),
             StatCard(
               icon: Icons.login,
               label: 'VEHICLES INSIDE',
               value: '$inside',
-              note: 'registered',
-              onTap: () => onNavigate(1),
+              note: 'on campus',
+              onTap: () =>
+                  HeadNavigator.go(HeadPages.vehicles, filter: 'inside'),
             ),
             StatCard(
               icon: Icons.logout,
               iconColor: AppColors.textMuted,
               label: 'VEHICLES OUTSIDE',
-              value: '$outside',
+              value: '$outsideRegistered',
               note: 'registered',
-              onTap: () => onNavigate(1),
+              onTap: () =>
+                  HeadNavigator.go(HeadPages.vehicles, filter: 'outside'),
             ),
             StatCard(
               icon: Icons.warning_amber_rounded,
               iconColor: AppColors.danger,
               label: 'VIOLATIONS',
-              value: '${sampleViolations.length}',
-              note: 'total',
+              value: '$violationsToday',
+              note: 'today',
               noteColor: AppColors.danger,
-              onTap: () => onNavigate(3),
+              onTap: () => HeadNavigator.go(HeadPages.violations),
             ),
           ],
         ),
@@ -89,7 +180,9 @@ class CentralOverviewScreen extends StatelessWidget {
                 Panel(
                   title: 'Parking-area occupancy',
                   caption: '$occupied / $total spaces',
+                  onTap: () => HeadNavigator.go(HeadPages.parking),
                   child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Container(
                         padding: const EdgeInsets.all(16),
@@ -131,53 +224,34 @@ class CentralOverviewScreen extends StatelessWidget {
                           ],
                         ),
                       ),
-                      const SizedBox(height: 16),
-                      for (final a in sampleAreas)
-                        Padding(
-                          padding: const EdgeInsets.only(bottom: 14),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Row(
-                                children: [
-                                  Expanded(
-                                    child: Text(
-                                      '${a.id} · ${a.name}',
-                                      style: const TextStyle(
-                                        fontWeight: FontWeight.bold,
-                                        fontSize: 13,
-                                      ),
-                                    ),
-                                  ),
-                                  Text(
-                                    '${a.occupied} / ${a.capacity} occupied · ${(a.ratio * 100).round()}%',
-                                    style: const TextStyle(
-                                      fontSize: 12,
-                                      color: AppColors.textMuted,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                              const SizedBox(height: 6),
-                              UsageBar(
-                                ratio: a.ratio,
-                                color: occupancyColor(a.ratio),
-                              ),
-                            ],
+                      const SizedBox(height: 12),
+                      const Row(
+                        mainAxisAlignment: MainAxisAlignment.end,
+                        children: [
+                          Text(
+                            'View all parking areas',
+                            style: TextStyle(
+                              color: AppColors.action,
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w600,
+                            ),
                           ),
-                        ),
+                          SizedBox(width: 4),
+                          Icon(
+                            Icons.arrow_forward,
+                            size: 16,
+                            color: AppColors.action,
+                          ),
+                        ],
+                      ),
                     ],
                   ),
                 ),
                 const SizedBox(height: 16),
-                Panel(
+                const Panel(
                   title: 'Real-time field feed',
-                  caption: 'Guard activity',
-                  child: Column(
-                    children: [
-                      for (final a in sampleActivities) ActivityTile(a),
-                    ],
-                  ),
+                  caption: 'Today · guard activity',
+                  child: GuardActivityFeed(),
                 ),
               ],
             );
@@ -192,54 +266,7 @@ class CentralOverviewScreen extends StatelessWidget {
                       : Column(
                           children: [
                             for (final v in open.take(3))
-                              Container(
-                                width: double.infinity,
-                                margin: const EdgeInsets.only(bottom: 10),
-                                padding: const EdgeInsets.all(12),
-                                decoration: BoxDecoration(
-                                  color: violationColor(v.status)
-                                      .withValues(alpha: 0.1),
-                                  borderRadius: BorderRadius.circular(10),
-                                  border: Border.all(
-                                    color: violationColor(v.status)
-                                        .withValues(alpha: 0.35),
-                                  ),
-                                ),
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Row(
-                                      children: [
-                                        Expanded(
-                                          child: Text(
-                                            v.plate,
-                                            style: monoStyle,
-                                          ),
-                                        ),
-                                        StatusPill(
-                                          label: violationLabel(v.status),
-                                          color: violationColor(v.status),
-                                        ),
-                                      ],
-                                    ),
-                                    const SizedBox(height: 6),
-                                    Text(
-                                      v.type,
-                                      style: const TextStyle(
-                                        fontWeight: FontWeight.w600,
-                                        fontSize: 13,
-                                      ),
-                                    ),
-                                    Text(
-                                      'Assigned ${v.assignedAreaId} → detected ${v.detectedAreaId} · ${v.reportedAt}',
-                                      style: const TextStyle(
-                                        fontSize: 12,
-                                        color: AppColors.textMuted,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
+                              _UrgentViolationCard(violation: v),
                           ],
                         ),
                 ),
@@ -248,10 +275,26 @@ class CentralOverviewScreen extends StatelessWidget {
                   title: 'Monitoring summary',
                   child: Column(
                     children: [
-                      DetailRow('Yellow pass vehicles inside', '$yellowInside'),
-                      DetailRow('Outside vehicles on site', '$outsideOnSite'),
-                      DetailRow('Open violations', '${open.length}'),
-                      DetailRow('Vehicles currently inside', '$inside'),
+                      _summaryRow(
+                        'Yellow pass vehicles inside',
+                        yellowInside,
+                        HeadPages.yellowPass,
+                      ),
+                      _summaryRow(
+                        'Outside vehicles on site',
+                        outsideOnSite,
+                        HeadPages.outside,
+                      ),
+                      _summaryRow(
+                        'Open violations',
+                        open.length,
+                        HeadPages.violations,
+                      ),
+                      _summaryRow(
+                        'Vehicles currently inside',
+                        inside,
+                        HeadPages.vehicles,
+                      ),
                     ],
                   ),
                 ),
@@ -261,7 +304,11 @@ class CentralOverviewScreen extends StatelessWidget {
             if (constraints.maxWidth < 900) {
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [leftColumn, const SizedBox(height: 16), rightColumn],
+                children: [
+                  leftColumn,
+                  const SizedBox(height: 16),
+                  rightColumn,
+                ],
               );
             }
 
@@ -276,6 +323,69 @@ class CentralOverviewScreen extends StatelessWidget {
           },
         ),
       ],
+    );
+  }
+}
+
+/// One clickable urgent violation. Opens it in Violation Management.
+class _UrgentViolationCard extends StatelessWidget {
+  const _UrgentViolationCard({required this.violation});
+
+  final HeadViolation violation;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = violationColor(violation.status);
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(10),
+        onTap: () => HeadNavigator.go(
+          HeadPages.violations,
+          incidentId: violation.id,
+        ),
+        child: Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: color.withValues(alpha: 0.1),
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: color.withValues(alpha: 0.35)),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Expanded(child: Text(violation.plate, style: monoStyle)),
+                  StatusPill(
+                    label: violationLabel(violation.status),
+                    color: color,
+                  ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              Text(
+                violation.type,
+                style: const TextStyle(
+                  fontWeight: FontWeight.w600,
+                  fontSize: 13,
+                ),
+              ),
+              Text(
+                'Assigned ${violation.assignedAreaId} '
+                '→ detected ${violation.detectedAreaId} · '
+                '${formatStamp(violation.reportedAt)}',
+                style: const TextStyle(
+                  fontSize: 12,
+                  color: AppColors.textMuted,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }
