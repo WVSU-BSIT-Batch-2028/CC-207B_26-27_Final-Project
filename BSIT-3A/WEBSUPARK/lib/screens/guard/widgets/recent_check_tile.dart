@@ -1,6 +1,6 @@
+
 import 'package:flutter/material.dart';
 import 'package:websupark/screens/guard/check_details_screen.dart';
-import 'package:websupark/widgets/phone_frame.dart';
 import 'package:websupark/screens/guard/models/vehicle_check.dart';
 import 'package:websupark/screens/guard/widgets/guard_colors.dart';
 import 'package:websupark/screens/guard/widgets/guard_widgets.dart';
@@ -8,7 +8,7 @@ import 'package:websupark/theme/app_colors.dart';
 import 'package:websupark/widgets/status_chip.dart';
 
 /// One row of the "Recent checks" list (Patrol Home and Recent Checks).
-/// Tapping it opens the Check Details page.
+/// Tapping it opens the appropriate details page.
 class RecentCheckTile extends StatelessWidget {
   final VehicleCheck check;
 
@@ -46,18 +46,13 @@ class RecentCheckTile extends StatelessWidget {
 
     return Card(
       margin: EdgeInsets.zero,
+      clipBehavior: Clip.antiAlias,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(14),
         side: const BorderSide(color: AppColors.border),
       ),
-      clipBehavior: Clip.antiAlias,
       child: InkWell(
-        onTap: () => Navigator.push(
-          context,
-          MaterialPageRoute<void>(
-            builder: (_) => PhoneFrame(child: CheckDetailsScreen(check: check)),
-          ),
-        ),
+        onTap: () => openCheckDetails(context, check),
         child: Padding(
           padding: const EdgeInsets.all(12),
           child: Row(
@@ -105,6 +100,12 @@ class RecentCheckTile extends StatelessWidget {
                 ),
               ),
               chip,
+              const SizedBox(width: 4),
+              const Icon(
+                Icons.chevron_right,
+                size: 20,
+                color: AppColors.textMuted,
+              ),
             ],
           ),
         ),

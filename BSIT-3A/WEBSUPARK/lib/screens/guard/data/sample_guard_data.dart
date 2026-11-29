@@ -10,9 +10,8 @@ import 'package:websupark/screens/guard/models/parking_check.dart';
 import 'package:websupark/screens/guard/models/past_violation.dart';
 import 'package:websupark/screens/guard/models/vehicle_check.dart';
 import 'package:websupark/screens/guard/models/violation_type.dart';
+import 'package:websupark/screens/guard/utils/pass_number_validator.dart';
 import 'package:websupark/screens/guard/utils/time_format.dart';
-
-// TODO: all sample data below is replaced by repository data later.
 
 ParkingArea _area(String id) =>
     sampleParkingAreas.firstWhere((a) => a.id == id);
@@ -72,13 +71,13 @@ const sampleRecentChecks = [
   ),
 ];
 
-/// Sample vehicle passes, built on the team's Driver / Vehicle / VehiclePass.
 /// Pass numbers: a letter + 3 digits for passes with parking, 3 digits for
 /// the Yellow pass. Try them in the scan screen:
 ///  S921  student pass, assigned P-6, found in P-14   -> mismatch (2nd offense)
-///  F456  faculty pass, assigned P-14, found in P-14  -> cleared
+///  E456  faculty pass, assigned P-14, found in P-14  -> cleared
 ///  789   yellow pass (no privilege), 3 past parking violations -> mismatch
-///  P333  parent pass, vehicle has no open entry      -> no open entry
+///  S333  parent pass, vehicle has no open entry      -> no open entry
+
 final List<GuardVehicle> sampleVehicles = [
   GuardVehicle(
     base: VehicleRecord(
@@ -124,7 +123,7 @@ final List<GuardVehicle> sampleVehicles = [
         driverId: 'drv-2',
       ),
       pass: VehiclePass(
-        passNumber: 'F456',
+        passNumber: 'E123',
         vehicleId: 'veh-2',
         passType: PassType.facultyStaffWithParking,
         validUntil: DateTime(2027, 10, 31),
@@ -180,7 +179,7 @@ final List<GuardVehicle> sampleVehicles = [
         driverId: 'drv-4',
       ),
       pass: VehiclePass(
-        passNumber: 'P333',
+        passNumber: 'S124',
         vehicleId: 'veh-4',
         passType: PassType.parentGuardianWithParking,
         validUntil: DateTime(2027, 10, 31),
@@ -191,9 +190,15 @@ final List<GuardVehicle> sampleVehicles = [
 ];
 
 /// TODO: replace with repository.findVehicleBy...(). Returns null if unknown.
+///
+/// Both sides are normalized ("S 123", "s123" and "S123" are the same pass),
+/// so a space in the stored data can no longer break the lookup.
 GuardVehicle? findVehicleByPassNumber(String passNumber) {
+  final wanted = PassNumberValidator.normalize(passNumber);
+  if (wanted == null) return null;
+
   for (final v in sampleVehicles) {
-    if (v.passNumber == passNumber) return v;
+    if (PassNumberValidator.normalize(v.passNumber) == wanted) return v;
   }
   return null;
 }

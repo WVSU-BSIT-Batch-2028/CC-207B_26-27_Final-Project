@@ -1,3 +1,4 @@
+
 import 'package:flutter/material.dart';
 import 'package:websupark/screens/guard/incident_details_screen.dart';
 import 'package:websupark/screens/guard/models/vehicle_check.dart';
@@ -7,6 +8,24 @@ import 'package:websupark/screens/guard/widgets/guard_widgets.dart';
 import 'package:websupark/theme/app_colors.dart';
 import 'package:websupark/widgets/phone_frame.dart';
 import 'package:websupark/widgets/status_chip.dart';
+
+/// Opens a recent check. Reported checks with an incident reference
+/// open the corresponding Firestore incident details.
+void openCheckDetails(BuildContext context, VehicleCheck check) {
+  final Widget page =
+      check.status == CheckStatus.reported && check.incidentRef != null
+          ? PhoneFrame(
+              child: IncidentDetailsScreen(
+                incidentRef: check.incidentRef!,
+              ),
+            )
+          : CheckDetailsScreen(check: check);
+
+  Navigator.push(
+    context,
+    MaterialPageRoute<void>(builder: (_) => page),
+  );
+}
 
 /// Opens one record of "Recent checks": vehicle, location and verification.
 class CheckDetailsScreen extends StatelessWidget {
@@ -18,29 +37,29 @@ class CheckDetailsScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final (label, kind, message, color) = switch (check.status) {
       CheckStatus.cleared => (
-        'CLEARED',
-        StatusKind.success,
-        'The vehicle was parked in its assigned area.',
-        AppColors.success,
-      ),
+          'CLEARED',
+          StatusKind.success,
+          'The vehicle was parked in its assigned area.',
+          AppColors.success,
+        ),
       CheckStatus.mismatch => (
-        'MISMATCH',
-        StatusKind.warning,
-        'The vehicle was parked in a different area than assigned.',
-        GuardColors.warningText,
-      ),
+          'MISMATCH',
+          StatusKind.warning,
+          'The vehicle was parked in a different area than assigned.',
+          GuardColors.warningText,
+        ),
       CheckStatus.reported => (
-        'REPORTED',
-        StatusKind.danger,
-        'A parking violation was reported for this check.',
-        AppColors.danger,
-      ),
+          'REPORTED',
+          StatusKind.danger,
+          'A parking violation was reported for this check.',
+          AppColors.danger,
+        ),
       CheckStatus.noEntry => (
-        'NO ENTRY',
-        StatusKind.neutral,
-        'The vehicle had no recorded open entry when it was checked.',
-        AppColors.primary,
-      ),
+          'NO ENTRY',
+          StatusKind.neutral,
+          'The vehicle had no recorded open entry when it was checked.',
+          AppColors.primary,
+        ),
     };
 
     final created = check.createdAt;
@@ -93,7 +112,11 @@ class CheckDetailsScreen extends StatelessWidget {
                   const SizedBox(height: 6),
                   Text(
                     message,
-                    style: TextStyle(fontSize: 13, height: 1.35, color: color),
+                    style: TextStyle(
+                      fontSize: 13,
+                      height: 1.35,
+                      color: color,
+                    ),
                   ),
                 ],
               ),

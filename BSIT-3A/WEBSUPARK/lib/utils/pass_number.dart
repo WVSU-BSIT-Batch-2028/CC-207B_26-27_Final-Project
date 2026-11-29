@@ -38,7 +38,7 @@ bool isValidPassNumber(String? raw) =>
 String passLetterFor(PassType type) => switch (type) {
   PassType.studentWithParking => 'S',
   PassType.parentGuardianWithParking => 'P',
-  PassType.facultyStaffWithParking => 'F',
+  PassType.facultyStaffWithParking => 'E',
   PassType.withoutParking => '',
 };
 

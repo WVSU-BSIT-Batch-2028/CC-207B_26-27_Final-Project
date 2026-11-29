@@ -3,55 +3,12 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:websupark/routes/app_routes.dart';
 import 'package:websupark/screens/guard/data/guard_session.dart';
-import 'package:websupark/screens/guard/recent_checks_screen.dart';
 import 'package:websupark/screens/guard/widgets/guard_widgets.dart';
-import 'package:websupark/screens/guard/widgets/recent_check_tile.dart';
 import 'package:websupark/services/app_services.dart';
 import 'package:websupark/theme/app_colors.dart';
-import 'package:websupark/widgets/phone_frame.dart';
 import 'package:websupark/widgets/status_chip.dart';
-
-/// Asks "Sign out?" and, if confirmed, stops the live listeners, signs out
-/// and returns to the login screen.
-Future<void> confirmGuardSignOut(BuildContext context) async {
-  final navigator = Navigator.of(context);
-  final messenger = ScaffoldMessenger.of(context);
-
-  final confirmed = await showDialog<bool>(
-    context: context,
-    barrierDismissible: false,
-    builder: (dialogContext) => AlertDialog(
-      icon: const Icon(Icons.logout, color: AppColors.danger, size: 32),
-      title: const Text('Sign out?'),
-      content: const Text(
-        'You will return to the login screen. Unsent report drafts stay '
-        'saved on this device.',
-        textAlign: TextAlign.center,
-      ),
-      actionsAlignment: MainAxisAlignment.center,
-      actions: [
-        OutlinedButton(
-          onPressed: () => Navigator.pop(dialogContext, false),
-          child: const Text('Stay signed in'),
-        ),
-        FilledButton(
-          style: FilledButton.styleFrom(backgroundColor: AppColors.danger),
-          onPressed: () => Navigator.pop(dialogContext, true),
-          child: const Text('Sign out'),
-        ),
-      ],
-    ),
-  );
-  if (confirmed != true) return;
-
-  GuardSession.instance.stop();
-  await AppServices.auth.signOut();
-  navigator.pushNamedAndRemoveUntil(AppRoutes.login, (_) => false);
-  messenger.showSnackBar(
-    const SnackBar(content: Text('You have been signed out.')),
-  );
-}
-
+import 'package:websupark/screens/guard/widgets/recent_check_tile.dart';
+/// Officer name, unit, duty schedule, patrol status and shift counters.
 class PatrolHomeScreen extends StatefulWidget {
   const PatrolHomeScreen({super.key});
 
@@ -66,7 +23,8 @@ class _PatrolHomeScreenState extends State<PatrolHomeScreen> {
   void initState() {
     super.initState();
     GuardSession.instance.start();
-    // Refreshes "3h 42m left" and the patrol status every 30 seconds.
+
+    // Refreshes shift progress and patrol status every 30 seconds.
     _clock = Timer.periodic(const Duration(seconds: 30), (_) {
       if (mounted) setState(() {});
     });
@@ -76,6 +34,48 @@ class _PatrolHomeScreenState extends State<PatrolHomeScreen> {
   void dispose() {
     _clock?.cancel();
     super.dispose();
+  }
+
+  Future<void> _confirmSignOut() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogContext) => AlertDialog(
+        icon: const Icon(Icons.logout, color: AppColors.danger, size: 32),
+        title: const Text('Sign out?'),
+        content: const Text(
+          'You will return to the login screen. '
+          'Unsent report drafts stay saved on this device.',
+          textAlign: TextAlign.center,
+        ),
+        actionsAlignment: MainAxisAlignment.center,
+        actions: [
+          OutlinedButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Stay signed in'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: AppColors.danger,
+            ),
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Sign out'),
+          ),
+        ],
+      ),
+    );
+
+    if (!mounted || confirmed != true) return;
+
+    GuardSession.instance.stop();
+    await AppServices.auth.signOut();
+
+    if (!mounted) return;
+
+    Navigator.of(context).pushNamedAndRemoveUntil(
+      AppRoutes.login,
+      (_) => false,
+    );
   }
 
   @override
@@ -88,7 +88,7 @@ class _PatrolHomeScreenState extends State<PatrolHomeScreen> {
         actions: [
           SquareIconButton(
             icon: Icons.logout,
-            onTap: () => confirmGuardSignOut(context),
+            onTap: _confirmSignOut,
           ),
         ],
       ),
@@ -125,12 +125,9 @@ class _PatrolHomeScreenState extends State<PatrolHomeScreen> {
                         ),
                       ),
                       GestureDetector(
-                        onTap: () => Navigator.push(
+                        onTap: () => Navigator.pushNamed(
                           context,
-                          MaterialPageRoute<void>(
-                            builder: (_) =>
-                                const PhoneFrame(child: RecentChecksScreen()),
-                          ),
+                          'guard-recent-checks',
                         ),
                         child: const Text(
                           'View all',
@@ -167,7 +164,7 @@ class _PatrolHomeScreenState extends State<PatrolHomeScreen> {
   }
 }
 
-/// Officer name, unit, duty schedule, patrol status and shift counters.
+/// Displays officer details, shift status and activity counters.
 class _ShiftCard extends StatelessWidget {
   const _ShiftCard({required this.session, required this.now});
 
@@ -255,9 +252,8 @@ class _Stat extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Column(
-      crossAxisAlignment: wide
-          ? CrossAxisAlignment.end
-          : CrossAxisAlignment.start,
+      crossAxisAlignment:
+          wide ? CrossAxisAlignment.end : CrossAxisAlignment.start,
       children: [
         Text(
           value,
@@ -279,8 +275,9 @@ class _Stat extends StatelessWidget {
 
 /// Quick access to vehicle verification.
 class _VerifyCard extends StatelessWidget {
-  final VoidCallback onScan;
   const _VerifyCard({required this.onScan});
+
+  final VoidCallback onScan;
 
   @override
   Widget build(BuildContext context) {

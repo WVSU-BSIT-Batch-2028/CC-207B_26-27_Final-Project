@@ -19,7 +19,10 @@ enum _CheckFilter {
 /// "View all" from Patrol Home: every check of the shift, with a status
 /// filter. Tap a check to open its details.
 class RecentChecksScreen extends StatefulWidget {
-  const RecentChecksScreen({super.key});
+  const RecentChecksScreen({super.key, this.embedded = false});
+
+  /// true when shown as a tab of GuardShell (no back button).
+  final bool embedded;
 
   @override
   State<RecentChecksScreen> createState() => _RecentChecksScreenState();
@@ -51,6 +54,7 @@ class _RecentChecksScreenState extends State<RecentChecksScreen> {
           appBar: GuardAppBar(
             title: 'Recent Checks',
             subtitle: '${all.length} CHECKS THIS SHIFT',
+            showBack: !widget.embedded,
           ),
           body: SafeArea(
             child: Column(

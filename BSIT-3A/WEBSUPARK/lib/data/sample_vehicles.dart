@@ -32,7 +32,7 @@ final List<VehiclePass> sampleVehiclePasses = [
     validUntil: DateTime(2027, 3, 31),
   ),
   VehiclePass(
-    passNumber: 'F347',
+    passNumber: 'E347',
     vehicleId: 'v-002',
     passType: PassType.facultyStaffWithParking,
     assignedAreaId: 'P-7',
@@ -46,7 +46,7 @@ final List<VehiclePass> sampleVehiclePasses = [
     validUntil: DateTime(2027, 3, 31),
   ),
   VehiclePass(
-    passNumber: 'F688',
+    passNumber: 'E688',
     vehicleId: 'v-004',
     passType: PassType.facultyStaffWithParking,
     assignedAreaId: 'P-14',

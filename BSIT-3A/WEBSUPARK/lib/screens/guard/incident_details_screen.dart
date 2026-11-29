@@ -1,5 +1,4 @@
 import 'dart:typed_data';
-
 import 'package:flutter/material.dart';
 import 'package:websupark/models/vehicle_record.dart';
 import 'package:websupark/repositories/guard_incident_repository.dart';

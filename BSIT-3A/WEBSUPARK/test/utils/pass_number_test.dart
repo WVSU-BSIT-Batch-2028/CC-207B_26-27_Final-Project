@@ -53,7 +53,7 @@ void main() {
   test('each pass type has its letter', () {
     expect(passLetterFor(PassType.studentWithParking), 'S');
     expect(passLetterFor(PassType.parentGuardianWithParking), 'P');
-    expect(passLetterFor(PassType.facultyStaffWithParking), 'F');
+    expect(passLetterFor(PassType.facultyStaffWithParking), 'E');
     expect(passLetterFor(PassType.withoutParking), '');
     expect(passNumberExample(PassType.withoutParking), '124');
   });

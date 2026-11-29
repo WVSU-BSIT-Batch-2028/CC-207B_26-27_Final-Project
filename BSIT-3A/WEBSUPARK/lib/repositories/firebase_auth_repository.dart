@@ -4,9 +4,11 @@ import 'package:websupark/models/app_user.dart';
 import 'package:websupark/repositories/auth_repository.dart';
 
 class FirebaseAuthRepository implements AuthRepository {
-  FirebaseAuthRepository({FirebaseAuth? auth, FirebaseFirestore? firestore})
-    : _auth = auth ?? FirebaseAuth.instance,
-      _firestore = firestore ?? FirebaseFirestore.instance;
+  FirebaseAuthRepository({
+    FirebaseAuth? auth,
+    FirebaseFirestore? firestore,
+  })  : _auth = auth ?? FirebaseAuth.instance,
+        _firestore = firestore ?? FirebaseFirestore.instance;
 
   final FirebaseAuth _auth;
   final FirebaseFirestore _firestore;
@@ -81,10 +83,11 @@ class FirebaseAuthRepository implements AuthRepository {
       throw AuthException(switch (e.code) {
         'invalid-email' => 'Please enter a valid email address.',
         'user-not-found' => 'No account was found with that email.',
-        'wrong-password' ||
-        'invalid-credential' => 'Incorrect email or password.',
+        'wrong-password' || 'invalid-credential' =>
+          'Incorrect email or password.',
         'user-disabled' => 'This account has been disabled.',
-        'too-many-requests' => 'Too many attempts. Please try again later.',
+        'too-many-requests' =>
+          'Too many attempts. Please try again later.',
         _ => 'Unable to sign in. Please try again.',
       });
     } on FirebaseException {

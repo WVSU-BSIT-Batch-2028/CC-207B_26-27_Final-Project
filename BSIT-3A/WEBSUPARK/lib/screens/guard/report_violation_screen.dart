@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+
 import 'package:image_picker/image_picker.dart';
 import 'package:websupark/screens/guard/camera_capture_screen.dart';
 import 'package:websupark/screens/guard/data/guard_session.dart';
@@ -243,12 +244,11 @@ class _ReportViolationScreenState extends State<ReportViolationScreen> {
         throw StateError('Sign in with a guard account to submit a report.');
       }
 
-      // A reference that was never used before (checked in Firestore).
       final incidentRef = await AppServices.incidents.nextIncidentRef();
       final offense = record.offenseNumberFor(_type);
       final unit = GuardSession.instance.user?.assignedUnit?.trim();
 
-      // 1) The incident itself (also updates the parking slot).
+      // 1. Save the incident and update the parking slot.
       await AppServices.parking.reportMismatch(
         vehicleId: record.base.vehicle.id,
         observedAreaId: area.id,
@@ -264,8 +264,7 @@ class _ReportViolationScreenState extends State<ReportViolationScreen> {
         notes: _notes.text.trim().isEmpty ? null : _notes.text.trim(),
       );
 
-      // 2) The evidence photos. If this fails the incident still exists, and
-      //    the next screen offers "Retry saving evidence".
+      // 2. Upload evidence photos.
       var evidenceSaved = true;
       try {
         await AppServices.incidents.saveEvidence(
@@ -277,7 +276,7 @@ class _ReportViolationScreenState extends State<ReportViolationScreen> {
         evidenceSaved = false;
       }
 
-      // 3) The vehicle check becomes REPORTED (head security sees it too).
+      // 3. Update the vehicle check.
       final checkId = widget.guardCase.checkId;
       if (checkId != null) {
         try {
@@ -290,6 +289,7 @@ class _ReportViolationScreenState extends State<ReportViolationScreen> {
       await ReportDraftStore.clear(guard.id, _vehicleId);
 
       if (!mounted) return;
+
       Navigator.pushReplacementNamed(
         context,
         AppRoutes.guardReportSubmitted,

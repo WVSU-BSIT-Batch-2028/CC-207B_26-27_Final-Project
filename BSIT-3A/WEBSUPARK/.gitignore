@@ -61,3 +61,6 @@ tools/parking-seed/node_modules/
 .env
 *service-account*.json
 serviceAccountKey*.json
+
+# Firebase Functions dependencies
+functions/node_modules/
