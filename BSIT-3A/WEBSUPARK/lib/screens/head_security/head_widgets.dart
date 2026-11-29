@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:websupark/screens/head_security/head_notifications.dart';
 import 'package:websupark/screens/head_security/head_sample_data.dart';
 import 'package:websupark/theme/app_colors.dart';
 
@@ -34,6 +37,39 @@ String formatDuration(Duration d) {
   return h > 0 ? '${h}h ${m}m' : '${m}m';
 }
 
+/// "Nov 21, 10:42 AM". Empty value means the server has not stamped it yet.
+String formatStamp(DateTime? d) {
+  if (d == null) return 'Just now';
+  final date = formatDate(d).replaceAll(', ${d.year}', '');
+  return '$date, ${formatTime(d)}';
+}
+
+/// Section title for a day: "Today", "Yesterday" or "Nov 20, 2026".
+String formatDayLabel(DateTime d) {
+  final now = DateTime.now();
+  final today = DateTime(now.year, now.month, now.day);
+  final day = DateTime(d.year, d.month, d.day);
+  if (day == today) return 'Today';
+  if (day == today.subtract(const Duration(days: 1))) return 'Yesterday';
+  return formatDate(d);
+}
+
+/// A clock shared by all pages. It "ticks" every 15 seconds so the date,
+/// durations and the today/yesterday boundary update without a refresh.
+class HeadClock {
+  HeadClock._();
+
+  static final ValueNotifier<DateTime> now = ValueNotifier(DateTime.now());
+  static Timer? _timer;
+
+  static void ensureStarted() {
+    _timer ??= Timer.periodic(
+      const Duration(seconds: 15),
+      (_) => now.value = DateTime.now(),
+    );
+  }
+}
+
 /// Bar color by how full an area is.
 Color occupancyColor(double ratio) {
   if (ratio >= 1) return AppColors.danger;
@@ -63,152 +99,44 @@ const monoStyle = TextStyle(
 
 // ---------- Page frame with the top bar ----------
 
-/// Every head security page uses this: a white top bar (label, title,
-/// subtitle, status pill, date, bell) and a scrollable body below it.
+/// Every head security page uses this: a white top bar (title on the left,
+/// live date/time and notification bell on the right) and a scrollable body.
 class HeadPage extends StatelessWidget {
-  final String eyebrow;
   final String title;
-  final String subtitle;
   final List<Widget> children;
 
-  const HeadPage({
-    super.key,
-    required this.eyebrow,
-    required this.title,
-    required this.subtitle,
-    required this.children,
-  });
+  const HeadPage({super.key, required this.title, required this.children});
 
   @override
   Widget build(BuildContext context) {
     return Column(
       children: [
-        LayoutBuilder(
-          builder: (context, constraints) {
-            final bool narrow = constraints.maxWidth < 700;
-
-            final controls = Wrap(
-              spacing: 12,
-              runSpacing: 8,
-              alignment: WrapAlignment.end,
-              children: [
-                const _TopBarPill(),
-                _TopBarBox(
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Icon(
-                        Icons.calendar_today_outlined,
-                        size: 16,
-                        color: AppColors.textMuted,
-                      ),
-                      const SizedBox(width: 8),
-                      Text(
-                        formatDate(DateTime.now()),
-                        style: const TextStyle(fontSize: 13),
-                      ),
-                    ],
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
+          decoration: const BoxDecoration(
+            color: AppColors.surface,
+            border: Border(bottom: BorderSide(color: AppColors.border)),
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  title,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 22,
+                    fontWeight: FontWeight.bold,
+                    color: AppColors.textPrimary,
                   ),
                 ),
-                const _TopBarBox(
-                  child: Icon(
-                    Icons.notifications_none,
-                    size: 18,
-                    color: AppColors.textMuted,
-                  ),
-                ),
-              ],
-            );
-
-            return Container(
-              width: double.infinity,
-              padding: EdgeInsets.symmetric(
-                horizontal: narrow ? 16 : 24,
-                vertical: 14,
               ),
-              decoration: const BoxDecoration(
-                color: AppColors.surface,
-                border: Border(bottom: BorderSide(color: AppColors.border)),
-              ),
-              child: narrow
-                  ? Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          eyebrow,
-                          style: const TextStyle(
-                            fontSize: 11,
-                            letterSpacing: 0.8,
-                            fontWeight: FontWeight.w600,
-                            color: AppColors.textMuted,
-                          ),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          title,
-                          style: const TextStyle(
-                            fontSize: 22,
-                            fontWeight: FontWeight.bold,
-                            color: AppColors.textPrimary,
-                          ),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          subtitle,
-                          style: const TextStyle(
-                            fontSize: 13,
-                            color: AppColors.textMuted,
-                          ),
-                        ),
-                        const SizedBox(height: 12),
-                        controls,
-                      ],
-                    )
-                  : Row(
-                      children: [
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                eyebrow,
-                                style: const TextStyle(
-                                  fontSize: 11,
-                                  letterSpacing: 0.8,
-                                  fontWeight: FontWeight.w600,
-                                  color: AppColors.textMuted,
-                                ),
-                              ),
-                              const SizedBox(height: 2),
-                              Wrap(
-                                spacing: 12,
-                                crossAxisAlignment: WrapCrossAlignment.end,
-                                children: [
-                                  Text(
-                                    title,
-                                    style: const TextStyle(
-                                      fontSize: 22,
-                                      fontWeight: FontWeight.bold,
-                                      color: AppColors.textPrimary,
-                                    ),
-                                  ),
-                                  Text(
-                                    subtitle,
-                                    style: const TextStyle(
-                                      fontSize: 13,
-                                      color: AppColors.textMuted,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ],
-                          ),
-                        ),
-                        controls,
-                      ],
-                    ),
-            );
-          },
+              const SizedBox(width: 12),
+              const _LiveDate(),
+              const SizedBox(width: 12),
+              const NotificationBell(),
+            ],
+          ),
         ),
         Expanded(
           child: LayoutBuilder(
@@ -230,31 +158,41 @@ class HeadPage extends StatelessWidget {
   }
 }
 
-class _TopBarPill extends StatelessWidget {
-  const _TopBarPill();
+/// Calendar chip that updates by itself (date AND time).
+class _LiveDate extends StatefulWidget {
+  const _LiveDate();
+
+  @override
+  State<_LiveDate> createState() => _LiveDateState();
+}
+
+class _LiveDateState extends State<_LiveDate> {
+  @override
+  void initState() {
+    super.initState();
+    HeadClock.ensureStarted();
+  }
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-      decoration: BoxDecoration(
-        color: AppColors.successSoft,
-        borderRadius: BorderRadius.circular(20),
-      ),
-      child: const Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(Icons.circle, size: 8, color: AppColors.success),
-          SizedBox(width: 6),
-          Text(
-            'SAMPLE DATA',
-            style: TextStyle(
-              fontSize: 11,
-              fontWeight: FontWeight.w700,
-              color: AppColors.success,
+    return ValueListenableBuilder<DateTime>(
+      valueListenable: HeadClock.now,
+      builder: (context, now, _) => _TopBarBox(
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(
+              Icons.calendar_today_outlined,
+              size: 16,
+              color: AppColors.textMuted,
             ),
-          ),
-        ],
+            const SizedBox(width: 8),
+            Text(
+              '${formatDate(now)} · ${formatTime(now)}',
+              style: const TextStyle(fontSize: 13),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -287,12 +225,16 @@ class Panel extends StatelessWidget {
   final String? caption; // small muted text on the right of the title
   final Widget child;
   final VoidCallback? onTap;
+  final Widget? headerAction; // e.g. a "14-day history" button
+  final bool highlight; // blue border = this card is the active filter
 
   const Panel({
     super.key,
     this.title,
     this.caption,
     this.onTap,
+    this.headerAction,
+    this.highlight = false,
     required this.child,
   });
 
@@ -302,7 +244,10 @@ class Panel extends StatelessWidget {
       color: AppColors.surface,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(12),
-        side: const BorderSide(color: AppColors.border),
+        side: BorderSide(
+          color: highlight ? AppColors.action : AppColors.border,
+          width: highlight ? 1.6 : 1,
+        ),
       ),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
@@ -334,6 +279,10 @@ class Panel extends StatelessWidget {
                           color: AppColors.textMuted,
                         ),
                       ),
+                    if (headerAction != null) ...[
+                      const SizedBox(width: 8),
+                      headerAction!,
+                    ],
                   ],
                 ),
                 const SizedBox(height: 14),
@@ -341,6 +290,77 @@ class Panel extends StatelessWidget {
               child,
             ],
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Small pill button for a panel header ("View 14-day history").
+class HeaderChipButton extends StatelessWidget {
+  const HeaderChipButton({
+    super.key,
+    required this.label,
+    required this.icon,
+    required this.onTap,
+    this.active = false,
+  });
+
+  final String label;
+  final IconData icon;
+  final VoidCallback onTap;
+  final bool active;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = active ? Colors.white : AppColors.action;
+    return Material(
+      color: active
+          ? AppColors.action
+          : AppColors.action.withValues(alpha: 0.1),
+      borderRadius: BorderRadius.circular(20),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(20),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: 14, color: color),
+              const SizedBox(width: 5),
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w600,
+                  color: color,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// A day heading inside a long list ("Today", "Yesterday", "Nov 20, 2026").
+class DayHeader extends StatelessWidget {
+  const DayHeader(this.label, {super.key});
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 6, bottom: 10),
+      child: Text(
+        label.toUpperCase(),
+        style: const TextStyle(
+          fontSize: 11,
+          fontWeight: FontWeight.w700,
+          letterSpacing: 0.6,
+          color: AppColors.textMuted,
         ),
       ),
     );
@@ -374,7 +394,6 @@ class IconTile extends StatelessWidget {
 }
 
 /// A number card: icon tile, small label, big value and a small note.
-/// A number card: icon tile, small label, big value and a small note.
 class StatCard extends StatelessWidget {
   final IconData icon;
   final String label;
@@ -383,6 +402,7 @@ class StatCard extends StatelessWidget {
   final Color? noteColor;
   final Color iconColor;
   final VoidCallback? onTap;
+  final bool selected; // true = this card is the active table filter
 
   const StatCard({
     super.key,
@@ -392,6 +412,7 @@ class StatCard extends StatelessWidget {
     this.note,
     this.noteColor,
     this.onTap,
+    this.selected = false,
     this.iconColor = AppColors.action,
   });
 
@@ -399,6 +420,7 @@ class StatCard extends StatelessWidget {
   Widget build(BuildContext context) {
     return Panel(
       onTap: onTap,
+      highlight: selected,
       child: Row(
         children: [
           IconTile(icon: icon, color: iconColor),
@@ -645,13 +667,17 @@ class HeadColumn {
 }
 
 /// Full-width table with a dark header row. Each row is a list of widgets,
-/// one per column. Tapping a row calls onRowTap(index).
+/// one per column. Tapping a row calls onRowTap(index). If onSort is given,
+/// tapping a header title sorts by that column (arrow shows the direction).
 class HeadTable extends StatelessWidget {
   final List<HeadColumn> columns;
   final List<List<Widget>> rows;
   final int? selectedIndex;
   final Set<int> warningRows;
   final ValueChanged<int>? onRowTap;
+  final ValueChanged<int>? onSort;
+  final int? sortColumn;
+  final bool sortAscending;
   final String emptyText;
 
   const HeadTable({
@@ -661,8 +687,46 @@ class HeadTable extends StatelessWidget {
     this.selectedIndex,
     this.warningRows = const {},
     this.onRowTap,
+    this.onSort,
+    this.sortColumn,
+    this.sortAscending = true,
     this.emptyText = 'No records match your search.',
   });
+
+  Widget _headerCell(int index) {
+    final c = columns[index];
+    final active = sortColumn == index;
+    final text = Text(
+      c.title.toUpperCase(),
+      overflow: TextOverflow.ellipsis,
+      style: const TextStyle(
+        color: Colors.white,
+        fontSize: 10.5,
+        fontWeight: FontWeight.w700,
+        letterSpacing: 0.6,
+      ),
+    );
+
+    return Expanded(
+      flex: c.flex,
+      child: onSort == null || c.title.isEmpty
+          ? text
+          : InkWell(
+              onTap: () => onSort!(index),
+              child: Row(
+                children: [
+                  Flexible(child: text),
+                  if (active)
+                    Icon(
+                      sortAscending ? Icons.arrow_upward : Icons.arrow_downward,
+                      size: 12,
+                      color: Colors.white,
+                    ),
+                ],
+              ),
+            ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -686,19 +750,7 @@ class HeadTable extends StatelessWidget {
                   ),
                   child: Row(
                     children: [
-                      for (final c in columns)
-                        Expanded(
-                          flex: c.flex,
-                          child: Text(
-                            c.title.toUpperCase(),
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 10.5,
-                              fontWeight: FontWeight.w700,
-                              letterSpacing: 0.6,
-                            ),
-                          ),
-                        ),
+                      for (var i = 0; i < columns.length; i++) _headerCell(i),
                     ],
                   ),
                 ),
@@ -798,15 +850,18 @@ class TwoLineCell extends StatelessWidget {
 class HeadSearchField extends StatelessWidget {
   final String hint;
   final ValueChanged<String> onChanged;
+  final TextEditingController? controller;
   const HeadSearchField({
     super.key,
     required this.hint,
     required this.onChanged,
+    this.controller,
   });
 
   @override
   Widget build(BuildContext context) {
     return TextField(
+      controller: controller,
       onChanged: onChanged,
       decoration: InputDecoration(
         isDense: true,
@@ -944,9 +999,11 @@ class HeadTimeline extends StatelessWidget {
 };
 
 /// One line of the activity feed (time, icon, title, detail, tag).
+/// Give it onTap and the whole line becomes a clickable shortcut.
 class ActivityTile extends StatelessWidget {
   final SampleActivity activity;
-  const ActivityTile(this.activity, {super.key});
+  final VoidCallback? onTap;
+  const ActivityTile(this.activity, {super.key, this.onTap});
 
   @override
   Widget build(BuildContext context) {
@@ -954,39 +1011,33 @@ class ActivityTile extends StatelessWidget {
 
     return LayoutBuilder(
       builder: (context, constraints) {
-        if (constraints.maxWidth < 360) {
-          return Padding(
-            padding: const EdgeInsets.only(bottom: 14),
-            child: Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    activity.title,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontWeight: FontWeight.w600,
-                      fontSize: 13,
-                    ),
-                  ),
-                  Text(
-                    activity.detail,
-                    maxLines: 3,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontSize: 12,
-                      color: AppColors.textMuted,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          );
-        }
+        final Widget content;
 
-        return Padding(
-          padding: const EdgeInsets.only(bottom: 14),
-          child: Row(
+        if (constraints.maxWidth < 360) {
+          content = Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                activity.title,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontWeight: FontWeight.w600,
+                  fontSize: 13,
+                ),
+              ),
+              Text(
+                activity.detail,
+                maxLines: 3,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontSize: 12,
+                  color: AppColors.textMuted,
+                ),
+              ),
+            ],
+          );
+        } else {
+          content = Row(
             children: [
               SizedBox(
                 width: 64,
@@ -1024,6 +1075,15 @@ class ActivityTile extends StatelessWidget {
               const SizedBox(width: 8),
               StatusPill(label: activity.tag, color: style.$2),
             ],
+          );
+        }
+
+        return InkWell(
+          borderRadius: BorderRadius.circular(8),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 7, horizontal: 4),
+            child: content,
           ),
         );
       },

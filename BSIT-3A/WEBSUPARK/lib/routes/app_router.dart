@@ -73,7 +73,7 @@ class AppRouter {
           nextRoute: AppRoutes.guardConsole,
           nextLabel: 'Return to Patrol',
         ),
-    
+
     // Head security: all six sidebar names open the same shell,
     // on a different sidebar item.
     // Guard screens

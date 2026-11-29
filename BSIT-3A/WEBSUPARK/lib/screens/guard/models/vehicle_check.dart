@@ -11,6 +11,14 @@ class VehicleCheck {
   final String? driverName;
   final String? passTypeLabel;
 
+  /// When the guard saved the check (server time).
+  final DateTime? createdAt;
+
+  // Extra details shown on the Check Details page.
+  final String? passNumber;
+  final String? assignedAreaLabel; // "P-6 · CICT · Slot P-6-01"
+  final String? guardName;
+
   const VehicleCheck({
     required this.id,
     required this.plate,
@@ -20,6 +28,10 @@ class VehicleCheck {
     this.incidentRef,
     this.driverName,
     this.passTypeLabel,
+    this.createdAt,
+    this.passNumber,
+    this.assignedAreaLabel,
+    this.guardName,
   });
 
   VehicleCheck copyWith({CheckStatus? status, String? incidentRef}) =>
@@ -32,5 +44,9 @@ class VehicleCheck {
         incidentRef: incidentRef ?? this.incidentRef,
         driverName: driverName,
         passTypeLabel: passTypeLabel,
+        createdAt: createdAt,
+        passNumber: passNumber,
+        assignedAreaLabel: assignedAreaLabel,
+        guardName: guardName,
       );
 }

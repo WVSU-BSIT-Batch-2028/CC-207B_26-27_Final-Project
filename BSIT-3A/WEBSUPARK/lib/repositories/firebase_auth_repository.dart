@@ -1,4 +1,3 @@
-
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:websupark/models/app_user.dart';
@@ -71,6 +70,9 @@ class FirebaseAuthRepository implements AuthRepository {
         fullName: data['fullName'] as String? ?? '',
         role: role,
         driverId: data['driverId'] as String?,
+        assignedUnit: data['assignedUnit'] as String?,
+        dutyStart: data['dutyStart'] as String?,
+        dutyEnd: data['dutyEnd'] as String?,
       );
 
       _current = user;

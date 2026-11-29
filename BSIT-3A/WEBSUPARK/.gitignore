@@ -53,3 +53,14 @@ android/app/google-services.json
 firebase.json
 
 firebase_config.json
+
+# Parking seed tool dependencies
+tools/parking-seed/node_modules/
+
+# Local credentials
+.env
+*service-account*.json
+serviceAccountKey*.json
+
+# Firebase Functions dependencies
+functions/node_modules/
