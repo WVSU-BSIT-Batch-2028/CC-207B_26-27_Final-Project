@@ -15,12 +15,20 @@ function buildEvidence(places: Row[], faculty: Row[], processes: Row[]): Evidenc
   const verifiedPlaces = new Map(places.filter((p) => p.status === "verified" && text(p.id) && text(p.name))
     .map((p) => [text(p.id), p]));
   const placeLabel = (id: unknown) => text(verifiedPlaces.get(text(id))?.name);
+  const aliases = (value: unknown) => Array.isArray(value) ? value.slice(0, 30).map((name) => text(name)).filter(Boolean) : [];
+  const relatedNames = (...ids: unknown[]) => ids.flatMap((id) => {
+    const record = verifiedPlaces.get(text(id));
+    return [text(record?.short_name), ...aliases(record?.aka)].filter(Boolean);
+  });
   const placeRecords: Evidence[] = [...verifiedPlaces].flatMap(([id, p]) => {
     const kind = text(p.kind);
     if (!kinds.has(kind)) return [];
     return [{
-      type: "place", id, label: text(p.name), roomCode: text(p.room_code),
+      type: "place", id, label: text(p.name), roomCode: text(p.room_code), roomLabel: text(p.room_label),
       kind, shortName: text(p.short_name), parent: placeLabel(p.parent_id), floor: floor(p.floor),
+      aliases: aliases(p.aka), parentId: verifiedPlaces.has(text(p.parent_id)) ? text(p.parent_id) : undefined,
+      hasMapLocation: typeof p.lat === "number" && typeof p.lng === "number" && Math.abs(p.lat) <= 90 && Math.abs(p.lng) <= 180,
+      qualifierAliases: relatedNames(p.parent_id),
     }];
   });
   const facultyRecords: Evidence[] = faculty.filter((f) => f.status === "verified" && text(f.id) && text(f.full_name)).map((f) => {
@@ -30,6 +38,8 @@ function buildEvidence(places: Row[], faculty: Row[], processes: Row[]): Evidenc
       type: "faculty", id: text(f.id), label: text(f.full_name), position: text(f.position_title),
       college: placeLabel(f.college_id), office: text(location?.name), parent: placeLabel(location?.parent_id),
       floor: floor(location?.floor),
+      parentId: verifiedPlaces.has(text(location?.parent_id)) ? text(location?.parent_id) : undefined,
+      qualifierAliases: relatedNames(f.college_id, location?.id, location?.parent_id),
     };
   });
   const processRecords: Evidence[] = processes
@@ -70,7 +80,7 @@ export function sourceLoader(base: string, key: string, fetcher: typeof fetch, n
       return all;
     }
     const [places, faculty, processes] = await Promise.all([
-      read("places?select=id,kind,name,short_name,room_code,floor,parent_id,status&status=eq.verified", 2000),
+      read("places?select=id,kind,name,short_name,aka,room_code,room_label,floor,parent_id,lat,lng,status&status=eq.verified", 2000),
       read("faculty_directory?select=id,full_name,position_title,college_id,office_id,status&status=eq.verified", 2000),
       read("processes?select=id,name,summary,before_you_start,status,is_published,process_requirements(position,text),process_steps(position,title,action)&status=eq.verified&is_published=eq.true", 250),
     ]);

@@ -11,6 +11,7 @@ const copy = {
     place: (name: string, location: string) => [`${name} is ${location}.`, `You’ll find ${name} ${location}.`],
     listed: (name: string) => `The campus directory lists ${name}.`,
     noLocation: "I couldn’t verify a more specific location.",
+    mapped: (name: string) => `${name} has a verified campus map location.`,
     code: (code: string) => `The listed room code is ${code}.`,
     office: (name: string, office: string) => [`${name}’s listed office is ${office}.`, `For ${name}, look for ${office}.`],
     faculty: (name: string, position: string, college: string) => `${name} is listed${position ? ` as ${position}` : ""}${college ? ` under ${college}` : " in the faculty directory"}.`,
@@ -26,6 +27,7 @@ const copy = {
     place: (name: string, location: string) => [`Nasa ${location.replace(/^sa /, "")} ang ${name}.`, `Makikita mo ang ${name} ${location}.`],
     listed: (name: string) => `Nakalista ang ${name} sa directory ng campus.`,
     noLocation: "Hindi ko makumpirma ang mas tiyak na lokasyon.",
+    mapped: (name: string) => `May beripikadong lokasyon ang ${name} sa mapa ng campus.`,
     code: (code: string) => `Ang nakalistang code ng silid ay ${code}.`,
     office: (name: string, office: string) => [`Ang nakalistang opisina ni ${name} ay ${office}.`, `Para kay ${name}, ang nakalistang opisina ay ${office}.`],
     faculty: (name: string, position: string, college: string) => `Nakalista si ${name}${position ? ` bilang ${position}` : ""}${college ? ` sa ${college}` : " sa faculty directory"}.`,
@@ -41,6 +43,7 @@ const copy = {
     place: (name: string, location: string) => [`Ara ang ${name} ${location}.`, `Makita mo ang ${name} ${location}.`],
     listed: (name: string) => `Nakalista ang ${name} sa directory sang campus.`,
     noLocation: "Wala ko nakumpirma ang mas eksakto nga lugar.",
+    mapped: (name: string) => `May napamatud-an nga lugar ang ${name} sa mapa sang campus.`,
     code: (code: string) => `Ang nakalista nga code sang kuwarto amo ang ${code}.`,
     office: (name: string, office: string) => [`Ang nakalista nga opisina ni ${name} amo ang ${office}.`, `Para kay ${name}, ang nakalista nga opisina amo ang ${office}.`],
     faculty: (name: string, position: string, college: string) => `Nakalista si ${name}${position ? ` bilang ${position}` : ""}${college ? ` sa ${college}` : " sa faculty directory"}.`,
@@ -81,7 +84,7 @@ function optionsFor(record: Evidence, intent: Intent, lang: Lang): { main: strin
     const listed = phrases.listed(record.label);
     return {
       main: location ? phrases.place(record.label, location) :
-        [intent === "location" ? `${listed} ${phrases.noLocation}` : listed],
+        [intent === "location" ? (record.hasMapLocation ? phrases.mapped(record.label) : `${listed} ${phrases.noLocation}`) : listed],
       extra: record.roomCode && !record.label.includes(record.roomCode) ? phrases.code(record.roomCode) : undefined,
     };
   }
@@ -96,7 +99,13 @@ function distinction(record: Evidence, lang: Lang) {
   return [record.label, ...fields.filter(Boolean)].join(" · ");
 }
 
-const citationsFor = (records: Evidence[]) => records.map(({ type, id, label }) => ({ type, id, label }));
+const citationsFor = (records: Evidence[]) => records.map((record) => ({
+  type: record.type, id: record.id, label: record.label,
+  ...(record.type !== "process" && {
+    ...(record.parent && { location: record.parent }),
+    ...(record.floor !== undefined && { floor: record.floor }),
+  }),
+}));
 
 export function databaseAnswer(match: Match, lang: Lang, fallbackReason?: FallbackReason): GuideAnswer {
   const { records, disposition, intent } = match;

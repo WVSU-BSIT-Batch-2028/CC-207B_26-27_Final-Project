@@ -1,8 +1,8 @@
-import { isLang, isObject, type Citation, type GuideAnswer, type LanguageChoice } from "../../supabase/functions/ai-guide/logic";
+import { isLang, isObject, readContext, type Citation, type ConversationContext, type GuideAnswer, type LanguageChoice } from "../../supabase/functions/ai-guide/logic";
 import { functionsUrl, isLiveConfigured, publishableKey } from "./data/live";
 
 export type GuideResult = GuideAnswer & { retryAfter?: number };
-export type AskGuide = (q: string, lang: LanguageChoice, signal?: AbortSignal) => Promise<GuideResult>;
+export type AskGuide = (q: string, lang: LanguageChoice, signal?: AbortSignal, context?: ConversationContext) => Promise<GuideResult>;
 
 export class GuideUnavailable extends Error {
   constructor(public reason: string, public retryAfter = 0) { super(reason); }
@@ -14,14 +14,14 @@ function cooldownSeconds(response: Response) {
 }
 
 export async function requestGuide(q: string, lang: LanguageChoice, {
-  fetcher = fetch, signal, requireEvidence = false,
-}: { fetcher?: typeof fetch; signal?: AbortSignal; requireEvidence?: boolean } = {}): Promise<GuideResult> {
+  fetcher = fetch, signal, context, requireEvidence = false,
+}: { fetcher?: typeof fetch; signal?: AbortSignal; context?: ConversationContext; requireEvidence?: boolean } = {}): Promise<GuideResult> {
   if (!isLiveConfigured) throw new GuideUnavailable("not-configured");
   const timeout = AbortSignal.timeout(45_000);
   try {
     const res = await fetcher(`${functionsUrl}/ai-guide`, {
       method: "POST", headers: { apikey: publishableKey, "Content-Type": "application/json" },
-      body: JSON.stringify(lang === "auto" ? { q } : { q, lang }),
+      body: JSON.stringify({ q, ...(lang !== "auto" && { lang }), ...(context && { context }) }),
       signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
     });
     if (!res.ok) {
@@ -41,17 +41,26 @@ export async function requestGuide(q: string, lang: LanguageChoice, {
         || typeof body.grounded !== "boolean" || !body.answer.trim()))) throw new GuideUnavailable("bad-response");
     const citations = body.citations.filter((item): item is Citation =>
       isObject(item) && ["place", "process", "faculty"].includes(String(item.type))
-      && typeof item.id === "string" && item.id.length > 0 && typeof item.label === "string" && item.label.length > 0);
+      && typeof item.id === "string" && item.id.length > 0 && typeof item.label === "string" && item.label.length > 0)
+      .map(({ type, id, label, location, floor }) => ({
+        type, id, label,
+        ...(typeof location === "string" && location.trim() && location.length <= 250 && { location: location.trim() }),
+        ...(Number.isInteger(floor) && { floor }),
+      }));
     const grounded = body.grounded === true && citations.length > 0;
     if (requireEvidence && (citations.length !== body.citations.length
       || citations.length > 3 || body.grounded !== (citations.length > 0))) throw new GuideUnavailable("bad-response");
     const answerMode = body.answerMode === "records" || body.answerMode === "ai" ? body.answerMode : undefined;
     const reason = body.fallbackReason;
+    const nextContext = readContext(body.context);
     const fallbackReason = answerMode === "records" && (reason === "provider_timeout" || reason === "provider_unavailable"
       || reason === "invalid_output" || reason === "rate_limited") ? reason : undefined;
     return {
       answer: body.answer, lang: isLang(body.lang) ? body.lang : lang === "auto" ? "en" : lang,
       citations: grounded ? citations : [], grounded,
+      ...(grounded && nextContext && nextContext.refs.every((ref) =>
+        citations.some(({ type, id }) => type === ref.type && id === ref.id)) &&
+        { context: { ...nextContext, ...(isLang(body.lang) && { lang: body.lang }) } }),
       ...(answerMode && { answerMode }), ...(fallbackReason && { fallbackReason }),
       ...(fallbackReason === "rate_limited" && { retryAfter: cooldownSeconds(res) }),
     };

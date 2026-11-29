@@ -1,6 +1,6 @@
 import { databaseAnswer, generatedAnswer, requestContext } from "./answers.ts";
-import { detectLanguage, isLang, isObject, MAX_QUESTION, type Evidence, type FallbackReason, type GuideAnswer, type Lang } from "./logic.ts";
-import { retrieve, type Match } from "./retrieval.ts";
+import { detectLanguage, isLang, isObject, MAX_QUESTION, readContext, type Evidence, type FallbackReason, type GuideAnswer, type Lang } from "./logic.ts";
+import { retrieveTurn, type Match } from "./retrieval.ts";
 import { sourceLoader } from "./sources.ts";
 
 export const MODEL = "gemini-3.1-flash-lite";
@@ -273,25 +273,38 @@ export function createGuideHandler(config: Config, fetcher: typeof fetch = fetch
     let outcome = "guide_unavailable";
     let answerMode: GuideAnswer["answerMode"];
     let fallbackReason: FallbackReason | undefined;
+    let match: Match;
     const respond = (answer: GuideAnswer, retryAfter?: number) => {
       answerMode = answer.answerMode;
       fallbackReason = answer.fallbackReason;
-      return answerResponse(answer, retryAfter);
+      const context = readContext({
+        intent: match.intent,
+        choices: match.disposition === "clarify" || match.disposition === "library_clarification",
+        refs: answer.citations.map(({type, id}) => ({type, id})),
+      });
+      return answerResponse(context ? { ...answer, context } : answer, retryAfter);
     };
     try {
       const body = await readBody(req);
       if (!isObject(body) || typeof body.q !== "string") throw new GuideFailure("invalid_question", 400);
-      const q = body.q.trim();
+      let q = body.q.trim();
       if (!q || q.length > MAX_QUESTION) throw new GuideFailure("invalid_question", 400);
       if (body.lang !== undefined && !isLang(body.lang)) throw new GuideFailure("invalid_language", 400);
       if (/\b[^\s@]+@[^\s@]+\.[a-z]{2,}\b/i.test(q)) throw new GuideFailure("private_question", 400);
-      const lang = isLang(body.lang) ? body.lang : detectLanguage(q);
+      const languageRequest = /(?:^|\s|[,;])(?:(?:please )?(?:answer|reply) )?(?:in|sa) (english|filipino|tagalog|hiligaynon|ilonggo)(?: please)?[.!?]*$/i.exec(q);
+      const requestedLanguage = languageRequest?.[1].toLowerCase();
+      const requestedLang = requestedLanguage === "english" ? "en" :
+        requestedLanguage === "filipino" || requestedLanguage === "tagalog" ? "tl" :
+        requestedLanguage ? "hil" : undefined;
+      if (languageRequest) q = q.slice(0, languageRequest.index).replace(/[\s,;]+$/, "") || "Repeat that";
       const sourceStart = performance.now();
       let records: Evidence[];
       try { records = await loadSources(); }
       catch { throw new GuideFailure("sources_unavailable", 503); }
       finally { sourceRetrievalMs = Math.round(performance.now() - sourceStart); }
-      const match = retrieve(records, q);
+      const context = readContext(body.context);
+      match = retrieveTurn(records, q, context);
+      const lang = isLang(body.lang) ? body.lang : requestedLang ?? detectLanguage(q, match.contextual ? context?.lang : undefined);
       if (!match.records.length || match.disposition !== "answer") {
         outcome = !match.records.length ? "insufficient_evidence" : match.disposition === "direct" ? "answered" : "clarification";
         return respond(databaseAnswer(match, lang));

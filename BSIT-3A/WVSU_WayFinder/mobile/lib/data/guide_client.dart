@@ -6,17 +6,19 @@ import 'package:http/http.dart' as http;
 import '../core/config.dart';
 
 enum Lang { en, tl, hil, auto }
-typedef AskGuide = Future<GuideAnswer> Function(String question, Lang language);
+typedef AskGuide = Future<GuideAnswer> Function(String question, Lang language, {Map<String, dynamic>? context});
 const guideQuestionLimit = 500;
 
 class Citation {
-  const Citation(this.type, this.id, this.label);
+  const Citation(this.type, this.id, this.label, {this.location, this.floor});
   final String type, id, label; // type: place | process | faculty
+  final String? location;
+  final int? floor;
 }
 
 class GuideAnswer {
   const GuideAnswer(this.answer, this.citations, this.grounded, {
-    this.language, this.answerMode, this.fallbackReason, this.retryAfter = 0,
+    this.language, this.answerMode, this.fallbackReason, this.retryAfter = 0, this.context,
   });
   final String answer;
   final List<Citation> citations;
@@ -24,6 +26,7 @@ class GuideAnswer {
   final Lang? language;
   final String? answerMode, fallbackReason;
   final int retryAfter;
+  final Map<String, dynamic>? context;
 }
 
 class GuideUnavailable implements Exception {
@@ -39,14 +42,15 @@ class GuideClient {
   final bool requireEvidence;
   final http.Client _client;
 
-  Future<GuideAnswer> ask(String q, Lang lang) async {
+  Future<GuideAnswer> ask(String q, Lang lang, {Map<String, dynamic>? context}) async {
     if (!config.isLive) throw GuideUnavailable('not-configured');
     final base = config.supabaseUrl.replaceAll(RegExp(r'/+$'), '');
     final http.Response res;
     try {
       res = await _client.post(Uri.parse('$base/functions/v1/ai-guide'),
           headers: {'apikey': config.supabasePublishableKey, 'Content-Type': 'application/json'},
-          body: jsonEncode({'q': q, if (lang != Lang.auto) 'lang': lang.name})).timeout(const Duration(seconds: 45));
+          body: jsonEncode({'q': q, if (lang != Lang.auto) 'lang': lang.name,
+            if (context != null) 'context': context})).timeout(const Duration(seconds: 45));
     } on TimeoutException {
       throw GuideUnavailable('timeout');
     } catch (_) {
@@ -80,7 +84,11 @@ class GuideClient {
         if (c is Map && const {'place', 'process', 'faculty'}.contains(c['type']) &&
             c['id'] is String && (c['id'] as String).isNotEmpty &&
             c['label'] is String && (c['label'] as String).isNotEmpty)
-          Citation(c['type'] as String, c['id'] as String, c['label'] as String),
+          Citation(c['type'] as String, c['id'] as String, c['label'] as String,
+            location: c['location'] is String && (c['location'] as String).trim().isNotEmpty &&
+                (c['location'] as String).length <= 250 ? (c['location'] as String).trim() : null,
+            floor: c['floor'] is int ? c['floor'] as int : null,
+          ),
     ];
     final grounded = j['grounded'] == true && cites.isNotEmpty;
     if (requireEvidence && (cites.length != raw.length || cites.length > 3 ||
@@ -91,11 +99,21 @@ class GuideClient {
     final reason = j['fallbackReason'];
     final fallback = mode == 'records' &&
         const {'provider_timeout', 'provider_unavailable', 'invalid_output', 'rate_limited'}.contains(reason);
+    final nextContext = j['context'];
+    final refs = nextContext is Map<String, dynamic> ? nextContext['refs'] : null;
+    final validContext = grounded && nextContext is Map<String, dynamic> &&
+        nextContext.keys.every(const {'intent', 'choices', 'refs', 'lang'}.contains) &&
+        (!nextContext.containsKey('lang') || const {'en', 'tl', 'hil'}.contains(nextContext['lang'])) &&
+        const {'lookup', 'location', 'identity', 'requirements', 'procedure'}.contains(nextContext['intent']) &&
+        nextContext['choices'] is bool && refs is List && refs.isNotEmpty && refs.length <= 3 &&
+        refs.every((ref) => ref is Map && ref.length == 2 &&
+            cites.any((cite) => cite.id == ref['id'] && cite.type == ref['type']));
     return GuideAnswer(answer, grounded ? cites : const [], grounded,
       language: answerLanguage ?? (lang == Lang.auto ? Lang.en : lang),
       answerMode: mode == 'records' || mode == 'ai' ? mode as String : null,
       fallbackReason: fallback ? reason as String : null,
       retryAfter: fallback && reason == 'rate_limited' ? retryAfter : 0,
+      context: validContext ? {...nextContext, if (answerLanguage != null) 'lang': answerLanguage.name} : null,
     );
   }
 }

@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { databaseAnswer, generatedAnswer, requestContext } from "./answers";
 import { detectLanguage, keywords, type Evidence } from "./logic";
-import { retrieve } from "./retrieval";
+import { retrieve, retrieveTurn } from "./retrieval";
 
 const records: Evidence[] = [
   { type: "place", id: "registrar", label: "Office of the Registrar", kind: "office", parent: "Administration Building", floor: 1 },
@@ -19,6 +19,20 @@ const records: Evidence[] = [
 ];
 
 describe("Stage A retrieval and grounding", () => {
+  it("resolves room, faculty, and process choices using the same verified-context rules", () => {
+    expect(retrieveTurn(records, "the one on floor 4", {
+      intent: "location", choices: true, refs: [{ type: "place", id: "law-library" }, { type: "place", id: "medicine-library" }],
+    }).records.map(({ id }) => id)).toEqual(["law-library"]);
+    expect(retrieveTurn(records, "ang sa college of med", {
+      intent: "identity", choices: true, refs: [{ type: "faculty", id: "faculty-1" }, { type: "faculty", id: "faculty-2" }],
+    }).records.map(({ id }) => id)).toEqual(["faculty-2"]);
+    const processes: Evidence[] = [...records,
+      { type: "process", id: "proc-clearance", label: "Clearance", requirements: [], steps: ["Apply"] }];
+    expect(retrieveTurn(processes, "ang ikaduha", {
+      intent: "procedure", choices: true, refs: [{ type: "process", id: "proc-clearance" }, { type: "process", id: "proc-transcript" }],
+    }).records.map(({ id }) => id)).toEqual(["proc-transcript"]);
+  });
+
   it.each([
     ["Where is the Registrar?", "en"], ["Saan ang Registrar?", "tl"], ["Diin ang Registrar?", "hil"],
     ["Can you tell me diin ang Registrar?", "hil"], ["Where po is the Registrar?", "tl"],

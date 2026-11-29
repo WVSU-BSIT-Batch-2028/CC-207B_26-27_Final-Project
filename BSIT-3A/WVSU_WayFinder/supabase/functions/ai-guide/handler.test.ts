@@ -5,13 +5,15 @@ const config = { supabaseUrl: "https://wayfinder.example.test", publicKeys: ["le
 const headers = { apikey: "sb_publishable_new", "Content-Type": "application/json" };
 const json = (value: unknown, status = 200, headers?: HeadersInit) => Response.json(value, { status, headers });
 const reply = (value: unknown) => json({ candidates: [{ finishReason: "STOP", content: { parts: [{ text: JSON.stringify(value) }] } }] });
-const post = (q: string, lang?: string) => new Request("https://app.example.test", {
-  method: "POST", headers, body: JSON.stringify({ q, lang }),
+const post = (q: string, lang?: string, context?: unknown) => new Request("https://app.example.test", {
+  method: "POST", headers, body: JSON.stringify({ q, lang, context }),
 });
 
 const places = [
   { id: "admin", name: "Administration Building", kind: "building", status: "verified" },
   { id: "registrar", name: "Registrar", kind: "office", parent_id: "admin", floor: 1, status: "verified" },
+  { id: "records-a", name: "Records Office", kind: "office", parent_id: "admin", floor: 2, status: "verified" },
+  { id: "records-b", name: "Records Office", kind: "office", floor: 3, status: "verified" },
   { id: "room-no", name: "Private draft room", kind: "room", room_code: "CB999", status: "unverified" },
 ];
 function groundedReply(init?: RequestInit) {
@@ -20,10 +22,10 @@ function groundedReply(init?: RequestInit) {
   return reply({ refs: ["1"], answer: [sources[0].answerOptions.at(-1)] });
 }
 
-function fixture(model: (init?: RequestInit) => Response | Promise<Response> = groundedReply) {
+function fixture(model: (init?: RequestInit) => Response | Promise<Response> = groundedReply, campus: Record<string, unknown>[] = places) {
   return vi.fn(async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     const url = String(input);
-    if (url.includes("/places?")) return json(places);
+    if (url.includes("/places?")) return json(campus);
     if (url.includes("/faculty_directory?")) return json([
       { id: "faculty-1", full_name: "Ada Dela Cruz", position_title: "Instructor", office_id: "registrar", status: "verified", verified_by: "REDACT_ME" },
       { id: "faculty-2", full_name: "Hidden Dela Cruz", status: "demo" },
@@ -53,6 +55,147 @@ const lastTiming = () => JSON.parse(vi.mocked(console.info).mock.calls.at(-1)![0
 describe("AI Guide Edge handler", () => {
   beforeEach(() => { vi.spyOn(console, "info").mockImplementation(() => {}); });
   afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
+
+  it("distinguishes academic colleges from their mapped buildings and scopes duplicate room numbers by verified parent IDs", async () => {
+    const campus = [
+      ...places,
+      { id: "cict", kind: "college", name: "College of Information and Communications Technology", short_name: "CICT", status: "verified" },
+      { id: "bldg-cict-building", kind: "building", name: "CICT Building", short_name: "CICT",
+        aka: ["College of Information and Communications Technology"], lat: 10.7, lng: 122.5, status: "verified" },
+      { id: "bldg-nab", kind: "building", name: "New Academic Building", short_name: "NAB", lat: 10.8, lng: 122.6, status: "verified" },
+      { id: "bldg-nursing", kind: "building", name: "College of Nursing Building", short_name: "Nursing", status: "verified" },
+      { id: "ict-lab", kind: "room", name: "LABORATORY ROOM 301", room_code: "ICT301", room_label: "ICT 301", floor: 3,
+        parent_id: "bldg-cict-building", status: "verified" },
+      { id: "nab-301", kind: "room", name: "Seminar Room", room_code: "NAB301", room_label: "NAB 301", floor: 3, parent_id: "bldg-nab", status: "verified" },
+      { id: "nab-777", kind: "room", name: "Study Room", room_label: "NAB 777", floor: 7, parent_id: "bldg-nab", status: "verified" },
+      { id: "nursing-301", kind: "room", name: "Room 301", floor: 3, parent_id: "bldg-nursing", status: "verified" },
+      { id: "nursing-302", kind: "room", name: "Room 302", floor: 3, parent_id: "bldg-nursing", status: "verified" },
+      { id: "draft-lab", kind: "room", name: "Room 301", parent_id: "bldg-cict-building", status: "unverified" },
+      { id: "office-cict", kind: "office", name: "Records Office", parent_id: "bldg-cict-building", status: "verified" },
+      { id: "office-nab", kind: "office", name: "Records Office", parent_id: "bldg-nab", status: "verified" },
+    ];
+    const fetcher = fixture(undefined, campus);
+    const handle = createGuideHandler(config, fetcher);
+    const ask = async (q: string, context?: unknown) => (await handle(post(q, undefined, context))).json();
+    const building = await ask("Where is the CICT building?");
+    expect(building).toMatchObject({ citations: [{ id: "bldg-cict-building" }], context: { choices: false }, answerMode: "records" });
+    expect(await ask("Diin ang CICT nga bilding?")).toMatchObject({ lang: "hil", citations: [{ id: "bldg-cict-building" }] });
+    expect(await ask("Where is the CICT college?", building.context)).toMatchObject({ citations: [{ id: "cict" }] });
+    const room = await ask("Where is room 301?", building.context);
+    expect(room).toMatchObject({ answer: expect.stringContaining("floor 3"),
+      citations: [{ id: "ict-lab", location: "CICT Building", floor: 3 }], context: { choices: false } });
+    expect(await ask("Room 301", { ...building.context, lang: "hil" })).toMatchObject({ lang: "hil", citations: [{ id: "ict-lab" }] });
+    expect(await ask("Where is 301?", building.context)).toMatchObject({ citations: [{ id: "ict-lab" }] });
+    const ambiguous = await ask("Where is room 301?");
+    expect(ambiguous.context.choices).toBe(true);
+    expect(ambiguous.citations.map(({ id }: { id: string }) => id).sort()).toEqual(["ict-lab", "nab-301", "nursing-301"]);
+    expect(await ask("Where is NAB301?", room.context)).toMatchObject({ citations: [{ id: "nab-301" }] });
+    expect(await ask("Where is room 777?", room.context)).toMatchObject({ citations: [{ id: "nab-777" }] });
+    expect(await ask("Where is ICT301 in CICT Building?")).toMatchObject({ citations: [{ id: "ict-lab" }] });
+    expect(await ask("Where is ICT302?", room.context)).toMatchObject({ grounded: false, citations: [] });
+    expect(await ask("Where is room 301 in NAB?", room.context)).toMatchObject({ citations: [{ id: "nab-301" }] });
+    expect(await ask("Where in NAB is room 301?", room.context)).toMatchObject({ citations: [{ id: "nab-301" }] });
+    expect(await ask("Saan ang silid na 301?", room.context)).toMatchObject({ lang: "tl", citations: [{ id: "ict-lab" }] });
+    expect(await ask("Where is room 302?", room.context)).toMatchObject({ citations: [{ id: "nursing-302" }] });
+    expect(await ask("Where is the New Academic Building?", room.context)).toMatchObject({ citations: [{ id: "bldg-nab" }] });
+    expect(await ask("Where is the Records Office?", room.context)).toMatchObject({ citations: [{ id: "office-cict" }] });
+    expect(await ask("Where is the Records Office in NAB?", room.context)).toMatchObject({ citations: [{ id: "office-nab" }] });
+    expect(await ask("Who is the dean of CICT?", building.context)).toMatchObject({ grounded: false, citations: [] });
+  });
+
+  it("keeps academic affiliation separate from a missing physical office and respects empty process data", async () => {
+    const campus = [{ id: "cict", kind: "college", name: "College of ICT", short_name: "CICT", status: "verified" }];
+    const campusFetch = fixture(undefined, campus);
+    const fetcher: typeof fetch = async (input, init) => {
+      if (String(input).includes("/faculty_directory?")) return json([
+        { id: "person", full_name: "Alex Santos", position_title: "Professor", college_id: "cict", office_id: null, status: "verified" },
+      ]);
+      if (String(input).includes("/processes?")) return json([]);
+      return campusFetch(input, init);
+    };
+    const handle = createGuideHandler(config, fetcher);
+    const identity = await (await handle(post("Who is Alex Santos from CICT?"))).json();
+    expect(identity).toMatchObject({ citations: [{ id: "person" }], answer: expect.stringContaining("Professor") });
+    for (const question of ["Where is their office?", "Where is Alex Santos?", "How do I request a transcript?"]) {
+      expect(await (await handle(post(question, undefined, identity.context))).json()).toMatchObject({ grounded: false, citations: [] });
+    }
+  });
+
+  it.each([
+    ["Sa diin ang registrar?", "ang sa admin building", "ano nga floor?", "hil", "andana nga 1"],
+    ["Where is the Registrar?", "the one in Admin Building", "Which floor is it on?", "en", "floor 1"],
+    ["Nasaan ang Registrar?", "yung nasa Admin Building", "Anong palapag po?", "tl", "palapag na 1"],
+  ])("keeps the office and language across clarification after %s", async (first, choice, floor, lang, floorText) => {
+    const campus = [
+      ...places,
+      { id: "medicine", name: "College of Medicine", short_name: "COM", kind: "college", status: "verified" },
+      { id: "medicine-registrar", name: "College of Medicine Registrar", short_name: "Registrar", kind: "office",
+        parent_id: "medicine", floor: 3, status: "verified" },
+    ];
+    const handle = createGuideHandler(config, fixture(undefined, campus));
+    const ask = async (q: string, context?: unknown, manual?: string) => (await handle(post(q, manual, context))).json();
+    const firstAnswer = await ask(first);
+    expect(firstAnswer).toMatchObject({ lang, context: { choices: true }, evidenceVersion: 1 });
+    expect(Object.keys(firstAnswer.context).sort()).toEqual(["choices", "intent", "refs"]);
+    expect(firstAnswer.citations.map(({id}: {id: string}) => id)).toEqual(expect.arrayContaining(["registrar", "medicine-registrar"]));
+    const selected = await ask(choice, { ...firstAnswer.context, lang });
+    expect(selected).toMatchObject({ lang, citations: [{ id: "registrar" }], context: { choices: false, refs: [{ id: "registrar" }] } });
+    const selectedContext = { ...selected.context, lang };
+    expect(await ask(floor, selectedContext)).toMatchObject({ lang, answer: expect.stringContaining(floorText), citations: [{ id: "registrar" }] });
+    expect(await ask("the one in COM", firstAnswer.context)).toMatchObject({ citations: [{ id: "medicine-registrar" }] });
+    expect(await ask("Where is the Administration Building?", firstAnswer.context)).toMatchObject({ lang: "en", citations: [{ id: "admin" }] });
+    expect(await ask("Sa diin ang Administration Building?", firstAnswer.context)).toMatchObject({ lang: "hil", citations: [{ id: "admin" }] });
+    expect(await ask("Administration Building", firstAnswer.context)).toMatchObject({ citations: [{ id: "admin" }] });
+    expect(await ask("the one in an unknown building", { ...firstAnswer.context, lang })).toMatchObject({ lang, context: { choices: true } });
+    expect(await ask("Saan ito?", selectedContext)).toMatchObject({ lang: "tl", citations: [{ id: "registrar" }] });
+    expect(await ask("Answer in English please", selectedContext)).toMatchObject({ lang: "en", citations: [{ id: "registrar" }] });
+    expect(await ask("ano nga floor, in English", selectedContext, "hil")).toMatchObject({ lang: "hil", citations: [{ id: "registrar" }] });
+  });
+
+  it("grounds location follow-ups and ordinal clarification against current records", async () => {
+    const fetcher = fixture();
+    const handle = createGuideHandler(config, fetcher);
+    const ask = async (q: string, ctx?: unknown) => (await handle(post(q, undefined, ctx))).json();
+    const start = await ask("Where is the Registrar?");
+    const followup = await ask("What floor is it on?", start.context);
+    expect(followup).toMatchObject({ answer: expect.stringContaining("floor 1"), citations: [{ id: "registrar" }], evidenceVersion: 1 });
+    const choices = await ask("Where is the Records Office?");
+    expect(choices.context).toMatchObject({ choices: true, refs: [{ id: "records-a" }, { id: "records-b" }] });
+    expect(await ask("the one in Administration Building", choices.context)).toMatchObject({
+      citations: [{ id: "records-a" }], context: { choices: false },
+    });
+    expect(await ask("the second one", choices.context)).toMatchObject({ citations: [{ id: "records-b" }] });
+    expect(await ask("the one on floor 2", choices.context)).toMatchObject({ citations: [{ id: "records-a" }] });
+    for (const id of ["made-up", "room-no"]) {
+      const invalid = { ...choices.context, refs: [{ type: "place", id }, { type: "place", id: "records-b" }] };
+      expect(await ask("the first one", invalid)).toMatchObject({ grounded: false, citations: [] });
+    }
+    expect(await ask("Where is it?", { ...start.context, previousAnswer: "Open at midnight" })).toMatchObject({ grounded: false });
+    expect(await ask("Where is CB 999?", start.context)).toMatchObject({ grounded: false });
+    expect(fetcher).toHaveBeenCalledTimes(3);
+  });
+
+  it("applies provider fallback on a contextual process question without sending chat history", async () => {
+    const fetcher = fixture((init) => {
+      const body = JSON.parse(String(init?.body));
+      const context = JSON.parse(body.contents[0].parts[0].text);
+      if (context.question === "What do I need?") {
+        return json({}, 503);
+      }
+      return groundedReply(init);
+    });
+    const handle = createGuideHandler(config, fetcher);
+    const first = await (await handle(post("How do I request a transcript?", "en"))).json();
+    const next = await (await handle(post("What do I need?", "en", first.context))).json();
+    expect(next).toMatchObject({ answer: expect.stringContaining("Official receipt"), answerMode: "records",
+      fallbackReason: "provider_unavailable", evidenceVersion: 1, citations: [{ id: "proc-transcript" }] });
+    expect(fetcher.mock.calls.filter(([url]) => String(url).includes("generateContent"))).toHaveLength(2);
+    const request = String(fetcher.mock.calls.at(-1)?.[1]?.body);
+    expect(request).not.toContain("How do I request a transcript?");
+    expect(JSON.parse(JSON.parse(request).contents[0].parts[0].text)).toMatchObject({
+      question: "What do I need?", language: "en", sources: [{ label: "Transcript request" }],
+    });
+  });
 
   it("reads public fields using the public role and selects grounded evidence in the requested language", async () => {
     const fetcher = fixture();
