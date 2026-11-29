@@ -45,7 +45,7 @@ function centroid(name: string) {
 }
 const tap = (name: string) => act(async () => map.opts!.onBuildingTap(shape(name)));
 
-/** Just enough PostgREST: eq / in / ilike / or filters, limit, and the `parent:parent_id(*)` embed. */
+/** PostgREST filters, pagination and the parent embed used in campus map queries. */
 function fakeRest(db: Rows) {
   return vi.fn(async (input: string) => {
     const u = new URL(input);
@@ -59,13 +59,14 @@ function fakeRest(db: Rows) {
       throw new Error(`op ${op}`);
     };
     let out = rows.filter((r) => [...u.searchParams].every(([k, v]) => {
-      if (["select", "order", "limit"].includes(k)) return true;
+      if (["select", "order", "limit", "offset"].includes(k)) return true;
       if (k === "or") return v.replace(/^\(|\)$/g, "").split(",").some((p) => { const d = p.indexOf("."); return test(r, p.slice(0, d), p.slice(d + 1)); });
       return test(r, k, v);
     })).map((r) => ({ ...r }));
     if ((u.searchParams.get("select") ?? "").includes("parent:parent_id(")) for (const r of out) r.parent = db.places.find((p) => p.id === r.parent_id) ?? null;
-    const limit = Number(u.searchParams.get("limit") ?? NaN);
-    if (Number.isFinite(limit)) out = out.slice(0, limit);
+    const offset = Number(u.searchParams.get("offset") ?? 0);
+    const limit = Number(u.searchParams.get("limit") ?? out.length);
+    out = out.slice(offset, offset + limit);
     return { ok: true, status: 200, json: async () => out };
   });
 }

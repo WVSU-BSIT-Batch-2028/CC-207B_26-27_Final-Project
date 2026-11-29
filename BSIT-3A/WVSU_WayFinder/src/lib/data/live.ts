@@ -11,13 +11,19 @@ export const isLiveConfigured = Boolean(url && key);
 export const functionsUrl = url ? `${url}/functions/v1` : "";
 export const publishableKey = key ?? "";
 
-export class RestError extends Error { constructor(public status: number) { super(`Supabase REST ${status}`); } }
+export class RestError extends Error {
+  constructor(public status: number, public code?: string) { super(`Supabase REST ${status}`); }
+}
 
 async function get<T>(path: string): Promise<T> {
   const res = await fetch(`${url}/rest/v1/${path}`, {
     headers: { apikey: key!, Authorization: `Bearer ${key}`, Accept: "application/json" },
   });
-  if (!res.ok) throw new RestError(res.status);
+  if (!res.ok) {
+    let code: string | undefined;
+    try { code = (await res.json()).code; } catch { /* Non-JSON error response. */ }
+    throw new RestError(res.status, code);
+  }
   return (await res.json()) as T;
 }
 
@@ -29,13 +35,15 @@ interface Row {
   id: string; kind: Place["kind"]; name: string; short_name: string | null; room_code: string | null; room_label?: string | null; aka?: string[] | null;
   floor: number | null; parent_id: string | null; lng: number | null; lat: number | null;
   status: Place["status"]; source: string | null; parent?: Row | null;
+  description?: string | null; photo_url?: string | null; phone_extension?: string | null;
 }
 
 function toPlace(r: Row): Place {
   return {
     id: r.id, kind: r.kind, name: r.name, shortName: r.short_name ?? undefined, roomCode: r.room_code ?? undefined, roomLabel: r.room_label ?? undefined,
     floor: r.floor ?? undefined, parentId: r.parent_id ?? undefined, lng: r.lng ?? undefined, lat: r.lat ?? undefined,
-    status: r.status, source: r.source ?? undefined,
+    status: r.status, source: r.source ?? undefined, description: r.description ?? undefined,
+    photoUrl: r.photo_url ?? undefined, phoneExtension: r.phone_extension ?? undefined,
   };
 }
 
@@ -45,11 +53,22 @@ const toView = (r: Row): PlaceView => ({ place: toPlace(r), parent: r.parent && 
 const SELECT = "select=*,parent:parent_id(*)";
 const places = (query: string) => get<Row[]>(`places?${SELECT}&status=eq.verified&${query}`);
 
+
 export async function liveSearch(q: string): Promise<PlaceView[]> {
   const trimmed = q.trim();
   if (!trimmed) return [];
+
+  // First: exact canonical room-code search.
   if (looksLikeRoomCode(trimmed)) {
-    return (await places(`room_code=eq.${encodeURIComponent(normalizeRoomCode(trimmed))}`)).map(toView);
+    const code = normalizeRoomCode(trimmed);
+
+    const exactMatches = await places(
+      `room_code=eq.${encodeURIComponent(code)}`
+    );
+
+    if (exactMatches.length > 0) {
+      return exactMatches.map(toView);
+    }
   }
   const n = clean(trimmed).toLocaleLowerCase();
   const direct = await places(`or=(name.ilike.*${encodeURIComponent(n)}*,short_name.ilike.${encodeURIComponent(n)})&limit=25`);
@@ -64,73 +83,126 @@ export async function liveGetPlace(id: string): Promise<PlaceView | null> {
 }
 
 export async function liveList(): Promise<PlaceView[]> {
-  return (await places("order=name.asc&limit=500")).map(toView);
+  const pageSize = 500;
+  const allRows: Row[] = [];
+
+  for (let offset = 0; ; offset += pageSize) {
+    const page = await places(
+      `order=name.asc,id.asc&limit=${pageSize}&offset=${offset}`
+    );
+
+    allRows.push(...page);
+
+    if (page.length < pageSize) break;
+  }
+
+  return allRows.map(toView);
 }
 
-// ---- Faculty (public.faculty_directory) --------------------------------------------------
-// Columns confirmed against the live table: record_id, full_name, college_unit, college_code,
-// department, position_title, is_published, review_status. There is no office-link column, so live
-// teachers never get "Show on map": the UI says "Office location unconfirmed".
+// ---- Faculty -----------------------------------------------------------------------------
 export const FACULTY_COLUMNS = "record_id,full_name,college_unit,college_code,department,position_title";
-const PUBLISHED = "is_published=eq.true&review_status=eq.verified";
+export const FACULTY_0002_COLUMNS = "id,full_name,department,college_id,office_id,official_email,office_hours,verified_at";
+const FACULTY_PUBLIC_COLUMNS = "id,full_name,department,position_title,official_email,office_hours,college_name,college_code," +
+  "office_id,office_name,office_floor,office_lng,office_lat,office_parent_id,office_parent_name,office_parent_lng,office_parent_lat";
 
-interface FacultyRow {
+interface FacultyPublicRow {
+  id: string; full_name: string; department: string | null; position_title: string | null;
+  official_email: string | null; office_hours: string | null;
+  college_name: string | null; college_code: string | null;
+  office_id: string | null; office_name: string | null; office_floor: number | null; office_lng: number | null; office_lat: number | null;
+  office_parent_id: string | null; office_parent_name: string | null; office_parent_lng: number | null; office_parent_lat: number | null;
+}
+
+function toPublicFaculty(row: FacultyPublicRow): Faculty {
+  const { office_id, office_name, office_parent_id, office_parent_name } = row;
+  return {
+    id: row.id, fullName: row.full_name, department: row.department ?? undefined, positionTitle: row.position_title ?? undefined,
+    officialEmail: row.official_email ?? undefined, officeHours: row.office_hours ?? undefined,
+    collegeUnit: row.college_name ?? undefined, collegeCode: row.college_code ?? undefined, isDemo: false,
+    office: office_id && office_name ? {
+      id: office_id, name: office_name, status: "verified", floor: row.office_floor ?? undefined,
+      lng: row.office_lng ?? undefined, lat: row.office_lat ?? undefined,
+      parent: office_parent_id && office_parent_name ? {
+        id: office_parent_id, name: office_parent_name, status: "verified",
+        lng: row.office_parent_lng ?? undefined, lat: row.office_parent_lat ?? undefined,
+      } : undefined,
+    } : undefined,
+  };
+}
+
+interface LegacyDirectoryRow {
   record_id: string | number; full_name: string; college_unit: string | null; college_code: string | null;
   department: string | null; position_title: string | null;
 }
+interface FacultyTableRow {
+  id: string; full_name: string; department?: string | null; position_title?: string | null;
+  college_id: string | null; office_id: string | null;
+  official_email?: string | null; office_hours?: string | null;
+}
 
-const toFaculty = (r: FacultyRow): Faculty => ({
-  id: String(r.record_id), fullName: r.full_name, collegeUnit: r.college_unit ?? undefined,
-  collegeCode: r.college_code ?? undefined, department: r.department ?? undefined,
-  positionTitle: r.position_title ?? undefined, isDemo: false,
-});
-
-// public.faculty (0002_faculty.sql) is what the migrations create and what the live project has; the
-// faculty_directory table above is used when it exists. A 404 on faculty_directory (PGRST205: table not
-// in the schema) falls back to public.faculty, reading only the columns 0002 grants to students. RLS
-// returns verified teachers only.
-export const FACULTY_0002_COLUMNS = "id,full_name,department,college_id,office_id,official_email,office_hours,verified_at";
-interface Faculty0002Row { id: string; full_name: string; department: string | null; college_id: string | null; office_id: string | null }
-
-/** Office only from a VERIFIED office place (RLS hides the rest). A college affiliation never counts. */
-async function from0002(rows: Faculty0002Row[]): Promise<Faculty[]> {
-  const ids = [...new Set(rows.flatMap((r) => [r.office_id, r.college_id]).filter((x): x is string => !!x))];
-  const linked = ids.length ? await places(`id=in.(${ids.map((i) => `"${clean(i)}"`).join(",")})`) : [];
-  const byId = new Map(linked.map((r) => [r.id, r]));
-  return rows.map((r) => {
-    const office = r.office_id ? byId.get(r.office_id) : undefined;
-    const college = r.college_id ? byId.get(r.college_id) : undefined;
+async function fromFacultyTable(rows: FacultyTableRow[]): Promise<Faculty[]> {
+  const ids = [...new Set(rows.flatMap((row) => [row.office_id, row.college_id]).filter((id): id is string => !!id))];
+  const linked = ids.length ? await places(`id=in.(${ids.map((id) => `"${encodeURIComponent(clean(id))}"`).join(",")})`) : [];
+  const byId = new Map(linked.map((row) => [row.id, row]));
+  return rows.map((row) => {
+    const office = row.office_id ? byId.get(row.office_id) : undefined;
+    const college = row.college_id ? byId.get(row.college_id) : undefined;
     return {
-      id: r.id, fullName: r.full_name, department: r.department ?? undefined, collegeUnit: college?.name, isDemo: false,
-      office: office && {
-        id: office.id, name: office.name, floor: office.floor ?? undefined, status: office.status, lng: office.lng ?? undefined, lat: office.lat ?? undefined,
-        parent: office.parent ? { id: office.parent.id, name: office.parent.name, lng: office.parent.lng ?? undefined, lat: office.parent.lat ?? undefined, status: office.parent.status } : undefined,
-      },
+      id: row.id, fullName: row.full_name, department: row.department ?? undefined, positionTitle: row.position_title ?? undefined,
+      officialEmail: row.official_email ?? undefined, officeHours: row.office_hours ?? undefined,
+      collegeUnit: college?.name, collegeCode: college?.short_name ?? undefined, isDemo: false,
+      office: office && (office.kind === "office" || office.kind === "room") ? {
+        id: office.id, name: office.name, floor: office.floor ?? undefined, status: office.status,
+        lng: office.lng ?? undefined, lat: office.lat ?? undefined,
+        parent: office.parent ? {
+          id: office.parent.id, name: office.parent.name, status: office.parent.status,
+          lng: office.parent.lng ?? undefined, lat: office.parent.lat ?? undefined,
+        } : undefined,
+      } : undefined,
     };
   });
 }
 
-async function facultyQuery(directory: string, fallback: string): Promise<Faculty[]> {
+async function facultyQuery({ name = "", id }: { name?: string; id?: string }): Promise<Faculty[]> {
+  const term = encodeURIComponent(clean(name));
+  const idFilter = id ? `&id=eq.${encodeURIComponent(id)}` : "";
+  const exactName = term ? `&full_name=ilike.*${term}*` : "";
+  const search = term ? `&or=(full_name.ilike.*${term}*,position_title.ilike.*${term}*,official_email.ilike.*${term}*)` : "";
+  const query = id ? "&limit=1" : "&order=full_name.asc,id.asc&limit=500";
   try {
-    return (await get<FacultyRow[]>(directory)).map(toFaculty);
-  } catch (e) {
-    if (!(e instanceof RestError && e.status === 404)) throw e;
-    return from0002(await get<Faculty0002Row[]>(fallback));
+    return (await get<FacultyPublicRow[]>(`wayfinder_faculty?select=${FACULTY_PUBLIC_COLUMNS}${idFilter}${search}${query}`)).map(toPublicFaculty);
+  } catch (error) {
+    if (!(error instanceof RestError && error.status === 404)) throw error;
+  }
+
+  // Older deployments used either the publication view or the migration's original faculty table.
+  const legacyId = id ? `&record_id=eq.${encodeURIComponent(id)}` : "";
+  try {
+    const rows = await get<LegacyDirectoryRow[]>(
+      `faculty_directory?select=${FACULTY_COLUMNS}&is_published=eq.true&review_status=eq.verified${exactName}${legacyId}&order=full_name.asc&limit=${id ? 1 : 100}`,
+    );
+    return rows.map((row) => ({
+      id: String(row.record_id), fullName: row.full_name, collegeUnit: row.college_unit ?? undefined,
+      collegeCode: row.college_code ?? undefined, department: row.department ?? undefined,
+      positionTitle: row.position_title ?? undefined, isDemo: false,
+    }));
+  } catch (error) {
+    if (!(error instanceof RestError)) throw error;
+    if (error.code === "42703") {
+      const rows = await get<FacultyTableRow[]>(
+        `faculty_directory?select=id,full_name,position_title,college_id,office_id,official_email,office_hours&status=eq.verified${idFilter}${search}${query}`,
+      );
+      return fromFacultyTable(rows);
+    }
+    if (error.status !== 404) throw error;
+    return fromFacultyTable(await get<FacultyTableRow[]>(`faculty?select=${FACULTY_0002_COLUMNS}${exactName}${idFilter}${query}`));
   }
 }
 
-export async function liveSearchFaculty(q: string): Promise<Faculty[]> {
-  const name = clean(q);
-  const filter = name ? `&full_name=ilike.*${encodeURIComponent(name)}*` : "";
-  return facultyQuery(`faculty_directory?select=${FACULTY_COLUMNS}&${PUBLISHED}${filter}&order=full_name.asc&limit=100`,
-    `faculty?select=${FACULTY_0002_COLUMNS}${filter}&order=full_name.asc&limit=100`);
-}
+export const liveSearchFaculty = (name: string) => facultyQuery({ name });
 
 export async function liveGetFaculty(id: string): Promise<Faculty | null> {
-  const e = encodeURIComponent(id);
-  const rows = await facultyQuery(`faculty_directory?select=${FACULTY_COLUMNS}&${PUBLISHED}&record_id=eq.${e}&limit=1`,
-    `faculty?select=${FACULTY_0002_COLUMNS}&id=eq.${e}&limit=1`);
-  return rows[0] ?? null;
+  return (await facultyQuery({ id }))[0] ?? null;
 }
 
 // ---- Processes (0004_processes.sql) ------------------------------------------------------

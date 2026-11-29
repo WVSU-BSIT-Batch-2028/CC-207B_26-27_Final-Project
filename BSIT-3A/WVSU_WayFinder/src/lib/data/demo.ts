@@ -18,13 +18,37 @@ function view(place: Place): PlaceView {
 export async function demoSearch(q: string): Promise<PlaceView[]> {
   const trimmed = q.trim();
   if (!trimmed) return [];
+
+  // Prioritize exact normalized room-code matches.
   if (looksLikeRoomCode(trimmed)) {
     const code = normalizeRoomCode(trimmed);
-    return places.filter((p) => p.roomCode === code).map(view);
+
+    const exactMatches = places.filter(
+      (p) => p.roomCode && normalizeRoomCode(p.roomCode) === code
+    );
+
+    if (exactMatches.length > 0) {
+      return exactMatches.map(view);
+    }
   }
+
+  // Search all available directory information.
   const needle = trimmed.toLowerCase();
+
   return places
-    .filter((p) => p.name.toLowerCase().includes(needle) || p.shortName?.toLowerCase() === needle)
+    .filter((p) => {
+      const searchableFields = [
+        p.name,
+        p.shortName,
+        p.roomCode,
+        p.description,
+        p.phoneExtension,
+      ];
+
+      return searchableFields.some((field) =>
+        field?.toLowerCase().includes(needle)
+      );
+    })
     .map(view);
 }
 
@@ -40,7 +64,7 @@ export async function demoList(): Promise<PlaceView[]> {
 // ---- Faculty -----------------------------------------------------------------------------
 interface DemoFaculty {
   recordId: string; fullName: string; collegeUnit?: string; collegeCode?: string; department?: string;
-  positionTitle?: string; officePlaceId?: string; isPublished: boolean; reviewStatus: string;
+  positionTitle?: string; officePlaceId?: string; officialEmail?: string; officeHours?: string; isPublished: boolean; reviewStatus: string;
 }
 
 function toFaculty(f: DemoFaculty): Faculty {
@@ -48,7 +72,7 @@ function toFaculty(f: DemoFaculty): Faculty {
   const parent = o?.parentId ? byId.get(o.parentId) : undefined;
   return {
     id: f.recordId, fullName: f.fullName, collegeUnit: f.collegeUnit, collegeCode: f.collegeCode,
-    department: f.department, positionTitle: f.positionTitle, isDemo: true,
+    department: f.department, positionTitle: f.positionTitle, officialEmail: f.officialEmail, officeHours: f.officeHours, isDemo: true,
     office: o && {
       id: o.id, name: o.name, floor: o.floor, status: o.status, lng: o.lng, lat: o.lat,
       parent: parent && { id: parent.id, name: parent.name, lng: parent.lng, lat: parent.lat, status: parent.status },
@@ -62,7 +86,8 @@ const visibleFaculty = () =>
 
 export async function demoSearchFaculty(q: string): Promise<Faculty[]> {
   const needle = q.trim().toLowerCase();
-  return visibleFaculty().filter((f) => f.fullName.toLowerCase().includes(needle)).map(toFaculty);
+  return visibleFaculty().filter((f) => [f.fullName, f.positionTitle, f.officialEmail]
+    .some((value) => value?.toLowerCase().includes(needle))).map(toFaculty);
 }
 
 export async function demoGetFaculty(id: string): Promise<Faculty | null> {

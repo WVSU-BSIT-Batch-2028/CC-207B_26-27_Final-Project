@@ -8,7 +8,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'map_catalog.dart';
+import '../core/config.dart';
 import '../data/campus.dart' show CampusPaths, shortestPath;
+import '../data/faculty_repository.dart';
 
 /* ---------- tokens ---------- */
 class C {
@@ -199,8 +201,15 @@ class Start { Start(this.kind, this.label, {this.id, this.shape, this.pt}); fina
 
 /* ---------- app state (persisted on the device) ---------- */
 class WFState extends ChangeNotifier {
-  WFState(this.data, {SharedPreferences? prefs}) : _prefs = prefs { now = data.todayMinutes; weekDay = data.todayDay; _restore(); }
+  WFState(this.data, {SharedPreferences? prefs, FacultyRepository? facultyRepository})
+      : _prefs = prefs,
+        faculty = facultyRepository ?? createFacultyRepository(AppConfig.fromEnvironment()) {
+    now = data.todayMinutes;
+    weekDay = data.todayDay;
+    _restore();
+  }
   final WFData data; final SharedPreferences? _prefs;
+  final FacultyRepository faculty;
   bool signed = false, firstTime = false, notified = false, introPlayed = false, orgOpen = false;
   List<Subject>? saved, draft;
   ({String key, Meeting prev, String label})? lastEdit;

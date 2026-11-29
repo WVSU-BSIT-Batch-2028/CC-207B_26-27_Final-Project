@@ -99,11 +99,12 @@ describe("faculty live query (public.faculty_directory)", () => {
 
   it("reads faculty_directory with named columns, published rows only", async () => {
     env();
-    const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: async () => [{ record_id: "rec-42", full_name: "Prof. Real Name", college_unit: "College of ICT", college_code: "CICT", department: "Computing", position_title: "Instructor I" }] });
+    const fetchMock = vi.fn().mockResolvedValueOnce({ ok: false, status: 404, json: async () => ({ code: "PGRST205" }) })
+      .mockResolvedValue({ ok: true, json: async () => [{ record_id: "rec-42", full_name: "Prof. Real Name", college_unit: "College of ICT", college_code: "CICT", department: "Computing", position_title: "Instructor I" }] });
     vi.stubGlobal("fetch", fetchMock);
     const { searchFaculty } = await load();
     const r = await searchFaculty("real");
-    const url = decodeURIComponent(fetchMock.mock.calls[0][0] as string);
+    const url = decodeURIComponent(fetchMock.mock.calls[1][0] as string);
     expect(url).toContain("/rest/v1/faculty_directory?select=record_id,full_name,college_unit,college_code,department,position_title&is_published=eq.true&review_status=eq.verified");
     expect(url).toContain("full_name=ilike.*real*");
     expect(url).not.toMatch(/select=\*/);

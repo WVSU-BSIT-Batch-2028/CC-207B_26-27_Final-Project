@@ -27,7 +27,7 @@ function convert(csvText: string, name: string) {
   const dir = mkdtempSync(join(tmpdir(), "wf-route-"));
   writeFileSync(join(dir, `route-survey-${name}.csv`), csvText);
   const out = join(dir, `${name}.sql`);
-  execFileSync("python3", ["-I", "scripts/route_survey_to_sql.py", join(dir, `route-survey-${name}.csv`), "--out", out]);
+  execFileSync("python3", ["-I", "-X", "utf8", "scripts/route_survey_to_sql.py", join(dir, `route-survey-${name}.csv`), "--out", out]);
   return readFileSync(out, "utf8");
 }
 

@@ -1,11 +1,14 @@
 /* WVSU WayFinder: routes for the redesigned app (design source: ~/Downloads/WayFinder-SVGs). */
-import { useEffect, type ReactNode } from "react";
-import { Navigate, Route, Routes, useLocation, type Location } from "react-router-dom";
+import { lazy, Suspense, useEffect, type ReactNode } from "react";
+import { Navigate, Route, Routes, useLocation, useMatch, type Location } from "react-router-dom";
 import { StoreProvider, useWF } from "./wf/core";
 import { Intro, Login, ProfileSetup, SigningIn, Welcome, WrongAccount } from "./wf/screens/Onboarding";
 import { Home, Klass, Lock, Manual, Notifications, PushHost, Reading, Review, Scan, Schedule } from "./wf/screens/Schedule";
 import { Blueprint, FloorView, MapHome, PinPicker, Place, RouteView, StartPicker, Stops } from "./wf/screens/Map";
 import { AskSheet, Directory, Office, Process } from "./wf/screens/Directory";
+import { FacultyProfile } from "./wf/screens/Faculty";
+
+const AdminRoutes = lazy(() => import("./admin/AdminRoutes"));
 
 /** Deep links into signed-in screens act signed in, like the prototype. */
 function Signed({ children }: { children: ReactNode }) {
@@ -47,6 +50,7 @@ function screenRoutes() {
       <Route path="/map/stops" element={<Stops />} />
       <Route path="/directory" element={<Directory />} />
       <Route path="/directory/office/:id" element={<Office />} />
+      <Route path="/directory/faculty/:id" element={<FacultyProfile />} />
       <Route path="/directory/process/:id" element={<Process />} />
     </>
   );
@@ -70,6 +74,8 @@ function Screens() {
 }
 
 export default function App() {
+  const admin = useMatch("/admin/*");
+  if (admin) return <Suspense fallback={<main role="status">Loading administrator dashboard…</main>}><AdminRoutes /></Suspense>;
   return (
     <StoreProvider>
       <div className="stage">

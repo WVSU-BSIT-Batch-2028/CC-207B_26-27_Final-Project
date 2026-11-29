@@ -34,6 +34,9 @@ async function rest(path: string): Promise<Record<string, unknown>[]> {
 }
 
 async function facultySources(): Promise<Record<string, unknown>[]> {
+  const published = await restResponse("wayfinder_faculty?select=id,full_name,department,position_title,college_name&limit=1000");
+  if (published.ok) return await published.json();
+  if (published.status !== 404) return [];
   const response = await restResponse("faculty_directory?select=id,full_name,college_id,position_title&status=eq.verified&limit=1000");
   if (response.ok) return await response.json();
   if (response.status === 404) return rest("faculty?select=id,full_name,department,college_id&limit=1000");
@@ -61,7 +64,7 @@ async function loadSources(): Promise<SourceRecord[]> {
   }
   for (const f of faculty as any[]) {
     out.push({ type: "faculty", id: String(f.id ?? f.record_id), label: f.full_name,
-      text: [f.position_title, f.department, f.college_unit ?? f.college_id].filter(Boolean).join(", ") });
+      text: [f.position_title, f.department, f.college_name ?? f.college_unit ?? f.college_id].filter(Boolean).join(", ") });
   }
   return out;
 }

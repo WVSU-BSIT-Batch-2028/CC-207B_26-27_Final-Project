@@ -15,7 +15,8 @@ Two clients share one Supabase project and the same place IDs:
 | 3 | **AI Guide**: English / Tagalog / Hiligaynon, answers grounded in published records with links; labeled directory/process search when the AI is unavailable | `src/features/guide`, `supabase/functions/ai-guide` |
 | 4 | **Campus Map**: MapLibre + MapTiler, verified buildings/entrances/floor plans, walking routes and time over verified walkways | `src/features/map`, `src/lib/routing` |
 | 5 | **My Location**: *Use my location* (accuracy shown) or *Choose starting point*; the destination is kept when the start changes | `src/lib/location.ts`, `src/features/map` |
-| 6 | **Directory**: category filters, faculty search and details from `public.faculty_directory` (published + verified only) | `src/features/directory` |
+| 6 | **Directory**: category filters and verified faculty profiles on web and Flutter | `src/wf/screens/Directory.tsx`, `mobile/lib/wf/directory.dart` |
+| 7 | **Admin dashboard**: manage faculty and campus directory records with Supabase Auth and administrator membership | `/admin`, `src/admin/` |
 
 ## Design (2026-11-28 redesign)
 
@@ -23,7 +24,7 @@ Both apps follow the WayFinder design in `~/Downloads/WayFinder-SVGs` (exported 
 
 - **Web:** `src/App.tsx` routes to the redesigned screens in `src/wf/`. The prototype stylesheet is `src/wf/app.css`, and its data is in `src/wf/data/`. Logos, building photos, blueprints and floor plans are in `public/wf/`.
 - **Mobile:** `lib/main.dart` runs `lib/wf/` (`WFApp`). It uses the same routes, `assets/wf/wayfinder.json` (generated from the prototype data), and the Signika and Fira Sans fonts.
-- **Content:** sign-in, the timetable scan and Ask WayFinder answers are simulated. The redesigned Map and Rooms directory in both apps use the same verified SQL catalog and bundled floor-plan images.
+- **Content:** the redesigned student sign-in, timetable scan and Ask WayFinder answers are simulated. The Map and Rooms directory use the same verified SQL catalog and bundled floor-plan images. Faculty profiles are read from the configured Supabase project.
 - **Previous UI:** the old screens (`src/LegacyApp.tsx` and `src/features/`, `mobile/lib/app.dart` and `mobile/lib/screens/`) and the live Supabase/AI Guide data layer are kept and still tested, but no longer routed.
 
 ## Data rules
@@ -72,7 +73,7 @@ Leave `.env.local` empty to run on the labeled demo data. Never commit `.env.loc
 
 ### Supabase
 
-1. Apply `supabase/migrations/0001`–`0007` in order:
+1. Apply `supabase/migrations/0001`–`0012` in order:
    - `0001` places
    - `0002` faculty
    - `0003` private schedules
@@ -80,11 +81,22 @@ Leave `.env.local` empty to run on the labeled demo data. Never commit `.env.loc
    - `0005` entrances, walkways and floor plans
    - `0006` building cards: links map polygons to places, plus `description` and `photo_url`
    - `0007` room labels and room positions on blueprints
+   - `0008` reviewed room directory, aliases and room types
+   - `0009` walkway evidence and direction
+   - `0010` administrator membership and campus directory policies
+   - `0011` faculty admin policies, publication audit and read views
+   - `0012` reviewed faculty import, preserving existing records matched by official email
 2. Deploy the AI Guide:
    - `supabase secrets set ANTHROPIC_API_KEY=...`
    - `supabase functions deploy ai-guide --no-verify-jwt`
    The provider key stays server-side. `--no-verify-jwt` is needed because the apps call the function with the
    publishable key, which is not a JWT; with verification on, every request gets 401 and the apps fall back to search.
+
+### Admin dashboard and faculty directory
+
+On the React web app, open `/admin` and sign in with a Supabase Auth email and password. An authorized database operator provisions the Auth user's UUID in `public.wayfinder_admins` with `is_active = true`. The browser uses the same publishable key as the student app. The user's access token and the database membership check authorize admin actions.
+
+The dashboard edits `public.faculty`. Students use **Directory → Faculty** in the redesigned web and Flutter apps. The public `wayfinder_faculty` view returns verified profiles, while `wayfinder_admin_faculty` makes drafts and review metadata available to active administrators. If a project has a separately maintained legacy `faculty_directory` table, reconcile any unique records with `public.faculty` before switching the public directory to these views.
 
 ### Tappable buildings (Campus Map)
 
@@ -117,7 +129,7 @@ npm run build     # type-check + production build
 - Apply migrations 0003–0006.
 - Link building polygons to verified places (`building_features`).
 - Publish verified places with coordinates, entrances, walkways and floor plans.
-- Add an office-link column to `faculty_directory` if teachers should get *Show on map*.
+- Link verified faculty profiles to verified office records. A room in the bundled catalog opens its floor plan directly.
 - Add a MapTiler key.
 - Deploy `ai-guide`.
 - Have a native speaker review the Tagalog and Hiligaynon text.

@@ -1,4 +1,4 @@
-export type PlaceKind = "building" | "room" | "office" | "college" | "landmark";
+export type PlaceKind = "building" | "room" | "office" | "college" | "unit" | "landmark";
 export type DataStatus = "demo" | "unverified" | "verified";
 
 export interface Place {
@@ -11,6 +11,9 @@ export interface Place {
   roomLabel?: string;
   floor?: number;
   parentId?: string;
+  description?: string;
+  photoUrl?: string;
+  phoneExtension?: string;
   lng?: number;
   lat?: number;
   status: DataStatus;
@@ -41,15 +44,17 @@ export interface FacultyOffice {
   parent?: { id: string; name: string; lng?: number; lat?: number; status: DataStatus };
 }
 
-/** public.faculty_directory (published + verified rows only). */
+/** Student-facing faculty profile. */
 export interface Faculty {
-  id: string; // record_id
+  id: string;
   fullName: string;
   collegeUnit?: string;
   collegeCode?: string;
   department?: string;
   positionTitle?: string;
-  /** Only set when a VERIFIED office link exists. The live table has no office link yet. */
+  officialEmail?: string;
+  officeHours?: string;
+  /** Available when the profile links to a visible office record. */
   office?: FacultyOffice;
   isDemo: boolean;
 }

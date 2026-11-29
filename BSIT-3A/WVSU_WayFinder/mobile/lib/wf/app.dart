@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'core.dart';
 import 'directory.dart';
+import 'faculty.dart';
 import 'map.dart';
 import 'onboarding.dart';
 import 'schedule.dart';
@@ -42,6 +43,8 @@ GoRouter buildWFRouter(WFState s, {String? initial}) {
     GoRoute(path: '/map/stops', builder: (_, st) => StopsScreen(pid: q(st)['pid'])),
     GoRoute(path: '/directory', builder: (_, st) => DirectoryScreen(key: ValueKey(st.uri.toString()), tab: q(st)['tab'] ?? 'offices', q: q(st)['q'] ?? '')),
     GoRoute(path: '/directory/office/:id', builder: (_, st) => OfficeScreen(id: st.pathParameters['id']!)),
+    GoRoute(path: '/directory/faculty/:id', builder: (_, st) => FacultyProfileScreen(
+      key: ValueKey(st.uri.toString()), id: st.pathParameters['id']!, query: q(st)['q'] ?? '')),
     GoRoute(path: '/directory/process/:id', builder: (_, st) => ProcessScreen(id: st.pathParameters['id']!, step: int.tryParse(q(st)['step'] ?? '') ?? 0)),
   ]);
 }

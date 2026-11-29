@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import 'package:flutter/services.dart';
 
 import 'core.dart';
+import 'faculty.dart';
 import 'map_catalog.dart';
 import 'ui.dart';
 
@@ -48,6 +49,12 @@ class DirectoryScreen extends StatefulWidget { const DirectoryScreen({super.key,
 class _DirState extends State<DirectoryScreen> {
   late final tc = TextEditingController(text: widget.q);
   @override
+  void dispose() {
+    tc.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final s = context.wf, d = s.data, tab = widget.tab, raw = widget.q, q = raw.trim().toLowerCase();
     bool officeMatch(Map o) => q.isEmpty || [o['name'], d.places[o['place']]['name'], ...(d.places[o['place']]['aka'] as List? ?? []), ...(o['keywords'] as List? ?? [])].join(' ').toLowerCase().contains(q);
@@ -85,6 +92,7 @@ class _DirState extends State<DirectoryScreen> {
           ]))))]));
       }
     }
+    if (tab == 'faculty') content.add(FacultyList(query: raw.trim()));
     if (tab == 'people') {
       final ppl = (d.wf['people'] as List).where((x) => q.isEmpty || [x['name'], x['role'], x['unit']].join(' ').toLowerCase().contains(q)).toList();
       String ini(String n) { final w = n.replaceFirst(RegExp(r'^Ma\. '), 'M ').split(RegExp(r'\s+')).where((w) => RegExp(r'^[A-Z]').hasMatch(w) && !RegExp(r'^[A-Z]\.$').hasMatch(w) && !RegExp(r'^I+$').hasMatch(w)).map((w) => w[0]).toList(); return w.isEmpty ? '' : '${w.first}${w.last}'; }
@@ -117,12 +125,13 @@ class _DirState extends State<DirectoryScreen> {
       if (groups.isEmpty) { content.add(noResults('room')); }
       else { content.add(Text('$count places in ${groups.length} buildings', style: T.small)); content.addAll(groups); }
     }
-    const chips = [('offices', 'Offices'), ('rooms', 'Rooms'), ('processes', 'Processes'), ('buildings', 'Buildings'), ('people', 'People')];
+    const chips = [('offices', 'Offices'), ('rooms', 'Rooms'), ('processes', 'Processes'), ('buildings', 'Buildings'), ('faculty', 'Faculty'), ('people', 'People')];
     return Screen(tab: s.signed ? Tab4.directory : null, child: Column(children: [
       s.signed ? const LockupBar() : const TopBar(title: 'Directory', backLabel: 'Welcome', back: '/login'),
       Expanded(child: ListView(padding: const EdgeInsets.fromLTRB(20, 0, 20, 110), children: [
         Text('Directory', style: T.h1()), const SizedBox(height: 16),
-        TextField(controller: tc, textInputAction: TextInputAction.search, onSubmitted: (v) => context.replace('/directory?tab=$tab&q=${enc(v)}'), decoration: fieldDeco('Try “Registrar” or “transcript”', prefix: const Icon(Ic.search, color: C.navy2))),
+        TextField(controller: tc, textInputAction: TextInputAction.search, onSubmitted: (v) => context.replace('/directory?tab=$tab&q=${enc(v)}'),
+          decoration: fieldDeco(tab == 'faculty' ? 'Search by name, title or email' : 'Try “Registrar” or “transcript”', prefix: const Icon(Ic.search, color: C.navy2))),
         const SizedBox(height: 16),
         SingleChildScrollView(scrollDirection: Axis.horizontal, child: Row(children: [for (final c in chips) Padding(padding: const EdgeInsets.only(right: 8), child: Semantics(selected: c.$1 == tab, button: true, child: Material(color: c.$1 == tab ? C.navy2 : Colors.white, shape: StadiumBorder(side: c.$1 == tab ? BorderSide.none : const BorderSide(color: C.line2)),
           child: InkWell(customBorder: const StadiumBorder(), onTap: () => context.replace('/directory?tab=${c.$1}${q.isNotEmpty ? '&q=${enc(q)}' : ''}'), child: Container(height: 40, padding: const EdgeInsets.symmetric(horizontal: 16), alignment: Alignment.center,

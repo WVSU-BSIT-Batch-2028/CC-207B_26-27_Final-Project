@@ -16,6 +16,7 @@ void main() {
     test('named columns, verified rule, id as identifier, pages past 500 rows', () async {
       final requests = <http.Request>[];
       final repo = LiveFacultyRepository(live, client: MockClient((req) async {
+        if (req.url.path.endsWith('/wayfinder_faculty')) return http.Response('{}', 404);
         requests.add(req);
         final offset = int.parse(req.url.queryParameters['offset']!);
         if (offset == 0) {
@@ -41,6 +42,7 @@ void main() {
 
     test('legacy faculty directory still resolves a record ID and filters unpublished rows', () async {
       final repo = LiveFacultyRepository(live, client: MockClient((req) async {
+        if (req.url.path.endsWith('/wayfinder_faculty')) return http.Response('{}', 404);
         final query = req.url.queryParameters;
         if (query.containsKey('id')) return http.Response('{"code":"42703"}', 400);
         expect(query['record_id'], 'eq.7');
@@ -59,6 +61,7 @@ void main() {
     test('faculty_directory 404 (live project) → public.faculty with granted columns; office only from a verified place', () async {
       final urls = <String>[];
       final repo = LiveFacultyRepository(live, client: MockClient((req) async {
+        if (req.url.path.endsWith('/wayfinder_faculty')) return http.Response('{}', 404);
         final u = Uri.decodeFull(req.url.toString());
         urls.add(u);
         if (u.contains('/faculty_directory?')) {
@@ -89,6 +92,25 @@ void main() {
     test('HTTP error throws (no demo fallback in live mode)', () async {
       final repo = LiveFacultyRepository(live, client: MockClient((_) async => http.Response('{}', 404)));
       expect(repo.search(''), throwsA(isA<PlacesException>()));
+    });
+
+    test('reads the public projection with email, hours and a verified office', () async {
+      final repo = LiveFacultyRepository(live, client: MockClient((req) async {
+        expect(req.url.path, '/rest/v1/wayfinder_faculty');
+        expect(req.url.queryParameters['or'], contains('position_title.ilike.*Instructor*'));
+        return http.Response(jsonEncode([{
+          'id': 'profile-1', 'full_name': 'Verified Teacher', 'position_title': 'Instructor',
+          'official_email': 'teacher@example.test', 'office_hours': 'Monday, 10 AM',
+          'office_id': 'office-1', 'office_name': 'Faculty Office', 'office_floor': 2,
+          'office_parent_id': 'building-1', 'office_parent_name': 'Campus Building',
+        }]), 200);
+      }));
+      final profile = (await repo.search('Instructor')).single;
+      expect(profile.officialEmail, 'teacher@example.test');
+      expect(profile.officeHours, 'Monday, 10 AM');
+      expect(profile.officeName, 'Faculty Office');
+      expect(profile.officeFloor, 2);
+      expect(profile.officeParentId, 'building-1');
     });
   });
 
