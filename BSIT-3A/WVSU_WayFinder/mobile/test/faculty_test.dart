@@ -13,35 +13,77 @@ const live = AppConfig(supabaseUrl: 'https://example.supabase.co', supabasePubli
 
 void main() {
   group('LiveFacultyRepository (HTTP mocked)', () {
-    test('named columns, verified rule, id as identifier, pages past 500 rows', () async {
-      final requests = <http.Request>[];
+    test('uses named public columns, the verified filter and stable pagination', () async {
+      final offsets = <int>[];
       final repo = LiveFacultyRepository(live, client: MockClient((req) async {
-        requests.add(req);
-        final offset = int.parse(req.url.queryParameters['offset']!);
-        if (offset == 0) {
-          // A full first page forces a second request.
-          final page = List.generate(500, (i) => {'id': 'id-$i', 'full_name': 'Prof $i', 'college_id': 'CICT', 'position_title': 'Instructor I', 'office_id': null});
-          return http.Response(jsonEncode(page), 200);
-        }
-        return http.Response(jsonEncode([{'id': 'abc', 'full_name': 'Prof. Real', 'college_id': 'CICT', 'position_title': 'Instructor I', 'office_id': 'office-reg'}]), 200);
+        expect(req.url.path, '/rest/v1/faculty_directory');
+        final query = req.url.queryParameters;
+        expect(query['status'], 'eq.verified');
+        expect(query['order'], 'full_name.asc,id.asc');
+        expect(query['select'], 'id,full_name,position_title,college_id,office_id,official_email,office_hours');
+        expect(query['or'], contains('position_title.ilike.*Instructor*'));
+        expect(req.headers['apikey'], 'sb_publishable_test');
+        final offset = int.parse(query['offset']!);
+        offsets.add(offset);
+        final page = List.generate(offset == 0 ? 100 : 1, (i) => {
+          'id': '00000000-0000-0000-0000-${(offset + i).toString().padLeft(12, '0')}',
+          'full_name': 'Instructor $i', 'position_title': 'Instructor',
+        });
+        return http.Response(jsonEncode(page), 200);
       }));
-      final rows = await repo.search('real');
-      expect(requests.length, 2);
-      final url = Uri.decodeFull(requests.first.url.toString());
-      expect(url, contains('/rest/v1/faculty_directory?select=id,full_name,college_id,position_title,office_id&status=eq.verified'));
-      expect(url, contains('full_name=ilike.*real*'));
-      expect(url, isNot(contains('select=*')));
-      expect(requests.first.headers['apikey'], 'sb_publishable_test');
-      expect(rows.length, 501);
-      expect(rows.last.recordId, 'abc');
-      expect(rows.last.positionTitle, 'Instructor I');
-      expect(rows.last.collegeCode, 'CICT');
-      expect(rows.last.officePlaceId, 'office-reg');
+      expect(await repo.search('Instructor'), hasLength(101));
+      expect(offsets, [0, 100]);
     });
 
-    test('HTTP error throws (no demo fallback in live mode)', () async {
-      final repo = LiveFacultyRepository(live, client: MockClient((_) async => http.Response('{}', 404)));
-      expect(repo.search(''), throwsA(isA<PlacesException>()));
+    test('reads a UUID profile and links only verified places', () async {
+      const id = '00000000-0000-0000-0000-000000000042';
+      final repo = LiveFacultyRepository(live, client: MockClient((req) async {
+        final query = req.url.queryParameters;
+        expect(query['status'], 'eq.verified');
+        if (req.url.path.endsWith('/faculty_directory')) {
+          expect(query['id'], 'eq.$id');
+          return http.Response(jsonEncode([{
+            'id': id, 'full_name': 'Verified Teacher', 'position_title': 'Instructor',
+            'official_email': 'teacher@example.test', 'office_hours': 'Monday, 10 AM',
+            'college_id': 'college-cict', 'office_id': 'office-it',
+          }]), 200);
+        }
+        expect(req.url.path, '/rest/v1/places');
+        final places = query['id']!.contains('building-it') ? [
+          {'id': 'building-it', 'kind': 'building', 'name': 'IT Building'},
+        ] : [
+          {'id': 'college-cict', 'kind': 'college', 'name': 'College of ICT', 'short_name': 'CICT'},
+          {'id': 'office-it', 'kind': 'office', 'name': 'Faculty Office', 'floor': 2, 'parent_id': 'building-it'},
+        ];
+        return http.Response(jsonEncode(places), 200);
+      }));
+      final profile = (await repo.get(id))!;
+      expect(profile.recordId, id);
+      expect(profile.officialEmail, 'teacher@example.test');
+      expect(profile.officeHours, 'Monday, 10 AM');
+      expect(profile.collegeCode, 'CICT');
+      expect(profile.officeName, 'Faculty Office');
+      expect(profile.officeFloor, 2);
+      expect(profile.officeParentId, 'building-it');
+    });
+
+    test('a missing office does not inherit the college location', () async {
+      final repo = LiveFacultyRepository(live, client: MockClient((req) async => http.Response(jsonEncode(
+        req.url.path.endsWith('/faculty_directory') ? [
+          {'id': '00000000-0000-0000-0000-000000000042', 'full_name': 'Verified Teacher',
+            'college_id': 'college-cict', 'office_id': 'hidden-office'},
+        ] : [
+          {'id': 'college-cict', 'kind': 'college', 'name': 'College of ICT'},
+        ],
+      ), 200)));
+      final profile = (await repo.get('00000000-0000-0000-0000-000000000042'))!;
+      expect(profile.collegeUnit, 'College of ICT');
+      expect(profile.officePlaceId, isNull);
+    });
+
+    test('a live error does not substitute demo records', () async {
+      final repo = LiveFacultyRepository(live, client: MockClient((_) async => http.Response('{}', 403)));
+      await expectLater(repo.search(''), throwsA(isA<PlacesException>()));
     });
   });
 

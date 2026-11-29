@@ -1,7 +1,7 @@
 // Supabase Edge Function: POST /functions/v1/ai-guide  { q: string, lang: "en" | "tl" | "hil" }
 // Answers ONLY from published, verified rows read with the anon key (so RLS applies), using Claude
 // with structured output. The Anthropic key lives in function secrets: `supabase secrets set ANTHROPIC_API_KEY=...`.
-// Deploy: `supabase functions deploy ai-guide`.
+// Deploy: `supabase functions deploy ai-guide --no-verify-jwt` (the apps send the publishable key, which is not a JWT).
 import Anthropic from "npm:@anthropic-ai/sdk";
 import { zodOutputFormat } from "npm:@anthropic-ai/sdk/helpers/zod";
 import { z } from "npm:zod";
@@ -31,9 +31,9 @@ async function rest(path: string): Promise<Record<string, unknown>[]> {
 
 async function loadSources(): Promise<SourceRecord[]> {
   const [places, processes, faculty] = await Promise.all([
-    rest("places?select=id,kind,name,room_code,floor,parent:places!parent_id(name)&status=eq.verified&limit=500"),
+    rest("places?select=id,kind,name,room_code,floor,parent:parent_id(name)&status=eq.verified&limit=500"),
     rest("processes?select=id,name,summary,process_steps(position,title,action)&limit=100"),
-    rest("faculty_directory?select=id,full_name,college_id,position_title&status=eq.verified&limit=1000"),
+    rest("faculty_directory?select=id,full_name,position_title,college_id&status=eq.verified&order=id.asc&limit=1000"),
   ]);
   const out: SourceRecord[] = [];
   for (const p of places as any[]) {
@@ -46,7 +46,7 @@ async function loadSources(): Promise<SourceRecord[]> {
     out.push({ type: "process", id: p.id, label: p.name, text: `${p.summary ?? ""} Steps: ${steps}` });
   }
   for (const f of faculty as any[]) {
-    out.push({ type: "faculty", id: String(f.id), label: f.full_name,
+    out.push({ type: "faculty", id: f.id, label: f.full_name,
       text: [f.position_title, f.college_id].filter(Boolean).join(", ") });
   }
   return out;

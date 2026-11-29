@@ -6,6 +6,7 @@ export const bundledPaths: CampusPaths = {
   ...catalog.paths,
   edges: catalog.paths.edges.map((edge) => ({ ...edge, lengthM: edge.lengthM ?? undefined })),
   floorPlans: [],
+  roomSpots: [],
 };
 export const normalize = (value: string) => value.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
 export const floorLabel = (floor: number | null) => floor ? `Floor ${floor}` : "Floor not recorded";

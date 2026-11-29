@@ -88,9 +88,10 @@ describe("room directory seed", () => {
   });
 
   it("re-running the seed changes nothing", async () => {
+    const countPlaces = async () => (await db.query<{ n: number }>("select count(*)::int n from places")).rows[0].n;
+    const baseline = await countPlaces();
     await db.exec(seed);
-    const [{ n }] = (await db.query<{ n: number }>("select count(*)::int n from places")).rows;
-    expect(n).toBe(csvRows.length + 20);
+    expect(await countPlaces()).toBe(baseline);
   });
 
   it("unverified rows stay hidden from the app", async () => {

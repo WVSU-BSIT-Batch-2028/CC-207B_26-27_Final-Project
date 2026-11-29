@@ -1,7 +1,8 @@
 // LIVE data from Supabase REST (PostgREST) with the publishable key. RLS limits every table to
 // published/verified rows; queries also filter explicitly and name their columns.
 import { looksLikeRoomCode, normalizeRoomCode } from "../search";
-import type { CampusPaths, Faculty, Place, PlaceView, ProcessGuide } from "../types";
+import type { BuildingDetails, BuildingRef, CampusPaths, Faculty, FloorPlan, Place, PlaceView, ProcessGuide, RoomSpot } from "../types";
+import { assembleBuilding } from "./building";
 
 const url = import.meta.env.VITE_SUPABASE_URL?.replace(/\/$/, "");
 const key = import.meta.env.VITE_SUPABASE_ANON_KEY;
@@ -10,11 +11,15 @@ export const isLiveConfigured = Boolean(url && key);
 export const functionsUrl = url ? `${url}/functions/v1` : "";
 export const publishableKey = key ?? "";
 
+export class RestError extends Error {
+  constructor(public status: number) { super(`Supabase REST ${status}`); }
+}
+
 async function get<T>(path: string): Promise<T> {
   const res = await fetch(`${url}/rest/v1/${path}`, {
     headers: { apikey: key!, Authorization: `Bearer ${key}`, Accept: "application/json" },
   });
-  if (!res.ok) throw new Error(`Supabase REST ${res.status}`);
+  if (!res.ok) throw new RestError(res.status);
   return (await res.json()) as T;
 }
 
@@ -23,31 +28,49 @@ const clean = (s: string) => s.replace(/[*,()\\]/g, " ").trim();
 
 // ---- Places ------------------------------------------------------------------------------
 interface Row {
-  id: string; kind: Place["kind"]; name: string; short_name: string | null; room_code: string | null;
+  id: string; kind: Place["kind"]; name: string; short_name: string | null; room_code: string | null; room_label?: string | null; aka?: string[] | null;
   floor: number | null; parent_id: string | null; lng: number | null; lat: number | null;
   status: Place["status"]; source: string | null; parent?: Row | null;
+  description?: string | null; photo_url?: string | null; phone_extension?: string | null;
 }
 
 function toPlace(r: Row): Place {
   return {
-    id: r.id, kind: r.kind, name: r.name, shortName: r.short_name ?? undefined, roomCode: r.room_code ?? undefined,
+    id: r.id, kind: r.kind, name: r.name, shortName: r.short_name ?? undefined, roomCode: r.room_code ?? undefined, roomLabel: r.room_label ?? undefined,
     floor: r.floor ?? undefined, parentId: r.parent_id ?? undefined, lng: r.lng ?? undefined, lat: r.lat ?? undefined,
-    status: r.status, source: r.source ?? undefined,
+    status: r.status, source: r.source ?? undefined, description: r.description ?? undefined,
+    photoUrl: r.photo_url ?? undefined, phoneExtension: r.phone_extension ?? undefined,
   };
 }
 
-const toView = (r: Row): PlaceView => ({ place: toPlace(r), parent: r.parent ? toPlace(r.parent) : undefined });
-const SELECT = "select=*,parent:places!parent_id(*)";
+const toView = (r: Row): PlaceView => ({ place: toPlace(r), parent: r.parent && !Array.isArray(r.parent) ? toPlace(r.parent) : undefined });
+// `parent:parent_id(*)` embeds the row parent_id points to (one object); `parent:places!parent_id(*)`
+// would make PostgREST return the row's children as a list instead.
+const SELECT = "select=*,parent:parent_id(*)";
 const places = (query: string) => get<Row[]>(`places?${SELECT}&status=eq.verified&${query}`);
+
 
 export async function liveSearch(q: string): Promise<PlaceView[]> {
   const trimmed = q.trim();
   if (!trimmed) return [];
+
+  // First: exact canonical room-code search.
   if (looksLikeRoomCode(trimmed)) {
-    return (await places(`room_code=eq.${encodeURIComponent(normalizeRoomCode(trimmed))}`)).map(toView);
+    const code = normalizeRoomCode(trimmed);
+
+    const exactMatches = await places(
+      `room_code=eq.${encodeURIComponent(code)}`
+    );
+
+    if (exactMatches.length > 0) {
+      return exactMatches.map(toView);
+    }
   }
-  const n = encodeURIComponent(clean(trimmed));
-  return (await places(`or=(name.ilike.*${n}*,short_name.ilike.${n})&limit=25`)).map(toView);
+  const n = clean(trimmed).toLocaleLowerCase();
+  const direct = await places(`or=(name.ilike.*${encodeURIComponent(n)}*,short_name.ilike.${encodeURIComponent(n)})&limit=25`);
+  if (direct.length > 0) return direct.map(toView);
+  const rows = await places("order=id.asc&limit=500");
+  return rows.filter((row) => [row.room_label, ...(row.aka ?? [])].some((label) => label?.toLocaleLowerCase().includes(n))).slice(0, 25).map(toView);
 }
 
 export async function liveGetPlace(id: string): Promise<PlaceView | null> {
@@ -56,36 +79,87 @@ export async function liveGetPlace(id: string): Promise<PlaceView | null> {
 }
 
 export async function liveList(): Promise<PlaceView[]> {
-  return (await places("order=name.asc&limit=500")).map(toView);
+  const pageSize = 500;
+  const allRows: Row[] = [];
+
+  for (let offset = 0; ; offset += pageSize) {
+    const page = await places(
+      `order=name.asc,id.asc&limit=${pageSize}&offset=${offset}`
+    );
+
+    allRows.push(...page);
+
+    if (page.length < pageSize) break;
+  }
+
+  return allRows.map(toView);
 }
 
-// ---- Faculty (public.faculty_directory) --------------------------------------------------
-// Columns confirmed against the live table: record_id, full_name, college_unit, college_code,
-// department, position_title, is_published, review_status. There is no office-link column, so live
-// teachers never get "Show on map": the UI says "Office location unconfirmed".
-export const FACULTY_COLUMNS = "record_id,full_name,college_unit,college_code,department,position_title";
-const PUBLISHED = "is_published=eq.true&review_status=eq.verified";
+// ---- Faculty -----------------------------------------------------------------------------
+const FACULTY_COLUMNS = "id,full_name,position_title,college_id,office_id,official_email,office_hours";
+const FACULTY_PLACE_COLUMNS = "id,kind,name,short_name,floor,parent_id,lng,lat,status";
 
 interface FacultyRow {
-  record_id: string | number; full_name: string; college_unit: string | null; college_code: string | null;
-  department: string | null; position_title: string | null;
+  id: string; full_name: string; position_title: string | null;
+  college_id: string | null; office_id: string | null;
+  official_email: string | null; office_hours: string | null;
 }
 
-const toFaculty = (r: FacultyRow): Faculty => ({
-  id: String(r.record_id), fullName: r.full_name, collegeUnit: r.college_unit ?? undefined,
-  collegeCode: r.college_code ?? undefined, department: r.department ?? undefined,
-  positionTitle: r.position_title ?? undefined, isDemo: false,
-});
+async function verifiedFacultyPlaces(ids: Iterable<string | null>): Promise<Map<string, Row>> {
+  const unique = [...new Set([...ids].filter((id): id is string => id !== null))];
+  const byId = new Map<string, Row>();
+  for (let offset = 0; offset < unique.length; offset += 50) {
+    const filter = unique.slice(offset, offset + 50).map((id) => encodeURIComponent(`"${id.replace(/["\\]/g, "\\$&")}"`)).join(",");
+    const linked = await get<Row[]>(`places?select=${FACULTY_PLACE_COLUMNS}&status=eq.verified&id=in.(${filter})`);
+    for (const place of linked) byId.set(place.id, place);
+  }
+  return byId;
+}
 
-export async function liveSearchFaculty(q: string): Promise<Faculty[]> {
-  const name = clean(q);
-  const filter = name ? `&full_name=ilike.*${encodeURIComponent(name)}*` : "";
-  return (await get<FacultyRow[]>(`faculty_directory?select=${FACULTY_COLUMNS}&${PUBLISHED}${filter}&order=full_name.asc&limit=100`)).map(toFaculty);
+async function facultyQuery(filter: string, pageSize: number): Promise<Faculty[]> {
+  const rows: FacultyRow[] = [];
+  for (let offset = 0; ; offset += pageSize) {
+    const page = await get<FacultyRow[]>(
+      `faculty_directory?select=${FACULTY_COLUMNS}&status=eq.verified${filter}&order=full_name.asc,id.asc&limit=${pageSize}&offset=${offset}`,
+    );
+    rows.push(...page);
+    if (pageSize === 1 || page.length < pageSize) break;
+  }
+
+  const links = await verifiedFacultyPlaces(rows.flatMap((row) => [row.college_id, row.office_id]));
+  const parents = await verifiedFacultyPlaces([...links.values()]
+    .filter((place) => (place.kind === "office" || place.kind === "room") && place.parent_id && !links.has(place.parent_id))
+    .map((place) => place.parent_id));
+
+  return rows.map((row) => {
+    const college = links.get(row.college_id ?? "");
+    const office = links.get(row.office_id ?? "");
+    const parentId = office?.parent_id ?? "";
+    const parent = links.get(parentId) ?? parents.get(parentId);
+    return {
+      id: row.id, fullName: row.full_name, positionTitle: row.position_title ?? undefined,
+      officialEmail: row.official_email ?? undefined, officeHours: row.office_hours ?? undefined,
+      collegeUnit: college?.name, collegeCode: college?.short_name ?? undefined, isDemo: false,
+      office: office && (office.kind === "office" || office.kind === "room") ? {
+        id: office.id, name: office.name, floor: office.floor ?? undefined, status: office.status,
+        lng: office.lng ?? undefined, lat: office.lat ?? undefined,
+        parent: parent?.kind === "building" ? {
+          id: parent.id, name: parent.name, status: parent.status,
+          lng: parent.lng ?? undefined, lat: parent.lat ?? undefined,
+        } : undefined,
+      } : undefined,
+    };
+  });
+}
+
+export function liveSearchFaculty(name: string): Promise<Faculty[]> {
+  const term = encodeURIComponent(clean(name));
+  const filter = term ? `&or=(full_name.ilike.*${term}*,position_title.ilike.*${term}*,official_email.ilike.*${term}*)` : "";
+  return facultyQuery(filter, 100);
 }
 
 export async function liveGetFaculty(id: string): Promise<Faculty | null> {
-  const rows = await get<FacultyRow[]>(`faculty_directory?select=${FACULTY_COLUMNS}&${PUBLISHED}&record_id=eq.${encodeURIComponent(id)}&limit=1`);
-  return rows[0] ? toFaculty(rows[0]) : null;
+  return (await facultyQuery(`&id=eq.${encodeURIComponent(id)}`, 1))[0] ?? null;
 }
 
 // ---- Processes (0004_processes.sql) ------------------------------------------------------
@@ -117,23 +191,94 @@ export async function liveProcess(id: string): Promise<ProcessGuide | null> {
 }
 
 // ---- Campus paths (0005_campus_paths.sql) ------------------------------------------------
-export async function liveWalkGraph(): Promise<Omit<CampusPaths, "floorPlans">> {
+interface PlanRow { id: string; building_id: string; floor: number; label: string | null; image_url: string; width_px?: number | null; height_px?: number | null }
+/**
+ * floor_plans.image_url may be a full URL, an app path (/demo/...), or a Storage path
+ * ("floor-plans/quezon-hall-floor-1.png") that resolves against this project's public Storage URL,
+ * so SQL never needs the project URL.
+ */
+export const storageUrl = (u: string) => (/^(https?:)?\/\//.test(u) || u.startsWith("/") ? u : `${url}/storage/v1/object/public/${u.replace(/^\/+/, "")}`);
+const toPlan = (f: PlanRow): FloorPlan => ({
+  id: f.id, buildingId: f.building_id, floor: f.floor ?? null, label: f.label ?? undefined, imageUrl: storageUrl(f.image_url),
+  width: f.width_px ?? undefined, height: f.height_px ?? undefined,
+});
+interface SpotRow { id: string; floor_plan_id: string; place_id: string; label: string; shape: RoomSpot["shape"]; x: number; y: number; w: number | null; h: number | null; points: [number, number][] | null }
+
+/** Room positions on blueprints (0007). Before that migration is applied the table 404s: no spots yet. */
+async function liveRoomSpots(): Promise<RoomSpot[]> {
+  try {
+    const rows = await get<SpotRow[]>("floor_plan_rooms?select=id,floor_plan_id,place_id,label,shape,x,y,w,h,points&status=eq.verified");
+    return rows.map((r) => ({ id: r.id, floorPlanId: r.floor_plan_id, placeId: r.place_id, label: r.label, shape: r.shape, x: r.x, y: r.y, w: r.w ?? undefined, h: r.h ?? undefined, points: r.points ?? undefined }));
+  } catch (e) {
+    if (e instanceof RestError && e.status === 404) return [];
+    throw e;
+  }
+}
+
+export async function liveWalkGraph(): Promise<Pick<CampusPaths, "entrances" | "nodes" | "edges">> {
   const v = "status=eq.verified";
   const [entrances, nodes, edges] = await Promise.all([
-    get<{ id: string; building_id: string; name: string; lng: number; lat: number; node_id: string | null }[]>(`entrances?select=id,building_id,name,lng,lat,node_id&${v}`),
-    get<{ id: string; lng: number; lat: number }[]>(`walk_nodes?select=id,lng,lat&${v}`),
-    get<{ id: string; from_node: string; to_node: string; length_m: number | null }[]>(`walk_edges?select=id,from_node,to_node,length_m&${v}`),
+    // select=* so position_source (proposed 0008) is picked up once it exists; until then every row is "survey".
+    get<{ id: string; building_id: string; name: string; lng: number; lat: number; node_id: string | null; position_source?: string | null }[]>(`entrances?select=*&${v}`),
+    get<{ id: string; lng: number; lat: number; landmark?: string | null }[]>(`walk_nodes?select=*&${v}`),
+    get<{ id: string; from_node: string; to_node: string; length_m: number | null; pedestrian_access?: string | null; way_name?: string | null; access_note?: string | null }[]>(`walk_edges?select=*&${v}`),
   ]);
   return {
-    entrances: entrances.map((e) => ({ id: e.id, buildingId: e.building_id, name: e.name, lng: e.lng, lat: e.lat, nodeId: e.node_id ?? undefined })),
-    nodes,
-    edges: edges.map((e) => ({ id: e.id, from: e.from_node, to: e.to_node, lengthM: e.length_m ?? undefined })),
+    entrances: entrances.map((e) => ({
+      id: e.id, buildingId: e.building_id, name: e.name, lng: e.lng, lat: e.lat, nodeId: e.node_id ?? undefined,
+      positionSource: e.position_source === "map_estimate" ? "map_estimate" : "survey",
+    })),
+    nodes: nodes.map((n) => ({ ...n, landmark: n.landmark ?? undefined })),
+    edges: edges.map((e) => ({ id: e.id, from: e.from_node, to: e.to_node, lengthM: e.length_m ?? undefined,
+      access: e.pedestrian_access ?? undefined, wayName: e.way_name ?? undefined, accessNote: e.access_note ?? undefined })),
   };
 }
 
 export async function liveCampus(): Promise<CampusPaths> {
-  const [graph, floorPlans] = await Promise.all([liveWalkGraph(),
-    get<{ id: string; building_id: string; floor: number; label: string | null; image_url: string }[]>("floor_plans?select=id,building_id,floor,label,image_url&status=eq.verified&floor=not.is.null"),
+  const [graph, floorPlans, roomSpots] = await Promise.all([
+    liveWalkGraph(),
+    get<PlanRow[]>("floor_plans?select=*&status=eq.verified"),
+    liveRoomSpots(),
   ]);
-  return { ...graph, floorPlans: floorPlans.map((f) => ({ id: f.id, buildingId: f.building_id, floor: f.floor, label: f.label ?? undefined, imageUrl: f.image_url })) };
+  return { ...graph, floorPlans: floorPlans.map(toPlan), roomSpots };
+}
+
+// ---- Building card (0006_building_features.sql) ------------------------------------------
+/**
+ * The verified place linked to a tapped polygon (or a place ID), with its rooms, offices and approved
+ * floor plans. null = no verified link: the card still opens with the map's building name.
+ * A 404 (migration 0006 not applied yet) also means "no link", never an error for the student.
+ */
+export async function liveBuilding(ref: BuildingRef): Promise<BuildingDetails | null> {
+  const v = "status=eq.verified";
+  try {
+    let placeId: string | undefined;
+    if ("placeId" in ref) placeId = ref.placeId;
+    else {
+      const ids = ref.featureIds.filter((n) => Number.isInteger(n) && n > 0);
+      if (!ids.length) return null;
+      const link = await get<{ place_id: string }[]>(`building_features?select=place_id&feature_id=in.(${ids.join(",")})&${v}&order=feature_id.asc&limit=1`);
+      placeId = link[0]?.place_id;
+    }
+    if (!placeId) return null;
+    const id = encodeURIComponent(placeId);
+    const [rows, children, floorPlans, featureLinks] = await Promise.all([
+      // A gate is a landmark record linked to its polygon the same way (route survey).
+      get<(Row & { description?: string | null; photo_url?: string | null })[]>(`places?select=*&id=eq.${id}&kind=in.(building,landmark)&${v}&limit=1`),
+      get<Row[]>(`places?select=*&parent_id=eq.${id}&${v}&order=name.asc&limit=500`),
+      get<PlanRow[]>(`floor_plans?select=*&building_id=eq.${id}&${v}&order=floor.asc`),
+      get<{ feature_id: number }[]>(`building_features?select=feature_id&place_id=eq.${id}&${v}`),
+    ]);
+    const row = rows[0];
+    if (!row) return null;
+    return assembleBuilding({
+      place: toPlace(row), description: row.description ?? undefined, photoUrl: row.photo_url ?? undefined,
+      children: children.map(toPlace),
+      floorPlans: floorPlans.map(toPlan),
+      featureIds: featureLinks.map((l) => l.feature_id),
+    });
+  } catch (e) {
+    if (e instanceof RestError && e.status === 404) return null;
+    throw e;
+  }
 }

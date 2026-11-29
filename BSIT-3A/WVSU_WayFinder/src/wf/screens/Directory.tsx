@@ -6,6 +6,7 @@ import { Bar, LockupBar, Tabs, Toast } from "../ui/chrome";
 import { Silhouette, where } from "./Map";
 import { BUNDLED_ROOMS, TYPE_LABEL, matchRoom, type RoomEntry } from "../data/roomDirectory";
 import { resolveRoom } from "../data/mapCatalog";
+import { FacultyList } from "./Faculty";
 
 /* ---------- process helpers ---------- */
 /** The buildings a process sends you to, in walking order (consecutive steps in one building share a stop). */
@@ -39,7 +40,7 @@ const officeMatch = (o: any, q: string) => !q || [o.name, W.places[o.place].name
 export function Directory() {
   const { S } = useWF(), [p] = useSearchParams(), nav = useNavigate(), loc = useLocation();
   const tab = p.get("tab") || "offices", raw = p.get("q") || "", q = raw.trim().toLowerCase(), signed = S.signed;
-  const chips: [string, string][] = [["offices", "Offices"], ["rooms", "Rooms"], ["processes", "Processes"], ["buildings", "Buildings"], ["people", "People"]];
+  const chips: [string, string][] = [["offices", "Offices"], ["rooms", "Rooms"], ["processes", "Processes"], ["buildings", "Buildings"], ["faculty", "Faculty"], ["people", "People"]];
   const noResults = (kind: string) => {
     const other = kind === "office" ? "buildings" : "offices";
     return (
@@ -76,6 +77,7 @@ export function Directory() {
           <span className="bc-body"><span className="h3">{pl.name}</span><span className="bc-tags">{(pl.blueprints || []).length || pl.plans ? <span className="tag">Floor plan</span> : pl.shape ? <span className="tag off">Outline only</span> : <span className="tag off">No floor plan</span>}{!pl.shape && <span className="tag off">Not on map</span>}</span></span></Link>))}</div>
     </> : noResults("building");
   }
+  if (tab === "faculty") content = <FacultyList key={raw.trim()} query={raw.trim()} />;
   if (tab === "people") {
     const ppl = (W.people as any[]).filter((x) => !q || [x.name, x.role, x.unit].join(" ").toLowerCase().includes(q));
     const ini = (n: string) => n.replace(/^Ma\. /, "M ").split(/\s+/).filter((w) => /^[A-Z]/.test(w) && !/^[A-Z]\.$/.test(w) && !/^I+$/.test(w)).map((w) => w[0]);
@@ -91,7 +93,9 @@ export function Directory() {
     <section className={`view${signed ? " has-tabs" : ""} dir2`}>{signed ? <LockupBar /> : <Bar title="Directory" back="/login" backLabel="Welcome" />}
       <div className="scroll" style={{ top: 60 }}><div className="pad stack gap-16" style={{ paddingBottom: 28 }}>
         <h1 className="h1">Directory</h1>
-        <form className="field" role="search" onSubmit={submit}><I n="search" /><input name="q" key={raw} defaultValue={raw} placeholder={tab === "rooms" ? "Try “NAB 201”, “ICT 302” or “Dean’s Office”" : "Try “Registrar” or “transcript”"} aria-label="Search offices, processes and buildings" /></form>
+        <form className="field" role="search" onSubmit={submit}><I n="search" /><input name="q" key={raw} defaultValue={raw}
+          placeholder={tab === "faculty" ? "Search by name, title or email" : tab === "rooms" ? "Try “NAB 201”, “ICT 302” or “Dean’s Office”" : "Try “Registrar” or “transcript”"}
+          aria-label={tab === "faculty" ? "Search faculty" : "Search offices, processes and buildings"} /></form>
         <div className="chips" role="tablist" aria-label="Directory sections">{chips.map(([k, l]) => <button key={k} role="tab" className="chip" aria-selected={k === tab} onClick={() => nav(`/directory?tab=${k}${q ? `&q=${enc(q)}` : ""}`, { replace: true })}>{l}</button>)}</div>
         {content}
       </div></div>{signed && <Tabs on="Directory" />}<Toast /></section>

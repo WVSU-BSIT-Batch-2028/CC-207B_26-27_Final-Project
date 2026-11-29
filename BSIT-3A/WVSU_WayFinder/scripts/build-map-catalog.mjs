@@ -64,8 +64,8 @@ const prefixes = await rows("select prefix, building_id from room_code_prefixes 
 const paths = {
   entrances: await rows(`select id, building_id as "buildingId", name, lng, lat, node_id as "nodeId"
     from entrances where status = 'verified' order by id`),
-  nodes: await rows("select id, lng, lat from walk_nodes where status = 'verified' order by id"),
-  edges: await rows(`select id, from_node as "from", to_node as "to", length_m as "lengthM"
+  nodes: await rows("select id, lng, lat, landmark from walk_nodes where status = 'verified' order by id"),
+  edges: await rows(`select id, from_node as "from", to_node as "to", length_m as "lengthM", pedestrian_access as access, way_name as "wayName", access_note as "accessNote"
     from walk_edges where status = 'verified' order by id`),
 };
 // Inverse of the campus-outline fit in build_room_directory.py, for display only.
@@ -75,7 +75,7 @@ const data = { buildings, plans, rooms, spots, prefixes, paths, projection };
 const output = 'mobile/assets/wf/map-catalog.json';
 const json = JSON.stringify(data) + '\n';
 if (check) {
-  if (read(output) !== json) throw new Error(`Regenerate ${output} with node scripts/build-map-catalog.mjs`);
+  if (read(output).replace(/\r\n/g, '\n') !== json) throw new Error(`Regenerate ${output} with node scripts/build-map-catalog.mjs`);
 } else writeFileSync(output, json);
 await db.close();
 
@@ -94,21 +94,23 @@ const draftSpots = (await audit.query('select id, place_id, floor_plan_id, statu
 const neighbors = new Map(paths.nodes.map((n) => [n.id, []]));
 for (const edge of paths.edges) {
   if (!neighbors.has(edge.from) || !neighbors.has(edge.to)) continue;
-  neighbors.get(edge.from).push(edge.to);
-  neighbors.get(edge.to).push(edge.from);
+  if (edge.access == null || edge.access === 'both' || edge.access === 'forward') neighbors.get(edge.from).push(edge.to);
+  if (edge.access == null || edge.access === 'both' || edge.access === 'reverse') neighbors.get(edge.to).push(edge.from);
 }
+const reachable = (starts) => {
+  const component = new Set(starts.filter((id) => neighbors.has(id)));
+  for (const id of component) for (const next of neighbors.get(id)) component.add(next);
+  return component;
+};
 const connected = new Set();
-const seen = new Set();
-for (const node of neighbors.keys()) {
-  if (seen.has(node)) continue;
-  const component = new Set([node]);
-  for (const id of component) {
-    seen.add(id);
-    for (const next of neighbors.get(id)) component.add(next);
+for (const entrance of paths.entrances) {
+  const served = reachable([entrance.nodeId]);
+  for (const target of paths.entrances) {
+    if (target.buildingId !== entrance.buildingId && served.has(target.nodeId)) connected.add(target.buildingId);
   }
-  const served = new Set(paths.entrances.filter((e) => component.has(e.nodeId)).map((e) => e.buildingId));
-  if (served.size > 1) for (const id of served) connected.add(id);
 }
+const gateNodes = reachable(paths.entrances.filter((e) => e.buildingId === 'landmark-entrance-main-gate').map((e) => e.nodeId));
+console.log('Main Gate reachable SQL buildings:', buildings.filter((b) => paths.entrances.some((e) => e.buildingId === b.id && gateNodes.has(e.nodeId))).map((b) => b.name));
 console.table(buildings.map((b) => {
   const listed = rooms.filter((r) => r.building_id === b.id);
   return { building: b.name, sql: all.filter((r) => r.building_id === b.id).length, app: listed.length,

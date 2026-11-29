@@ -8,6 +8,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'map_catalog.dart';
+import '../core/config.dart';
+import '../data/campus.dart' show CampusPaths, shortestPath;
+import '../data/faculty_repository.dart';
 
 /* ---------- tokens ---------- */
 class C {
@@ -45,7 +48,10 @@ ThemeData wfTheme() => ThemeData(
 
 /* ---------- data ---------- */
 class WFData {
-  WFData(this.wf, this.campus, [Map? mapCatalog]) : catalog = MapCatalog(mapCatalog ?? {});
+  WFData(this.wf, this.campus, [Map? mapCatalog, this.redWalkways = const {}]) : catalog = MapCatalog(mapCatalog ?? {});
+  final Map<String, dynamic> redWalkways;
+  late final previewGraph = CampusPaths.fromFixture(redWalkways);
+  Map get previewAccess => redWalkways['access'] as Map? ?? const {};
   final Map<String, dynamic> wf;
   final Map<String, dynamic> campus;
   final MapCatalog catalog;
@@ -73,15 +79,22 @@ class WFData {
   String where(Map o) => '${places[o['place']]['name']} · ${o['floor'] != null ? 'Floor ${o['floor']}' : 'floor not confirmed'}';
   Map? roomOf(Map pl, String? key) { final r = resolveRoom(pl, key); return r?['rect'] != null ? r : null; }
   Map? routeFor(String? from, String? to) {
-    if (from == null) return null;
-    final direct = routes['$from>$to']; if (direct != null) return direct as Map;
-    for (final r in routes.values) { if (r['from'] == from && ((r['also'] as List?) ?? []).contains(to)) return r as Map; }
-    return null;
+    if (from == to) return null;
+    final start = previewAccess[from] as Map?, end = previewAccess[to] as Map?;
+    final first = start?['nodeId'] as String?, last = end?['nodeId'] as String?;
+    if (first == null || last == null) return null;
+    final route = shortestPath(previewGraph, first, last);
+    if (route == null) return null;
+    return {'from': from, 'to': to, 'fromLabel': start!['name'], 'toLabel': end!['name'],
+      'toShort': end['name'], 'pts': [for (final (x, y) in route.points) [x, y]],
+      'zigzag': from == 'cict-building', 'verified': false,
+      if (from == 'cict-building' && to == 'quezon-hall') 'room': 'QH 1'};
   }
 
   static Future<WFData> load([AssetBundle? bundle]) async {
     final source = bundle ?? rootBundle;
     final j = jsonDecode(await source.loadString('assets/wf/wayfinder.json')) as Map<String, dynamic>;
+    final red = jsonDecode(await source.loadString('assets/wf/red-walkways.json')) as Map<String, dynamic>;
     final catalog = jsonDecode(await source.loadString('assets/wf/map-catalog.json')) as Map;
     final wf = j['WF'] as Map<String, dynamic>, places = wf['places'] as Map<String, dynamic>;
     // Same merge as the prototype: building photos and blueprints, then checked floor plans and their rooms.
@@ -90,11 +103,34 @@ class WFData {
       pl['photo'] = b['photo']; pl['blueprints'] = b['blueprints']; if (b['note'] != null) pl['note'] = b['note'];
     }
     MapCatalog(catalog).merge(places, j['FLOORS'] as Map);
+    for (final shape in j['CAMPUS']['shapes'] as List) {
+      final name = shape['name'] as String;
+      if (shape['line'] == true || places.values.any((p) => p['shape'] == name)) continue;
+      places['outline-${normalizePlace(name)}'] = {'name': name == 'Parking Lot' ? 'Parking Lot 1' : name,
+        'aka': name == 'Parking Lot' ? ['Parking Lot'] : [], 'shape': name, 'kind': 'Campus place',
+        'floors': [], 'entrance': 'none', 'rooms': {}};
+    }
+    places['rotc-alumni']['aka'] = ['Alumni Office'];
+    for (final gate in ['Main', 'Second', 'Back']) {
+      for (final direction in ['Entrance', 'Exit']) {
+        final place = places['outline-${normalizePlace('$direction $gate Gate')}'] as Map;
+        place['aka'] = ['$gate Gate ${direction.toLowerCase()}'];
+      }
+    }
+    final mainGate = places['outline-entrancemaingate'] as Map;
+    mainGate['dbId'] = 'landmark-entrance-main-gate';
+    (mainGate['aka'] as List).add('Main Gate');
+    for (final (id, name) in [('research-and-development-center', 'Research and Development Center'), ('college-of-law-old', 'WVSU COL (Old Building)')]) {
+      places[id] = {'name': name, 'kind': 'Campus place', 'floors': [], 'entrance': 'none', 'rooms': {},
+        'note': 'Location pending confirmation against the outline inventory.'};
+    }
+    (places['com-annex1']['aka'] as List).add('College of Medicine (Annex 1)');
+    (places['com-annex3']['aka'] as List).add('College of Medicine (Annex 3)');
     (wf['officeRooms'] as Map).forEach((oid, key) {
       final o = wf['offices'][oid], pl = o == null ? null : places[o['place']] as Map?, r = resolveRoom(pl, key as String);
       if (r != null) { o['room'] = r['id']; o['floor'] = r['floor']; }
     });
-    return WFData(wf, j['CAMPUS'] as Map<String, dynamic>, catalog);
+    return WFData(wf, j['CAMPUS'] as Map<String, dynamic>, catalog, red);
   }
 }
 
@@ -165,8 +201,15 @@ class Start { Start(this.kind, this.label, {this.id, this.shape, this.pt}); fina
 
 /* ---------- app state (persisted on the device) ---------- */
 class WFState extends ChangeNotifier {
-  WFState(this.data, {SharedPreferences? prefs}) : _prefs = prefs { now = data.todayMinutes; weekDay = data.todayDay; _restore(); }
+  WFState(this.data, {SharedPreferences? prefs, FacultyRepository? facultyRepository})
+      : _prefs = prefs,
+        faculty = facultyRepository ?? createFacultyRepository(AppConfig.fromEnvironment()) {
+    now = data.todayMinutes;
+    weekDay = data.todayDay;
+    _restore();
+  }
   final WFData data; final SharedPreferences? _prefs;
+  final FacultyRepository faculty;
   bool signed = false, firstTime = false, notified = false, introPlayed = false, orgOpen = false;
   List<Subject>? saved, draft;
   ({String key, Meeting prev, String label})? lastEdit;

@@ -17,6 +17,26 @@ for (const b of WF_BUILDINGS as any[]) {
   pl.photo = b.photo; pl.blueprints = b.blueprints; if (b.note) pl.note = b.note; if (!pl.name) pl.name = b.name;
 }
 mergeMapCatalog(W.places, WF_FLOORS);
+for (const shape of CAMPUS.shapes) {
+  if (shape.line || Object.values(W.places).some((place: any) => place.shape === shape.name)) continue;
+  const id = "outline-" + normalize(shape.name);
+  W.places[id] = { name: shape.name === "Parking Lot" ? "Parking Lot 1" : shape.name, shape: shape.name,
+    aka: shape.name === "Parking Lot" ? ["Parking Lot"] : [], kind: "Campus place", floors: [], entrance: "none", rooms: {} };
+}
+W.places["rotc-alumni"].aka = ["Alumni Office"];
+for (const gate of ["Main", "Second", "Back"]) {
+  for (const direction of ["Entrance", "Exit"]) {
+    const place = W.places["outline-" + normalize(`${direction} ${gate} Gate`)];
+    place.aka = [`${gate} Gate ${direction.toLowerCase()}`];
+  }
+}
+W.places["outline-entrancemaingate"].dbId = "landmark-entrance-main-gate";
+W.places["outline-entrancemaingate"].aka.push("Main Gate");
+for (const [id, name] of [["research-and-development-center", "Research and Development Center"], ["college-of-law-old", "WVSU COL (Old Building)"]]) {
+  W.places[id] = { name, kind: "Campus place", floors: [], entrance: "none", rooms: {}, note: "Location pending confirmation against the outline inventory." };
+}
+W.places["com-annex1"].aka.push("College of Medicine (Annex 1)");
+W.places["com-annex3"].aka.push("College of Medicine (Annex 3)");
 for (const [oid, key] of Object.entries(W.officeRooms || {})) {
   const o = W.offices[oid], r = o && resolveRoom(W.places[o.place], key as string);
   if (r) { o.room = r.id; o.floor = r.floor; }

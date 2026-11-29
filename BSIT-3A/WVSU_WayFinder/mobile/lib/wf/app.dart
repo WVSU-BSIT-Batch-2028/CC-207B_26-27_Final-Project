@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'core.dart';
 import 'directory.dart';
+import 'faculty.dart';
 import 'map.dart';
 import 'onboarding.dart';
 import 'schedule.dart';
@@ -32,7 +33,7 @@ GoRouter buildWFRouter(WFState s, {String? initial}) {
     GoRoute(path: '/manual', builder: (c, __) => _signed(c, const ManualScreen())),
     GoRoute(path: '/schedule', builder: (c, st) => _signed(c, ScheduleScreen(view: q(st)['view'], day: int.tryParse(q(st)['day'] ?? ''), saved: q(st)['saved'] != null))),
     GoRoute(path: '/class/:code/:mi', builder: (c, st) => _signed(c, ClassScreen(code: st.pathParameters['code']!, mi: int.tryParse(st.pathParameters['mi']!) ?? 0, flash: q(st)['flash'] == '1'))),
-    GoRoute(path: '/map', builder: (_, st) => MapHomeScreen(key: ValueKey(st.uri.toString()), q: q(st)['q'] ?? '', guest: q(st)['guest'] != null, focus: q(st)['focus'] != null)),
+    GoRoute(path: '/map', builder: (_, st) => MapHomeScreen(key: ValueKey(st.uri.toString()), q: q(st)['q'] ?? '', guest: q(st)['guest'] != null, focus: q(st)['focus'] != null, routeFrom: q(st)['routeFrom'], routePreview: q(st)['preview'] == '1')),
     GoRoute(path: '/map/place/:id', builder: (_, st) => PlaceScreen(key: ValueKey(st.uri.toString()), id: st.pathParameters['id']!, qp: q(st))),
     GoRoute(path: '/map/floor/:id', builder: (_, st) => FloorViewScreen(id: st.pathParameters['id']!, qp: q(st))),
     GoRoute(path: '/map/blueprint/:id', builder: (_, st) => BlueprintScreen(id: st.pathParameters['id']!, qp: q(st))),
@@ -42,18 +43,20 @@ GoRouter buildWFRouter(WFState s, {String? initial}) {
     GoRoute(path: '/map/stops', builder: (_, st) => StopsScreen(pid: q(st)['pid'])),
     GoRoute(path: '/directory', builder: (_, st) => DirectoryScreen(key: ValueKey(st.uri.toString()), tab: q(st)['tab'] ?? 'offices', q: q(st)['q'] ?? '')),
     GoRoute(path: '/directory/office/:id', builder: (_, st) => OfficeScreen(id: st.pathParameters['id']!)),
+    GoRoute(path: '/directory/faculty/:id', builder: (_, st) => FacultyProfileScreen(
+      key: ValueKey(st.uri.toString()), id: st.pathParameters['id']!, query: q(st)['q'] ?? '')),
     GoRoute(path: '/directory/process/:id', builder: (_, st) => ProcessScreen(id: st.pathParameters['id']!, step: int.tryParse(q(st)['step'] ?? '') ?? 0)),
   ]);
 }
 
 class WFApp extends StatefulWidget {
-  const WFApp({super.key, required this.state, this.initial});
-  final WFState state; final String? initial;
+  const WFApp({super.key, required this.state, this.initial, this.localPreview = false});
+  final WFState state; final String? initial; final bool localPreview;
   /// Loads the design data and the saved state, then runs the app.
-  static Future<Widget> boot({String? initial, bool persist = true}) async {
+  static Future<Widget> boot({String? initial, bool persist = true, bool localPreview = false}) async {
     final data = await WFData.load();
     final prefs = persist ? await SharedPreferences.getInstance() : null;
-    return WFApp(state: WFState(data, prefs: prefs), initial: initial);
+    return WFApp(state: WFState(data, prefs: prefs), initial: initial, localPreview: localPreview);
   }
   @override State<WFApp> createState() => _WFAppState();
 }
@@ -64,6 +67,6 @@ class _WFAppState extends State<WFApp> {
   Widget build(BuildContext context) => WF(state: widget.state, child: MaterialApp.router(
         title: 'WayFinder — WVSU', debugShowCheckedModeBanner: false, theme: wfTheme(), routerConfig: router,
         // The reminder banner sits above the navigator, so it gets its own Overlay (for button tooltips).
-        builder: (context, child) => Overlay(initialEntries: [OverlayEntry(builder: (_) => PushHost(go: (to) => router.push(to), child: child ?? const SizedBox()))]),
+        builder: (context, child) => Overlay(initialEntries: [OverlayEntry(builder: (_) => PushHost(go: (to) => router.push(to), child: Stack(children: [child ?? const SizedBox(), if (widget.localPreview) const Positioned(top: 4, right: 10, child: IgnorePointer(child: Material(color: Color(0xFFFFF8E8), child: Padding(padding: EdgeInsets.all(4), child: Text('Local campus preview', style: TextStyle(fontSize: 11))))))])))]),
       ));
 }

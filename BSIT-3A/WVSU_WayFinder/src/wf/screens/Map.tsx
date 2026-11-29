@@ -5,9 +5,10 @@ import { CAMPUS, I, Needle, W, asset, enc, useWF, useWide, type State } from "..
 import { Bar, Tabs, Toast, toastHtml } from "../ui/chrome";
 import { CAT_LABEL, SHAPE_META, isGate, metaOf, placeLabels, type MapCat } from "./mapLabels";
 import { procDone, procStops, nextOf, stopState, shortOf, ProgressBar } from "./Directory";
+import { previewAccess, redLineRoute } from "../data/redWalkways";
 import { bundledPaths, campusPoint, floorLabel, matchCatalogRoom, normalize, resolveRoom, roomTitle } from "../data/mapCatalog";
 import { isLiveConfigured, liveWalkGraph } from "../../lib/data/live";
-import { routeBetween } from "../../lib/routing/graph";
+import { routeBetween, walkingInstructions } from "../../lib/routing/graph";
 import type { CampusPaths } from "../../lib/types";
 import { failureText, getLocation } from "../../lib/location";
 
@@ -16,10 +17,12 @@ export const shapeBy = (name: string) => CAMPUS.shapes.find((s: any) => s.name =
 export const placeByShape = (name: string) => Object.keys(W.places).find((k) => W.places[k].shape === name);
 export const where = (o: any) => `${W.places[o.place].name} · ${o.floor ? `Floor ${o.floor}` : "floor not confirmed"}`;
 export const roomOf = (pl: any, key: string | null) => { const r = resolveRoom(pl, key); return r?.rect ? r : null; };
-export const routeFor = (from?: string | null, to?: string | null): any => (from && (W.routes[`${from}>${to}`] || Object.values(W.routes).find((r: any) => r.from === from && (r.also || []).includes(to)))) || null;
+export const routeFor = (from?: string | null, to?: string | null) => from && to ? redLineRoute(from, to) : null;
+
 const destinationQuery = (room?: string | null, office?: string | null) => `${room ? `&room=${enc(room)}` : ""}${office ? `&office=${enc(office)}` : ""}`;
 const routeHref = (from: string, to: string, room?: string | null, office?: string | null) => `/map/route?from=${enc(from)}&to=${enc(to)}${destinationQuery(room, office)}`;
-const routeOrigin = (p: URLSearchParams) => p.get("from") === "route" ? `&from=route${p.get("routeStart") ? `&routeStart=${enc(p.get("routeStart")!)}` : ""}${p.get("preview") === "1" ? "&preview=1" : ""}` : "";
+const routeCamera = (p: URLSearchParams) => ["camX", "camY"].filter((key) => p.has(key)).map((key) => `&${key}=${enc(p.get(key)!)}`).join("");
+const routeOrigin = (p: URLSearchParams) => p.get("from") === "route" ? `&from=route${p.get("routeStart") ? `&routeStart=${enc(p.get("routeStart")!)}` : ""}${p.get("preview") === "1" ? "&preview=1" : ""}${routeCamera(p)}` : "";
 const startText = (S: State) => S.start?.label ?? "Choose a starting point";
 const startPt = (S: State) => { if (!S.start) return null; if (S.start.pt) return S.start.pt; const s = S.start.shape && shapeBy(S.start.shape); return s ? [s.cx, s.cy] : null; };
 
@@ -175,15 +178,17 @@ export function MapHome() {
     setPick(name); setOpen(false); setFly((f) => ({ name, n: (f?.n || 0) + 1 }));
     set((d) => { d.toast = `<b>${metaOf(name).full}</b><span> · no details recorded yet</span>`; }); };
   useEffect(() => { if (p.get("guest")) set((d) => { d.signed = false; }); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const routeFrom = p.get("routeFrom");
+  const previewMode = p.get("preview") === "1" ? "&preview=1" : "";
   const guest = !S.signed, raw = p.get("q") || "", q = raw.trim().toLowerCase();
   const results = q ? [
     ...Object.entries(W.places).filter(([, pl]: [string, any]) => [pl.name, ...(pl.aka ?? [])].some((s) => normalize(s).includes(normalize(q))))
-      .map(([id, pl]: [string, any]) => ({ name: pl.name as string, sub: "Building", href: `/map/place/${id}`, exact: normalize(pl.name) === normalize(q) })),
+      .map(([id, pl]: [string, any]) => ({ name: pl.name as string, sub: "Building", href: routeFrom ? routeHref(routeFrom, id) + previewMode : `/map/place/${id}`, exact: normalize(pl.name) === normalize(q) })),
     ...Object.entries(W.places).flatMap(([pid, pl]: [string, any]) => Object.values(pl.rooms || {}).filter((r) => matchCatalogRoom(r, pl, q)).map((r: any) => ({ name: roomTitle(r) as string,
-      sub: `${pl.name} · ${floorLabel(r.floor)}${r.rect ? "" : " · position not recorded"}`, href: `/map/place/${pid}?room=${enc(r.id)}`,
+      sub: `${pl.name} · ${floorLabel(r.floor)}${r.rect ? "" : " · position not recorded"}`, href: routeFrom ? routeHref(routeFrom, pid, r.id) + previewMode : `/map/place/${pid}?room=${enc(r.id)}`,
       exact: [r.name, r.label, r.room_code].some((s) => s && normalize(s) === normalize(q)) }))),
   ].sort((a, b) => Number(b.exact) - Number(a.exact)) : [];
-  const submit = (e: FormEvent<HTMLFormElement>) => { e.preventDefault(); nav(`/map?q=${enc(String(new FormData(e.currentTarget).get("q") || ""))}`, { replace: true }); };
+  const submit = (e: FormEvent<HTMLFormElement>) => { e.preventDefault(); nav(`/map?q=${enc(String(new FormData(e.currentTarget).get("q") || ""))}${routeFrom ? `&routeFrom=${enc(routeFrom)}` : ""}${previewMode}`, { replace: true }); };
   return (
     <section className={`view${guest ? "" : " has-tabs"}`}>
       <div className="map-wrap home-map"><CampusMap overview={guest ? -99 : -38} pad={wide ? PANEL_PAD : undefined} reserve={wide ? [PANEL_KEEP] : [{ x: 0, y: 0, w: 9999, h: guest ? 124 : 70 }, { x: 0, y: -(guest ? 200 : 278), w: 9999, h: 400 }]} sel={pick} cat={cat} flyTo={fly} start={S.start ? { pt: startPt(S) } : null} startShape={S.start?.shape} onTapShape={go} onTapMap={() => setPick(null)} /></div>
@@ -296,7 +301,7 @@ export function Place() {
   const start = S.start?.kind === "named" ? S.start.id : null;
   const route = start && start !== id ? routeHref(start, id, room, oid) : null;
   const backRoute = p.get("routeStart") ?? start;
-  const backTo = fromStops ? `/map/stops?pid=${p.get("pid")}` : fromProcess ? `/directory/process/${p.get("pid")}?step=${p.get("step") || 0}` : fromOffice ? `/directory/office/${oid}` : fromRoute && backRoute ? `${routeHref(backRoute, id, room, oid)}&walk=done${p.get("preview") === "1" ? "&preview=1" : ""}` : from === "ask" || (S.from === "/ask/answer" && from !== "map" && !fromRoute) ? "/ask/answer" : fromClass ? null : "/map";
+  const backTo = fromStops ? `/map/stops?pid=${p.get("pid")}` : fromProcess ? `/directory/process/${p.get("pid")}?step=${p.get("step") || 0}` : fromOffice ? `/directory/office/${oid}` : fromRoute && backRoute ? `${routeHref(backRoute, id, room, oid)}&walk=done${p.get("preview") === "1" ? "&preview=1" : ""}${routeCamera(p)}` : from === "ask" || (S.from === "/ask/answer" && from !== "map" && !fromRoute) ? "/ask/answer" : fromClass ? null : "/map";
   const backLabel = fromStops ? "All stops" : fromProcess ? `Back to ${W.processes[p.get("pid")!].short} steps` : fromOffice ? W.offices[oid!].name : fromRoute ? "Route" : fromClass ? "Class" : backTo === "/ask/answer" ? "Answer" : "Map";
   const opening = !p.get("floor") && !p.get("settled");
   const mapEl = <CampusMap pad={wide ? PANEL_PAD : undefined} reserve={wide ? [PANEL_KEEP] : [{ x: 0, y: 0, w: 220, h: 70 }]} focus={pl.shape} sel={pl.shape} start={S.start ? { pt: startPt(S) } : null} startShape={S.start?.shape} onTapShape={tap} />;
@@ -459,7 +464,7 @@ export function StartPicker() {
   if (!pl) return <MapHome />;
   const record = resolveRoom(pl, room);
   const destName = room ? `${record ? roomTitle(record) : room} · ${pl.name}` : pl.name;
-  const pick = (start: State["start"]) => { pending.current++; set((d) => { d.start = start; }); nav(start?.kind === "named" && start.id && start.id !== forId ? routeHref(start.id, forId, room, office) : ret, { replace: true }); };
+  const pick = (start: State["start"]) => { pending.current++; set((d) => { d.start = start; }); nav(start && (start.id ?? start.kind) !== forId ? routeHref(start.id ?? start.kind, forId, room, office) : ret, { replace: true }); };
   async function locate() {
     const request = ++pending.current;
     setLocation("Finding your location…");
@@ -470,7 +475,7 @@ export function StartPicker() {
     const pt = campusPoint([result.fix.lng, result.fix.lat]);
     pick({ kind: "gps", label: `Your location · ±${Math.round(result.fix.accuracy)} m`, pt });
   }
-  const starts = [...W.starts, ...Object.entries(W.places).filter(([id, b]: [string, any]) => b.dbId && !W.starts.some((s: any) => s.id === id)).map(([id, b]: [string, any]) => ({ id, label: b.name, shape: b.shape }))];
+  const starts = [...W.starts, ...Object.entries(W.places).filter(([id]: [string, any]) => !W.starts.some((s: any) => s.id === id)).map(([id, b]: [string, any]) => ({ id, label: b.name, shape: b.shape }))];
   return (
     <section className="view has-tabs">
       <div className="map-wrap"><CampusMap focus={pl.shape} sel={pl.shape} start={S.start ? { pt: startPt(S) } : null} startShape={S.start?.shape} /></div>
@@ -485,7 +490,7 @@ export function StartPicker() {
           <button className="item" aria-expanded={open} aria-controls="placelist" onClick={() => setOpen(!open)}><span style={{ color: "var(--navy-2)" }}><I n="flag" /></span><span className="grow"><span className="h3">Choose a campus place</span><span className="small">{S.start?.kind === "named" ? `Now: ${S.start.label}` : "CICT Building, Main Gate, Library…"}</span></span><I n="caret" cls="ico caret" /></button>
           <div className="placelist" id="placelist" hidden={!open}>{starts.map((st: any) => (
             <button key={st.id} className="item sub" onClick={() => pick({ kind: "named", id: st.id, label: st.label, shape: st.shape })}><span className="grow"><span className="h3" style={{ fontSize: 15.5 }}>{st.label}</span></span>{S.start?.id === st.id ? <span className="pill ok"><I n="check" /> Current</span> : <I n="chev" cls="ico chev" />}</button>))}</div>
-          <Link className="item" to={`/map/pin?for=${forId}${dest}`}><span style={{ color: "var(--navy-2)" }}><I n="pin" /></span><span className="grow"><span className="h3">Pick on map</span><span className="small">Drop a pin where you are</span></span><I n="chev" cls="ico chev" /></Link>
+          <Link className="item" to={`/map/pin?for=${forId}${dest}`}><span style={{ color: "var(--navy-2)" }}><I n="pin" /></span><span className="grow"><span className="h3">Pick start on map</span><span className="small">Drop a pin where you are</span></span><I n="chev" cls="ico chev" /></Link>
         </div></div>
     </section>
   );
@@ -503,7 +508,7 @@ export function PinPicker() {
       <div className="map-sheet" style={{ maxHeight: "none" }}><div className="grab" />
         <p className="h2">{S.pinPt ? "Is this where you are?" : "Tap where you are"}</p>
         <p className="small" style={{ marginTop: 4 }}>{S.pinPt ? "Tap again to move the pin." : "Tap the map to drop a pin."}</p>
-        <button className="btn primary wide" disabled={!S.pinPt} style={{ marginTop: 14, opacity: S.pinPt ? 1 : 0.45 }} onClick={() => { set((d) => { d.start = { kind: "pin", label: "Point on the map", pt: d.pinPt || undefined }; d.toast = toastHtml("Starting from your pin"); }); nav(ret, { replace: true }); }}>Use this point</button></div>
+        <button className="btn primary wide" disabled={!S.pinPt} style={{ marginTop: 14, opacity: S.pinPt ? 1 : 0.45 }} onClick={() => { set((d) => { d.start = { kind: "pin", label: "Point on the map", pt: d.pinPt || undefined }; d.toast = toastHtml("Starting from your pin"); }); nav(routeHref("pin", forId, p.get("room"), p.get("office")), { replace: true }); }}>Use this point</button></div>
     </section>
   );
 }
@@ -536,9 +541,13 @@ function pointAt(g: Geom, d: number) {
   d = Math.max(0, Math.min(g.L, d)); let i = 0; while (i < g.seg.length - 1 && d > g.cum[i + 1]) i++;
   const f = g.seg[i] ? (d - g.cum[i]) / g.seg[i] : 0, a = g.P[i], b = g.P[i + 1]; return [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f];
 }
+function turnInstruction(g: Geom, index: number) {
+  const angle = ((g.ang[index + 1] - g.ang[index] + 540) % 360) - 180;
+  return Math.abs(angle) < 25 ? "Continue along the walkway" : angle > 0 ? "Turn right" : "Turn left";
+}
 const routeStatus = (g: Geom, st: ReturnType<typeof routeAt>, r: any) => st.phase === "end" ? `End of the ${r.verified ? "walking route" : "preview"} at ${r.toLabel}.`
-  : st.phase === "hold" ? `Leaving ${r.fromLabel}` : r.zigzag && st.passed < 2 ? `Zigzag out of CICT · turn ${st.passed + 1} of ${g.turns}`
-  : st.passed < g.turns ? `Turn ${st.passed + 1} of ${g.turns}${st.phase === "turn" ? "" : " ahead"}` : `Last stretch to the ${r.toLabel}`;
+  : st.phase === "hold" ? `Leaving ${r.fromLabel}` : r.zigzag && st.passed < 2 ? `Zigzag out of CICT · turn ${st.passed + 1} of ${g.turns} · ${turnInstruction(g, st.passed)}`
+  : st.passed < g.turns ? turnInstruction(g, st.passed) : `Last stretch to the ${r.toLabel}`;
 
 export function RouteView() {
   const [p] = useSearchParams();
@@ -551,31 +560,42 @@ export function RouteView() {
     if (preview || !isLiveConfigured || import.meta.env.MODE === "test") return;
     let current = true;
     liveWalkGraph().then((graph) => {
-      if (current) setPaths(graph.edges.length ? { ...graph, floorPlans: [] } : bundledPaths);
+      if (current) setPaths(graph.edges.length ? { ...graph, floorPlans: [], roomSpots: [] } : bundledPaths);
     }, () => { if (current) setFailed(true); });
     return () => { current = false; };
   }, [preview, attempt]);
   const dest = W.places[to], start = W.places[from];
   const graph = paths && dest?.dbId && (start?.dbId || from === "main-gate") && from !== to
     ? routeBetween(paths, { buildingId: start?.dbId ?? "landmark-entrance-main-gate" }, dest.dbId) : null;
-  const r = preview ? routeFor(from, to) : graph && graph.route.coords.length >= 2 ? {
+  const sketch = routeFor(from, to);
+  const r = preview ? sketch : graph && graph.route.coords.length >= 2 ? {
     from, to, fromLabel: start?.name ?? "Main Gate", toLabel: graph.entrance.name, toShort: graph.entrance.name,
-    pts: graph.route.coords.map(campusPoint), verified: true,
+    pts: graph.route.coords.map(campusPoint), verified: true, instructions: walkingInstructions(graph.route),
   } : null;
-  if (r) return <RouteWalk key={`${preview}:${from}:${to}`} r={r} />;
+  if (r && r.pts.length > 1) return <RouteWalk key={`${preview}:${from}:${to}`} r={r} />;
   if (!dest) return <MapHome />;
   const query = destinationQuery(p.get("room"), p.get("office"));
-  const message = from === to ? "You’re already at this building." : failed ? "Couldn’t load verified walkways." : !paths && !preview ? "Loading verified walkways…" : "No verified walking route connects this start to the destination entrance yet.";
+  const missingAccess = [from, to].filter((id) => id && !previewAccess[id]?.nodeId).map((id) => id === "main-gate" ? "Main Gate" : W.places[id]?.name ?? id);
+  const previewMessage = sketch?.pts.length === 1 ? "Both places share the same estimated walkway access." : `Route preview unavailable. Entrance connection needs a field check${missingAccess.length ? ` for ${missingAccess.join(" and ")}` : ""}.`;
+  const message = preview && from !== to ? previewMessage : graph?.route.coords.length === 1 ? `Arrive at the shared entrance. ${graph.entrance.name}` : from === "gps" || from === "pin" ? "Walking route unavailable. A walkable connection from this point could not be established. Choose a campus place." : from === to ? "You’re already at this building." : failed ? "Couldn’t load verified walkways." : !paths && !preview ? "Loading verified walkways…" : "Walking route unavailable. No verified walkway links this start and entrance.";
   return <section className={`view${S.signed ? " has-tabs" : ""}`}>
-    <div className="map-wrap"><CampusMap focus={dest.shape} sel={dest.shape} /></div>
+    <div className="map-wrap"><CampusMap focus={dest.shape} sel={dest.shape} start={from === "gps" || from === "pin" ? { pt: startPt(S) } : undefined} /></div>
     <div className="map-top"><BackPill to={`/map/place/${to}?settled=1${query}`} label={dest.name} /></div>
-    <div className="map-sheet stack gap-12"><div className="grab" /><h1 className="h2">Walking directions</h1><p role="status">{message}</p>
+    <div className="map-sheet stack gap-12"><div className="grab" /><h1 className="h2">{preview ? "Route preview" : "Walking directions"}</h1><p role="status">{message}</p>
       {failed && <button className="btn outline" onClick={() => { setFailed(false); retry((n) => n + 1); }}>Retry</button>}
-      <Link className="btn outline" to={`/map/start?for=${to}${query}`}>Change start</Link>
+      <RouteChoices from={from} to={to} query={query} preview={preview} />
+      {!preview && sketch && <Link className="btn outline" to={`${routeHref(from, to, p.get("room"), p.get("office"))}&preview=1`}>Open route preview</Link>}
       <Link className="btn primary" to={`/map/place/${to}?settled=1${query || (dest.floors.length ? `&floor=${dest.floors[0]}` : "")}`}>{query ? "View destination details" : "View building"}</Link>
     </div>{S.signed && <Tabs on="Map" />}</section>;
 }
 
+function RouteChoices({ from, to, query, preview }: { from: string; to: string; query: string; preview: boolean }) {
+  return <div className="route-actions">
+    <Link className="btn outline" to={`/map/start?for=${to}${query}`}>Change start</Link>
+    <Link className="btn outline" to={`/map?focus=1&routeFrom=${enc(from)}${preview ? "&preview=1" : ""}`}>Change destination</Link>
+    {W.places[from] && from !== to && <Link className="btn outline" to={`${routeHref(to, from)}${preview ? "&preview=1" : ""}`}>Swap</Link>}
+  </div>;
+}
 function RouteWalk({ r }: { r: any }) {
   const [p, setP] = useSearchParams(), { S, set, reduced } = useWF();
   const from = W.places[r.from] ?? {}, to = W.places[r.to];
@@ -591,17 +611,20 @@ function RouteWalk({ r }: { r: any }) {
   const [st, setSt] = useState(() => (state === "done" ? routeAt(g, g.total) : { drawn: g.L, ang: g.ang[0], passed: 0, phase: "idle" }));
   const [view, setView] = useState<{ x0: number; y0: number; w: number; h: number; k: number; panned: boolean } | null>(null);
   const wrap = useRef<HTMLDivElement>(null), top = useRef<HTMLDivElement>(null), sheet = useRef<HTMLDivElement>(null);
+  const currentParams = useRef(p);
+  currentParams.current = p;
   useEffect(() => { if (st0) set((d) => { d.start = { kind: "named", ...st0 }; }); }, [r.from]); // eslint-disable-line react-hooks/exhaustive-deps
   // Fit the whole route between the top bar and the sheet.
-  const fit = () => {
+  const fit = (reset = false) => {
     const w = wrap.current, tb = top.current, sh = sheet.current; if (!w || !tb || !sh) return;
     const W0 = w.offsetWidth, H0 = w.offsetHeight, fa = freeArea(w, tb, sh), t0 = fa.t, b0 = fa.b;
     const xs = g.P.map((q) => q[0]), ys = g.P.map((q) => q[1]), bx0 = Math.min(...xs), bx1 = Math.max(...xs), by0 = Math.min(...ys), by1 = Math.max(...ys);
-    const m = { l: 70, r: 44, t: 40, b: 46 }, k = Math.min((fa.r - fa.l - m.l - m.r) / (bx1 - bx0), (b0 - t0 - m.t - m.b) / (by1 - by0), 6);
+    const m = { l: 70, r: 44, t: 40, b: 46 }, k = Math.max(0.1, Math.min((fa.r - fa.l - m.l - m.r) / Math.max(1, bx1 - bx0), (b0 - t0 - m.t - m.b) / Math.max(1, by1 - by0), 6));
     const ax = (fa.l + m.l + fa.r - m.r) / 2, ay = (t0 + m.t + b0 - m.b) / 2;
-    setView({ k, x0: +((bx0 + bx1) / 2 - ax / k).toFixed(2), y0: +((by0 + by1) / 2 - ay / k).toFixed(2), w: +(W0 / k).toFixed(2), h: +(H0 / k).toFixed(2), panned: false });
+    const x = reset ? 0 : Number(currentParams.current.get("camX")) || 0, y = reset ? 0 : Number(currentParams.current.get("camY")) || 0;
+    setView({ k, x0: +((bx0 + bx1) / 2 - ax / k + x).toFixed(2), y0: +((by0 + by1) / 2 - ay / k + y).toFixed(2), w: +(W0 / k).toFixed(2), h: +(H0 / k).toFixed(2), panned: !!(x || y) });
   };
-  useLayoutEffect(() => { fit(); if (typeof ResizeObserver === "undefined") return; const ro = new ResizeObserver(() => fit()); if (wrap.current) ro.observe(wrap.current); return () => ro.disconnect(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useLayoutEffect(() => { fit(); if (typeof ResizeObserver === "undefined") return; const ro = new ResizeObserver(() => fit()); if (wrap.current) ro.observe(wrap.current); if (sheet.current) ro.observe(sheet.current); return () => ro.disconnect(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const setWalk = (s: "idle" | "play" | "done") => { setState(s); const n = new URLSearchParams(p); if (s === "idle") n.delete("walk"); else n.set("walk", s); setP(n, { replace: true }); };
   useEffect(() => {
     if (state !== "play") return;
@@ -614,13 +637,22 @@ function RouteWalk({ r }: { r: any }) {
   const drag = useRef<{ x: number; y: number; x0: number; y0: number; moved: boolean } | null>(null);
   const onDown = (e: React.PointerEvent) => { if (state === "play" || !view) return; drag.current = { x: e.clientX, y: e.clientY, x0: view.x0, y0: view.y0, moved: false }; (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); };
   const onMove = (e: React.PointerEvent) => { const d0 = drag.current; if (!d0 || !view) return; const dx = e.clientX - d0.x, dy = e.clientY - d0.y; if (!d0.moved && Math.hypot(dx, dy) < 4) return; d0.moved = true; setView({ ...view, x0: +(d0.x0 - dx / view.k).toFixed(2), y0: +(d0.y0 - dy / view.k).toFixed(2), panned: true }); };
+  const endPan = () => {
+    if (drag.current?.moved && view) {
+      const n = new URLSearchParams(p);
+      n.set("camX", String((Number(p.get("camX")) || 0) + view.x0 - drag.current.x0));
+      n.set("camY", String((Number(p.get("camY")) || 0) + view.y0 - drag.current.y0));
+      setP(n, { replace: true });
+    }
+    drag.current = null;
+  };
   const k = view ? view.k : 2, px = (v: number) => +(v / k).toFixed(3);
   const d = "M" + g.P.map((q) => q.join(" ")).join(" L"), s0 = g.P[0], e0 = g.P[g.P.length - 1];
   const dash = `${(state === "idle" ? g.L : st.drawn).toFixed(3)} ${(g.L + 10).toFixed(1)}`;
   const offStart = 27 / k, offEnd = 22 / k, drawn = state === "idle" ? g.L : st.drawn;
   const along = state === "idle" ? offStart : Math.max(offStart, Math.min(g.L - offEnd, drawn));
   const q = st.phase === "turn" && state !== "idle" ? pointAt(g, drawn) : pointAt(g, along), ang = state === "idle" ? g.ang[0] : st.ang;
-  const msg = state === "idle" ? r.verified ? "Walking route along verified walkways" : "Walking route from the team’s sketch · prototype data" : routeStatus(g, st, r);
+  const msg = state === "idle" ? r.verified ? "Walking route along verified walkways" : "Follows the red-line map to estimated walkway access. Confirm the door on campus." : routeStatus(g, st, r);
   const Label = ({ x, y, l1, l2, anchor }: { x: number; y: number; l1: string; l2: string; anchor: string }) => {
     const w = Math.max(l1.length * 7.1, l2.length * 6.2) + 18, h = 36, ox = anchor === "below" ? -w / 2 : anchor === "above-left" ? -w + 6 : -6, oy = anchor === "below" ? 16 : -h - 16;
     return <g className="rlabel" transform={`translate(${x} ${y})`}><rect x={px(ox)} y={px(oy)} width={px(w)} height={px(h)} rx={px(8)} fill="#FFFBF3" stroke="#132D6B" strokeOpacity=".18" strokeWidth={px(1)} />
@@ -634,31 +666,36 @@ function RouteWalk({ r }: { r: any }) {
       <g transform={`translate(${e0[0]} ${e0[1]})`}><circle r={px(10.5)} fill="#F3B53A" stroke="#132D6B" strokeWidth={px(2.5)} /><rect x={px(-3)} y={px(-4.5)} width={px(6)} height={px(9)} rx={px(1)} fill="#132D6B" /></g>
       <g transform={`translate(${q[0].toFixed(2)} ${q[1].toFixed(2)}) rotate(${ang.toFixed(1)})`}><g transform={`scale(${px(0.27)})`}><path d="M38 0 L-44 -44 L-24 0 Z" fill="#132D6B" /><path d="M38 0 L-24 0 L-44 44 Z" fill="#3F8FD2" /><path d="M38 0 L-44 -44 L-24 0 L-44 44 Z" fill="none" stroke="#FFFBF3" strokeWidth="7" strokeLinejoin="round" /></g></g>
       <Label x={s0[0]} y={s0[1]} l1={r.fromLabel} l2="Start" anchor="below" />
-      <Label x={e0[0]} y={e0[1]} l1={r.toShort || to.name} l2="entrance" anchor={e0[0] > s0[0] ? "above-left" : "above-right"} />
+      <Label x={e0[0]} y={e0[1]} l1={r.toShort || to.name} l2={r.verified ? "Entrance" : "Estimated access"} anchor={e0[0] > s0[0] ? "above-left" : "above-right"} />
     </g>
   );
   const arrival = (() => {
     const floor = rr?.planFloor ?? rOff?.floor ?? (room ? null : to.floors[0]);
-    return <Link className="btn primary" to={`/map/place/${r.to}?settled=1${query}${floor != null ? `&floor=${floor}` : ""}&from=route&routeStart=${enc(r.from)}${r.verified ? "" : "&preview=1"}`}>{to.plans?.[floor] ? floor ? `Open Floor ${floor}` : "Open floor plan" : "View destination details"}</Link>;
+    return <Link className="btn primary" to={`/map/place/${r.to}?settled=1${query}${floor != null ? `&floor=${floor}` : ""}&from=route&routeStart=${enc(r.from)}${r.verified ? "" : "&preview=1"}${routeCamera(p)}`}>{to.plans?.[floor] ? floor ? `Open Floor ${floor}` : "Open floor plan" : "View destination details"}</Link>;
   })();
   return (
     <section className={`view route-view${guest ? "" : " has-tabs"}`} data-state={state}>
-      <div className="map-wrap" id="routemap" ref={wrap} onPointerDown={onDown} onPointerMove={onMove} onPointerUp={() => { drag.current = null; }} onPointerCancel={() => { drag.current = null; }}>
+      <div className="map-wrap" id="routemap" ref={wrap} onPointerDown={onDown} onPointerMove={onMove} onPointerUp={endPan} onPointerCancel={endPan}>
         {view && <CampusMap vb={[view.x0, view.y0, view.w, view.h]} sel={to.shape} startShape={from.shape} hide={[from.shape, to.shape]} noNeedle fit inner={inner} />}
       </div>
       <div className="map-top" id="routetop" ref={top}><div className="row" style={{ justifyContent: "space-between", gap: 8 }}>
         <Link className="btn sm map-back" to={`/map/place/${r.to}?settled=1${query}`}><I n="back" /> {to.name}</Link>
         <span className="destchip"><Needle size={16} /><span>To <b>{rr ? roomTitle(rr) : room || (rOff ? rOff.short || rOff.name : to.name)}</b>{room ? `, ${to.name}` : ""}</span></span></div></div>
-      <button className="fitbtn" type="button" hidden={!view?.panned} onClick={fit} aria-label="Show the whole route" style={sheet.current ? { bottom: "auto", top: sheet.current.offsetTop - 56 } : undefined}><I n="target" /></button>
+      <button className="fitbtn" type="button" hidden={!view?.panned} onClick={() => { const n = new URLSearchParams(p); n.delete("camX"); n.delete("camY"); setP(n, { replace: true }); fit(true); }} aria-label="Show the whole route" style={sheet.current ? { bottom: "auto", top: sheet.current.offsetTop - 56 } : undefined}><I n="target" /></button>
       <div className="map-sheet route-sheet" id="routesheet" ref={sheet}><div className="grab" />
+        <p className="label">{r.verified ? "Verified walking directions" : "Route preview"}</p>
         <div className="ft"><div className="ft-col"><span className="label">FROM</span><span className="h3"><i className="dot-start" aria-hidden="true" />{r.fromLabel}</span></div>
           <span className="ft-arrow" aria-hidden="true"><I n="arrow" /></span>
           <div className="ft-col"><span className="label">TO</span><span className="h3"><i className="dot-end" aria-hidden="true" />{r.toLabel}</span></div></div>
+        <RouteChoices from={r.from} to={r.to} query={query} preview={!r.verified} />
         <p className="route-status" role="status" aria-live="polite">{msg}</p>
+        <details className="route-steps"><summary>Walking steps</summary>
+          <ol><li>Start at {r.fromLabel}</li>{(r.instructions ?? Array.from({ length: g.turns }, (_, i) => turnInstruction(g, i))).map((step: string, i: number) => <li key={i}>{step}</li>)}<li>Arrive at {r.toLabel}</li></ol>
+        </details>
         <div className="route-actions">
           {state === "play" ? <button className="btn outline wide" type="button" onClick={() => { setSt(routeAt(g, g.total)); setWalk("done"); }}>Skip to entrance</button>
             : state === "done" ? <><button className="btn outline" type="button" onClick={() => setWalk("play")}><I n="undo" /> Replay</button>{arrival}</>
-            : <><button className="btn primary" type="button" onClick={() => setWalk("play")}><I n="route" /> Preview walk</button><Link className="btn outline" to={`/map/start?for=${r.to}${query}`}>Change start</Link></>}
+            : <><button className="btn primary" type="button" onClick={() => setWalk("play")}><I n="route" /> Preview walk</button></>}
         </div>
       </div>{!guest && <Tabs on="Map" />}<Toast />
     </section>

@@ -1,0 +1,2 @@
+printed_label,search_code,kind,name,wayfinder_building_id,floor,blueprint_filename,shape,x,y,width,height,polygon_points,confidence,review_note
+(example) ICT 201,ICT201,room,,bldg-cict-building,,p19_cict-building_floor-N_sheet-1.png,rect,0.120,0.340,0.080,0.060,,example row - delete,

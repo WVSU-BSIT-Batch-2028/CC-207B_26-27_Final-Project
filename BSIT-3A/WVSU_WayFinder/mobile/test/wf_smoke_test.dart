@@ -4,18 +4,34 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:wvsu_wayfinder/data/faculty_repository.dart';
 import 'package:wvsu_wayfinder/wf/app.dart';
 import 'package:wvsu_wayfinder/wf/core.dart';
 import 'package:wvsu_wayfinder/wf/map_catalog.dart';
 import 'package:wvsu_wayfinder/wf/ui.dart';
 
-Future<WFData> open(WidgetTester t, String route, {Map? paths}) async {
+Future<WFData> open(WidgetTester t, String route, {Map? paths, FacultyRepository? faculty}) async {
   final data = await t.runAsync(() => WFData.load());
   if (paths != null) data!.catalog.data['paths'] = paths;
   await t.binding.setSurfaceSize(const Size(390, 844));
-  await t.pumpWidget(WFApp(state: WFState(data!), initial: route));
+  await t.pumpWidget(WFApp(state: WFState(data!, facultyRepository: faculty), initial: route));
   await t.pump(const Duration(milliseconds: 600));
   return data;
+}
+
+class _VerifiedFaculty implements FacultyRepository {
+  static const member = Faculty(recordId: 'test-instructor', fullName: 'Test Instructor', positionTitle: 'Instructor',
+    officialEmail: 'teacher@example.test', officeHours: 'Monday, 10 AM', officePlaceId: 'room-quezon-hall-f1-qh1',
+    officeName: 'QH 1', officeFloor: 1, officeParentId: 'bldg-quezon-hall', officeParentName: 'Quezon Hall');
+
+  @override
+  bool get isDemo => false;
+
+  @override
+  Future<Faculty?> get(String id) async => member.recordId == id ? member : null;
+
+  @override
+  Future<List<Faculty>> search(String query) async => query == 'Instructor' ? [member] : [];
 }
 
 Future<void> loadFonts() async {
@@ -26,6 +42,17 @@ Future<void> loadFonts() async {
 
 void main() {
   setUpAll(loadFonts);
+  testWidgets('redesigned faculty search opens a verified profile and links to its room', (t) async {
+    await open(t, '/directory?tab=faculty&q=Instructor', faculty: _VerifiedFaculty());
+    await t.pumpAndSettle();
+    await t.tap(find.text('Test Instructor'));
+    await t.pumpAndSettle();
+    expect(find.text('teacher@example.test'), findsOneWidget);
+    expect(find.text('Monday, 10 AM'), findsOneWidget);
+    await t.tap(find.text('Show office on map'));
+    await t.pumpAndSettle();
+    expect(t.widget<FloorPlan>(find.byType(FloorPlan)).hlLabel, 'QH 1');
+  });
   for (final r in ['/home?returning=1', '/scan/review', '/schedule?view=week&day=3', '/map/place/quezon-hall?floor=1&room=QH%201&settled=1', '/map/route?from=cict-building&to=quezon-hall&walk=done&preview=1', '/directory/process/transcript', '/directory', '/notifications', '/map']) {
     testWidgets('renders $r', (t) async { await open(t, r); expect(t.takeException(), isNull);
       // Screens must fill the phone (regression: a collapsed Stack left every screen blank).
@@ -79,7 +106,7 @@ void main() {
     await open(t, '/map/start?for=quezon-hall&room=QH%201&places=1');
     await t.tap(find.text('Main Gate'));
     await t.pumpAndSettle();
-    expect(find.textContaining('No verified walking route'), findsOneWidget);
+    expect(find.textContaining('Walking route unavailable'), findsOneWidget);
     expect(find.text('Preview walk'), findsNothing);
     await t.tap(find.text('View destination details'));
     await t.pumpAndSettle();
@@ -103,6 +130,22 @@ void main() {
     expect(find.text('Replay'), findsOneWidget);
     expect(find.text('Test Quezon Hall door'), findsOneWidget);
   });
+  testWidgets('changing destination keeps the start and red-line preview', (t) async {
+    await open(t, '/map/route?from=cict-building&to=quezon-hall&preview=1');
+    await t.tap(find.text('Change destination'));
+    await t.pumpAndSettle();
+    await t.enterText(find.byType(TextField), 'College of Dentistry');
+    await t.testTextInput.receiveAction(TextInputAction.search);
+    await t.pumpAndSettle();
+    final result = find.widgetWithText(Row2, 'College of Dentistry').first;
+    expect(t.widget<Row2>(result).to, '/map/route?from=cict-building&to=cod&preview=1');
+    await t.tap(result);
+    await t.pumpAndSettle();
+    expect(find.text('Route preview'), findsOneWidget);
+    expect(find.text('CICT Building'), findsOneWidget);
+    expect(find.text('Preview walk'), findsOneWidget);
+  });
+
   testWidgets('class reminder banner shows over Home', (t) async {
     await open(t, '/home?returning=1');
     await t.pump(const Duration(seconds: 4));
@@ -112,3 +155,4 @@ void main() {
     await t.pumpWidget(const SizedBox()); await t.pump(const Duration(seconds: 13));
   });
 }
+
