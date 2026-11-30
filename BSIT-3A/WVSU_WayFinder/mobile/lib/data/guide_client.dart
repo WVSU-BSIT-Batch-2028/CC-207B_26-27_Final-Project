@@ -16,9 +16,126 @@ class Citation {
   final int? floor;
 }
 
+enum NavigationAction { details, choose_start, directions, current_location, floor_plan, change_start }
+enum CampusRefKind { place, map, current, selected }
+
+const _mapIds = {'main-gate', 'outline-entrancesecondgate', 'outline-entrancebackgate'};
+final _campusId = RegExp(r'^[a-zA-Z0-9_-]{1,250}$');
+bool _isCampusId(Object? value) => value is String && _campusId.hasMatch(value);
+bool _isLabel(Object? value) => value is String && value.trim().isNotEmpty && value.length <= 250;
+
+String displayCampusLabel(String label) => label == label.toUpperCase()
+    ? label.replaceAllMapped(RegExp(r'\b[A-Z]{4,}\b'), (match) {
+        final word = match[0]!;
+        return const {'CICT', 'WVSU', 'PESCAR', 'ROTC', 'CHED', 'NSTP', 'SASO'}.contains(word)
+            ? word : word[0] + word.substring(1).toLowerCase();
+      })
+    : label;
+
+class CampusRef {
+  const CampusRef(this.kind, this.id);
+  final CampusRefKind kind;
+  final String? id;
+  Map<String, String> toJson() => {'kind': kind.name, if (id != null) 'id': id!};
+
+  static CampusRef? read(Object? value, {bool allowLocal = false}) {
+    if (value is! Map) return null;
+    if (allowLocal && value.length == 1) {
+      if (value['kind'] == 'current') return const CampusRef(CampusRefKind.current, null);
+      if (value['kind'] == 'selected') return const CampusRef(CampusRefKind.selected, null);
+    }
+    final id = value['id'];
+    if (value.length != 2 || !_isCampusId(id)) return null;
+    return switch (value['kind']) {
+      'place' => CampusRef(CampusRefKind.place, id as String),
+      'map' when _mapIds.contains(id) => CampusRef(CampusRefKind.map, id as String),
+      _ => null,
+    };
+  }
+}
+
+class GuideNavigation {
+  const GuideNavigation({required this.destination, required this.destinationLabel, required this.actions,
+    this.origin, this.originLabel, this.originBuildingId, this.buildingId, this.buildingLabel,
+    this.indoorKind, this.roomCode, this.floor});
+  final CampusRef destination;
+  final CampusRef? origin;
+  final String destinationLabel;
+  final String? originLabel, originBuildingId, buildingId, buildingLabel, indoorKind, roomCode;
+  final int? floor;
+  final List<NavigationAction> actions;
+
+  static GuideNavigation? read(Object? value) {
+    if (value is! Map || value['version'] != 1 || !_isLabel(value['destinationLabel']) ||
+        !value.keys.every(const {'version', 'destination', 'destinationLabel', 'origin', 'originLabel',
+          'originBuildingId', 'buildingId', 'buildingLabel', 'indoorKind', 'roomCode', 'floor', 'actions'}.contains)) return null;
+    final destination = CampusRef.read(value['destination']);
+    final origin = CampusRef.read(value['origin'], allowLocal: true);
+    final names = value['actions'];
+    if (destination == null || (value.containsKey('origin') && origin == null) ||
+        (origin?.id != null && !_isLabel(value['originLabel'])) ||
+        (value.containsKey('originBuildingId') && (origin?.kind != CampusRefKind.place || !_isCampusId(value['originBuildingId']))) ||
+        (value.containsKey('buildingId') && !_isCampusId(value['buildingId'])) ||
+        (value.containsKey('indoorKind') && (destination.kind != CampusRefKind.place || value['buildingId'] == null ||
+          !const {'room', 'office'}.contains(value['indoorKind']))) ||
+        ['originLabel', 'buildingLabel', 'roomCode'].any((key) => value.containsKey(key) && !_isLabel(value[key])) ||
+        (value.containsKey('floor') && value['floor'] is! int) || names is! List ||
+        names.isEmpty || names.length > NavigationAction.values.length || names.toSet().length != names.length) return null;
+    final actions = NavigationAction.values.where((action) => names.contains(action.name)).toList();
+    if (actions.length != names.length ||
+        (actions.contains(NavigationAction.directions) && (origin == null || origin.kind == CampusRefKind.current))) return null;
+    return GuideNavigation(destination: destination, destinationLabel: value['destinationLabel'] as String,
+      actions: names.map((name) => NavigationAction.values.byName(name as String)).toList(),
+      origin: origin, originLabel: value['originLabel'] as String?, originBuildingId: value['originBuildingId'] as String?,
+      buildingId: value['buildingId'] as String?, buildingLabel: value['buildingLabel'] as String?,
+      indoorKind: value['indoorKind'] as String?, roomCode: value['roomCode'] as String?, floor: value['floor'] as int?);
+  }
+}
+
+enum ClarificationTarget { origin, destination }
+
+class GuideClarification {
+  const GuideClarification(this.target, this.options, {this.destination, this.origin});
+  final ClarificationTarget target;
+  final List<({CampusRef ref, String label})> options;
+  final CampusRef? destination, origin;
+
+  Map<String, dynamic> toContext() => {
+    'target': target.name,
+    'candidates': [for (final option in options) option.ref.toJson()],
+    if (destination != null) 'destination': destination!.toJson(),
+    if (origin != null) 'origin': origin!.toJson(),
+  };
+
+  static GuideClarification? read(Object? value) {
+    if (value is! Map || value['version'] != 1) return null;
+    final target = switch (value['target']) {
+      'origin' => ClarificationTarget.origin,
+      'destination' => ClarificationTarget.destination,
+      _ => null,
+    };
+    if (target == null || !value.keys.every({
+      'version', 'target', 'options', if (target == ClarificationTarget.origin) 'destination' else 'origin',
+    }.contains)) return null;
+    final destination = CampusRef.read(value['destination']);
+    final origin = CampusRef.read(value['origin'], allowLocal: true);
+    if (target == ClarificationTarget.origin && destination == null || value.containsKey('origin') && origin == null) return null;
+    final raw = value['options'];
+    if (raw is! List || raw.length < 2 || raw.length > 3) return null;
+    final options = <({CampusRef ref, String label})>[];
+    for (final option in raw) {
+      if (option is! Map || option.length != 2 || !_isLabel(option['label'])) return null;
+      final ref = CampusRef.read(option['ref']);
+      if (ref == null || options.any((entry) => entry.ref.kind == ref.kind && entry.ref.id == ref.id)) return null;
+      options.add((ref: ref, label: option['label'] as String));
+    }
+    return GuideClarification(target, options, destination: destination, origin: origin);
+  }
+}
+
 class GuideAnswer {
   const GuideAnswer(this.answer, this.citations, this.grounded, {
-    this.language, this.answerMode, this.fallbackReason, this.retryAfter = 0, this.context,
+    this.language, this.answerMode, this.fallbackReason, this.retryAfter = 0, this.context, this.navigation, this.clarification,
   });
   final String answer;
   final List<Citation> citations;
@@ -27,6 +144,8 @@ class GuideAnswer {
   final String? answerMode, fallbackReason;
   final int retryAfter;
   final Map<String, dynamic>? context;
+  final GuideNavigation? navigation;
+  final GuideClarification? clarification;
 }
 
 class GuideUnavailable implements Exception {
@@ -99,13 +218,41 @@ class GuideClient {
     final reason = j['fallbackReason'];
     final fallback = mode == 'records' &&
         const {'provider_timeout', 'provider_unavailable', 'invalid_output', 'rate_limited'}.contains(reason);
-    final nextContext = j['context'];
+    final candidate = GuideNavigation.read(j['navigation']);
+    final navigation = candidate != null && (candidate.destination.kind == CampusRefKind.map ||
+        grounded && cites.any((cite) => cite.type == 'place' && cite.id == candidate.destination.id)) ? candidate : null;
+    final responseContext = j['context'];
+    final clarification = GuideClarification.read(j['clarification']);
+    final nextContext = responseContext is Map<String, dynamic> ? {
+      ...responseContext,
+      if (navigation != null) 'navigation': {
+        'destination': navigation.destination.toJson(),
+        if (navigation.origin case final CampusRef origin)
+          'origin': origin.toJson(),
+      },
+      if (clarification != null) 'clarification': clarification.toContext(),
+    } : responseContext;
     final refs = nextContext is Map<String, dynamic> ? nextContext['refs'] : null;
-    final validContext = grounded && nextContext is Map<String, dynamic> &&
-        nextContext.keys.every(const {'intent', 'choices', 'refs', 'lang'}.contains) &&
+    final navContext = nextContext is Map ? nextContext['navigation'] : null;
+    final navRef = navContext is Map ? CampusRef.read(navContext['destination']) : null;
+    final validNavContext = navContext is Map && navRef != null &&
+        navContext.keys.every(const {'destination', 'origin'}.contains) &&
+        (!navContext.containsKey('origin') || CampusRef.read(navContext['origin'], allowLocal: true) != null) &&
+        nextContext['intent'] == 'location' && nextContext['choices'] == false &&
+        (navRef.kind == CampusRefKind.map || refs is List && refs.any((ref) => ref is Map && ref['type'] == 'place' && ref['id'] == navRef.id));
+    bool cited(CampusRef ref) => ref.kind == CampusRefKind.map || refs is List &&
+        refs.any((item) => item is Map && item['type'] == 'place' && item['id'] == ref.id);
+    final mapClarification = clarification?.destination?.kind == CampusRefKind.map;
+    final validClarification = clarification != null && responseContext is Map &&
+        responseContext['intent'] == 'location' && responseContext['choices'] == (clarification.target == ClarificationTarget.destination) &&
+        (clarification.target == ClarificationTarget.origin ? cited(clarification.destination!) : clarification.options.every((item) => cited(item.ref)));
+    final validContext = (grounded || navigation?.destination.kind == CampusRefKind.map || mapClarification) && nextContext is Map<String, dynamic> &&
+        nextContext.keys.every(const {'intent', 'choices', 'refs', 'lang', 'navigation', 'clarification'}.contains) &&
         (!nextContext.containsKey('lang') || const {'en', 'tl', 'hil'}.contains(nextContext['lang'])) &&
         const {'lookup', 'location', 'identity', 'requirements', 'procedure'}.contains(nextContext['intent']) &&
-        nextContext['choices'] is bool && refs is List && refs.isNotEmpty && refs.length <= 3 &&
+        (!nextContext.containsKey('navigation') || validNavContext) &&
+        (!nextContext.containsKey('clarification') || validClarification) &&
+        nextContext['choices'] is bool && refs is List && (refs.isNotEmpty || validNavContext && navRef.kind == CampusRefKind.map || validClarification && mapClarification) && refs.length <= 3 &&
         refs.every((ref) => ref is Map && ref.length == 2 &&
             cites.any((cite) => cite.id == ref['id'] && cite.type == ref['type']));
     return GuideAnswer(answer, grounded ? cites : const [], grounded,
@@ -114,6 +261,8 @@ class GuideClient {
       fallbackReason: fallback ? reason as String : null,
       retryAfter: fallback && reason == 'rate_limited' ? retryAfter : 0,
       context: validContext ? {...nextContext, if (answerLanguage != null) 'lang': answerLanguage.name} : null,
+      navigation: navigation,
+      clarification: validContext && validClarification ? clarification : null,
     );
   }
 }

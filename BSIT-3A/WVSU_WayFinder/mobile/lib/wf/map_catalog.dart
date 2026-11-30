@@ -27,6 +27,12 @@ class MapCatalog {
     return projectCampusPoint(p, lng, lat);
   }
 
+  (double, double) geographicPoint(Offset point) {
+    final p = data['projection'] as List;
+    double coordinate(List row) => row[0] * point.dx + row[1] * point.dy + row[2];
+    return (coordinate(p[0]), coordinate(p[1]));
+  }
+
   CampusPaths get paths => CampusPaths.fromFixture((data['paths'] as Map?)?.cast<String, dynamic>() ?? const {});
 
   String? buildingFor(String code) {

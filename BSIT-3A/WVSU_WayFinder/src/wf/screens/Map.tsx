@@ -7,8 +7,8 @@ import { Unavailable } from "../ui/Unavailable";
 import { CAT_LABEL, SHAPE_META, isGate, metaOf, placeLabels, type MapCat } from "./mapLabels";
 import { procDone, procStops, nextOf, stopState, shortOf, ProgressBar } from "./Directory";
 import { previewAccess, redLineRoute, redLineRouteFromPin, redSegments, snapRedWalkway } from "../data/redWalkways";
-import { bundledPaths, campusPoint, floorLabel, matchCatalogRoom, normalize, resolveRoom, roomTitle } from "../data/mapCatalog";
-import { routeBetween, walkingInstructions } from "../../lib/routing/graph";
+import { bundledPaths, campusPoint, floorLabel, geographicPoint, matchCatalogRoom, normalize, resolveRoom, roomTitle } from "../data/mapCatalog";
+import { missingRouteEvidence, routeBetween, snapToNode, walkingInstructions } from "../../lib/routing/graph";
 import type { CampusPaths } from "../../lib/types";
 import { failureText, getLocation } from "../../lib/location";
 
@@ -452,7 +452,7 @@ function Outline({ id, back }: { id: string; back: string }) {
 
 /* ---------- 23 start picker: the destination stays visible while the start changes ---------- */
 export function StartPicker() {
-  const [p] = useSearchParams(), { set } = useWF(), nav = useNavigate();
+  const [p] = useSearchParams(), { set } = useWF(), nav = useNavigate(), entry = useLocation();
   const forId = p.get("for") || "quezon-hall", pl = W.places[forId];
   const room = p.get("room"), office = p.get("office"), dest = destinationQuery(room, office);
   const ret = `/map/place/${forId}?settled=1${dest}`;
@@ -461,9 +461,6 @@ export function StartPicker() {
   const [location, setLocation] = useState("");
   const pending = useRef(0);
   useEffect(() => () => { pending.current++; }, []);
-  if (!pl) return <MapHome />;
-  const record = resolveRoom(pl, room);
-  const destName = room ? `${record ? roomTitle(record) : room} · ${pl.name}` : pl.name;
   const pick = (start: NonNullable<State["start"]>) => { pending.current++; set((d) => { d.start = start; }); nav(routeHref(start.id ?? start.kind, forId, room, office), { replace: true }); };
   async function locate() {
     const request = ++pending.current;
@@ -475,6 +472,14 @@ export function StartPicker() {
     const pt = campusPoint([result.fix.lng, result.fix.lat]);
     pick({ kind: "gps", label: `Your location · ±${Math.round(result.fix.accuracy)} m`, pt });
   }
+  useEffect(() => {
+    if (!pl || entry.state?.requestLocation !== true) return;
+    const timer = window.setTimeout(() => void locate(), 0);
+    return () => window.clearTimeout(timer);
+  }, [entry.key, pl]);
+  if (!pl) return <MapHome />;
+  const record = resolveRoom(pl, room);
+  const destName = room ? `${record ? roomTitle(record) : room} · ${pl.name}` : pl.name;
   const starts = [...W.starts, ...Object.entries(W.places).filter(([id]: [string, any]) => !W.starts.some((s: any) => s.id === id)).map(([id, b]: [string, any]) => ({ id, label: b.name, shape: b.shape }))]
     .sort((a, b) => a.label.localeCompare(b.label, undefined, { sensitivity: "base" }));
   const needle = normalize(placeSearch);
@@ -578,35 +583,50 @@ const routeStatus = (g: Geom, st: ReturnType<typeof routeAt>, r: any) => st.phas
 
 export function RouteView() {
   const [p] = useSearchParams();
-  const { S, services: { walkingGraph } } = useWF();
-  const [paths, setPaths] = useState<CampusPaths | null>(walkingGraph ? null : bundledPaths);
+  const { S, demo, services: { walkingGraph } } = useWF();
+  const [livePaths, setLivePaths] = useState<CampusPaths | null>(null);
   const [failed, setFailed] = useState(false);
   const [attempt, retry] = useState(0);
   const preview = p.get("preview") === "1", from = p.get("from") || "", to = p.get("to") || "";
   useEffect(() => {
-    if (preview || from === "pin" || !walkingGraph) return;
+    if (demo || !walkingGraph) return;
     let current = true;
     walkingGraph().then((graph) => {
-      if (current) setPaths(graph.edges.length ? graph : bundledPaths);
+      if (current) setLivePaths(graph);
     }, () => { if (current) setFailed(true); });
     return () => { current = false; };
-  }, [preview, from, attempt, walkingGraph]);
-  const dest = W.places[to], start = W.places[from];
-  const graph = !preview && paths && dest?.dbId && (start?.dbId || from === "main-gate") && from !== to
-    ? routeBetween(paths, { buildingId: start?.dbId ?? "landmark-entrance-main-gate" }, dest.dbId) : null;
-  const pinRoute = from === "pin" && S.start?.kind === "pin" && S.start.pt ? redLineRouteFromPin(S.start.pt, to) : null;
+  }, [attempt, demo, walkingGraph]);
+  const paths = demo ? bundledPaths : livePaths;
+  const dest = W.places[to], start = W.places[routePlaceId(from)];
+  const point = (from === "pin" || from === "gps") && S.start?.kind === from ? S.start.pt : undefined;
+  const node = paths && point ? snapToNode(paths, geographicPoint(point))?.node : undefined;
+  const origin = { buildingId: start?.dbId as string | undefined, nodeId: node?.id };
+  const destId = dest?.dbId as string | undefined;
+  const samePlace = routePlaceId(from) === routePlaceId(to);
+  const graph = paths && (!demo || !preview && from !== "pin") && destId && !samePlace
+    ? routeBetween(paths, origin, destId) : null;
+  const evidence = paths && !graph ? missingRouteEvidence(paths, origin, destId) : undefined;
+  const allowEstimate = !samePlace && (demo || !walkingGraph || evidence === "missing_coverage") && !failed;
+  const pinRoute = point && (from === "pin" || !demo) && allowEstimate ? redLineRouteFromPin(point, to) : null;
   const sketch = routeFor(from, to);
-  const r = pinRoute || (preview ? sketch : graph && graph.route.coords.length >= 2 ? {
-    from, to, fromLabel: start?.name ?? "Main Gate", toLabel: graph.entrance.name, toShort: graph.entrance.name,
+  const r = graph && graph.route.coords.length >= 2 ? {
+    from, to, fromLabel: point ? S.start?.label : start?.name, toLabel: graph.entrance.name, toShort: graph.entrance.name,
     pts: graph.route.coords.map(campusPoint), verified: true, instructions: walkingInstructions(graph.route),
-  } : paths && !graph ? sketch : null);
+    meters: graph.route.meters, minutes: graph.route.minutes,
+  } : !graph && allowEstimate ? pinRoute ? { ...pinRoute, from, fromLabel: from === "gps" ? "Walkway near your location" : pinRoute.fromLabel } : sketch : null;
   if (r && r.pts.length > 1) return <RouteWalk key={`${preview}:${r.verified}:${from}:${to}`} r={r} />;
   if (!dest) return <MapHome />;
   const query = destinationQuery(p.get("room"), p.get("office"));
   const missingAccess = [from, to].filter((id) => id && !previewAccess[id]?.nodeId).map((id) => id === "main-gate" ? "Main Gate" : W.places[id]?.name ?? id);
   const previewMessage = sketch?.pts.length === 1 ? "Both places share the same estimated walkway access." : `Route preview unavailable. Entrance connection needs a field check${missingAccess.length ? ` for ${missingAccess.join(" and ")}` : ""}.`;
-  const message = from === "pin" ? pinRoute?.pts.length === 1 ? "Your pin is already at the mapped entrance." : "Pick a new start close to a mapped walkway that connects to this destination."
-    : preview && from !== to ? previewMessage : graph?.route.coords.length === 1 ? `Arrive at the shared entrance. ${graph.entrance.name}` : r?.pts.length === 1 ? previewMessage : from === "gps" ? "Walking route unavailable. A walkable connection from this point could not be established. Choose a campus place." : from === to ? "You’re already at this building." : failed ? "Couldn’t load verified walkways." : walkingGraph && !paths ? "Loading verified walkways…" : "Walking route unavailable. No mapped walkway links this start and entrance.";
+  const message = samePlace ? "You’re already at this building." :
+    graph?.route.coords.length === 1 ? `Arrive at the shared entrance. ${graph.entrance.name}` :
+    failed ? "Couldn’t load verified walkways." : walkingGraph && !paths ? "Loading verified walkways…" :
+    evidence === "restricted" && !demo ? "Walking route unavailable because of known walkway restrictions." :
+    evidence === "disconnected" && !demo ? "Walking route unavailable. The verified walkways are disconnected between these locations." :
+    from === "pin" ? pinRoute?.pts.length === 1 ? "Your pin is already at the mapped entrance." : "Pick a new start close to a mapped walkway that connects to this destination." :
+    from === "gps" ? "Walking route unavailable. A walkable connection from this point could not be established. Choose a campus place." :
+    preview || r?.pts.length === 1 ? previewMessage : "Walking route unavailable. No mapped walkway links this start and entrance.";
   return <section className={`view${S.signed ? " has-tabs" : ""}`}>
     <div className="map-wrap"><CampusMap focus={dest.shape} sel={dest.shape} start={from === "gps" || from === "pin" ? { pt: startPt(S) } : undefined} /></div>
     <div className="map-top"><BackPill to={`/map/place/${to}?settled=1${query}`} label={dest.name} /></div>
@@ -614,7 +634,6 @@ export function RouteView() {
       {failed && <button className="btn outline" onClick={() => { setFailed(false); retry((n) => n + 1); }}>Retry</button>}
       {from === "pin" && <Link className="btn outline" to={`/map/pin?for=${enc(to)}${query}`}>Pick start on map</Link>}
       <RouteChoices from={from} to={to} query={query} preview={preview} />
-      {!preview && sketch && <Link className="btn outline" to={`${routeHref(from, to, p.get("room"), p.get("office"))}&preview=1`}>Open route preview</Link>}
       <Link className="btn primary" to={`/map/place/${to}?settled=1${query || (dest.floors.length ? `&floor=${dest.floors[0]}` : "")}`}>{query ? "View destination details" : "View building"}</Link>
     </div>{S.signed && <Tabs on="Map" />}</section>;
 }
@@ -721,6 +740,7 @@ function RouteWalk({ r }: { r: any }) {
           <div className="ft-col"><span className="label">TO</span><span className="h3"><i className="dot-end" aria-hidden="true" />{r.toLabel}</span></div></div>
         <RouteChoices from={r.from} to={r.to} query={query} preview={preview} />
         <p className="route-status" role="status" aria-live="polite">{msg}</p>
+        {r.meters !== undefined && <p className="small">{r.verified ? "Walkway distance" : "Estimated walkway distance"} · {Math.round(r.meters)} m · about {r.minutes} min</p>}
         <details className="route-steps"><summary>Walking steps</summary>
           <ol><li>Start at {r.fromLabel}</li>{(r.instructions ?? Array.from({ length: g.turns }, (_, i) => turnInstruction(g, i))).map((step: string, i: number) => <li key={i}>{step}</li>)}<li>Arrive at {r.toLabel}</li></ol>
         </details>

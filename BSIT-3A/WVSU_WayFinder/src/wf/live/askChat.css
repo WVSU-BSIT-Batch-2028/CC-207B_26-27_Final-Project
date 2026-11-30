@@ -119,3 +119,37 @@
 @media (prefers-reduced-motion: reduce) {
   .ask-sheet.live-chat, .live-chat-loading span { animation: none; }
 }
+.live-chat-nav {
+  display: grid;
+  gap: 3px;
+  padding: 8px 10px;
+  border: 1px solid var(--gold-line, #e5d4a8);
+  border-radius: 12px;
+  background: var(--cream);
+}
+
+.live-chat-nav-actions, .live-chat-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+}
+
+.live-chat-nav-primary {
+  justify-self: start;
+  margin-top: 4px;
+  white-space: normal;
+  text-align: center;
+}
+
+.live-chat-nav-secondary {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--navy);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.live-chat-attribution { font-size: 12px; color: var(--body); }

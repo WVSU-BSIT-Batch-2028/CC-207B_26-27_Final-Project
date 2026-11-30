@@ -1,4 +1,4 @@
-import { isLang, isObject, readContext, type Citation, type ConversationContext, type GuideAnswer, type LanguageChoice } from "../../supabase/functions/ai-guide/logic";
+import { clarificationContext, isLang, isObject, readClarification, readContext, readNavigation, type Citation, type ConversationContext, type GuideAnswer, type LanguageChoice } from "../../supabase/functions/ai-guide/logic";
 import { functionsUrl, isLiveConfigured, publishableKey } from "./data/live";
 
 export type GuideResult = GuideAnswer & { retryAfter?: number };
@@ -52,15 +52,25 @@ export async function requestGuide(q: string, lang: LanguageChoice, {
       || citations.length > 3 || body.grounded !== (citations.length > 0))) throw new GuideUnavailable("bad-response");
     const answerMode = body.answerMode === "records" || body.answerMode === "ai" ? body.answerMode : undefined;
     const reason = body.fallbackReason;
-    const nextContext = readContext(body.context);
+    const navigation = readNavigation(body.navigation);
+    const safeNavigation = navigation && (navigation.destination.kind === "map" ||
+      grounded && citations.some(({ type, id }) => type === "place" && id === navigation.destination.id)) ? navigation : undefined;
+    const clarification = readClarification(body.clarification);
+    const nextContext = readContext(isObject(body.context) ? {
+      ...body.context,
+      ...(safeNavigation && { navigation: { destination: safeNavigation.destination, origin: safeNavigation.origin } }),
+      ...(clarification && { clarification: clarificationContext(clarification) }),
+    } : body.context);
+    const safeContext = nextContext && nextContext.refs.every((ref) =>
+      citations.some(({ type, id }) => type === ref.type && id === ref.id)) ? nextContext : undefined;
     const fallbackReason = answerMode === "records" && (reason === "provider_timeout" || reason === "provider_unavailable"
       || reason === "invalid_output" || reason === "rate_limited") ? reason : undefined;
     return {
       answer: body.answer, lang: isLang(body.lang) ? body.lang : lang === "auto" ? "en" : lang,
       citations: grounded ? citations : [], grounded,
-      ...(grounded && nextContext && nextContext.refs.every((ref) =>
-        citations.some(({ type, id }) => type === ref.type && id === ref.id)) &&
-        { context: { ...nextContext, ...(isLang(body.lang) && { lang: body.lang }) } }),
+      ...(safeNavigation && { navigation: safeNavigation }),
+      ...(safeContext?.clarification && { clarification }),
+      ...(safeContext && { context: { ...safeContext, ...(isLang(body.lang) && { lang: body.lang }) } }),
       ...(answerMode && { answerMode }), ...(fallbackReason && { fallbackReason }),
       ...(fallbackReason === "rate_limited" && { retryAfter: cooldownSeconds(res) }),
     };

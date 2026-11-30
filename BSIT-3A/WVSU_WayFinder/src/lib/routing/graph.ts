@@ -103,6 +103,20 @@ export function routeBetween(paths: CampusPaths, from: { buildingId?: string; no
   return best;
 }
 
+/** An estimated trail cannot establish that it avoids restrictions on a separate graph. */
+export function missingRouteEvidence(paths: CampusPaths, from: { buildingId?: string; nodeId?: string }, toBuildingId?: string) {
+  const nodes = new Set(paths.nodes.map(({ id }) => id));
+  const covered = (id?: string) => entrancesOf(paths, id ?? "").some(({ nodeId }) => nodes.has(nodeId!));
+  const bothCovered = paths.edges.length > 0 &&
+    (from.nodeId && nodes.has(from.nodeId) || covered(from.buildingId)) && covered(toBuildingId);
+  if (paths.edges.some(({ access }) => access && access !== "both")) {
+    if (!bothCovered || routeBetween({ ...paths, edges: paths.edges.map((edge) => ({ ...edge, access: "both" })) }, from, toBuildingId!)) {
+      return "restricted";
+    }
+  }
+  return bothCovered ? "disconnected" : "missing_coverage";
+}
+
 /** Turns derived from surveyed route geometry, omitting minor bearing changes. */
 export function walkingTurns(coords: [number, number][]) {
   return coords.slice(1, -1).flatMap(([lng, lat], offset) => {

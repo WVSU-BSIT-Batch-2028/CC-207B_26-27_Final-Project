@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { createGuideHandler, MODEL } from "./handler";
+import { clarificationContext, readClarification, readNavigation } from "./logic";
 
 const config = { supabaseUrl: "https://wayfinder.example.test", publicKeys: ["legacy-public", "sb_publishable_new"], geminiKey: "fake-server-key" };
 const headers = { apikey: "sb_publishable_new", "Content-Type": "application/json" };
@@ -55,6 +56,149 @@ const lastTiming = () => JSON.parse(vi.mocked(console.info).mock.calls.at(-1)![0
 describe("AI Guide Edge handler", () => {
   beforeEach(() => { vi.spyOn(console, "info").mockImplementation(() => {}); });
   afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
+
+  it.each([true, false])("handles the Hometel follow-up without Gemini (same building: %s)", async (sameBuilding) => {
+    const campus = [...places,
+      { id: "cict", kind: "building", name: "CICT Building", status: "verified" },
+      { id: "ict-301", kind: "room", name: "LABORATORY ROOM 301", room_code: "ICT301", floor: 3, parent_id: "cict", status: "verified" },
+      { id: "hometel", kind: "building", name: "Hometel (Student Center)", short_name: "Hometel", status: "verified" },
+      { id: "hometel-office", kind: "office", name: "Hometel Office", short_name: "Hometel", parent_id: sameBuilding ? "hometel" : "admin", status: "verified" },
+    ];
+    const provider = vi.fn(() => json({}, 503));
+    let time = 0;
+    const handle = createGuideHandler(config, fixture(provider, campus), () => time);
+    const ask = async (q: string, previous?: { clarification?: unknown; navigation?: unknown; context?: object }) => {
+      const choice = readClarification(previous?.clarification);
+      const nav = readNavigation(previous?.navigation);
+      const context = previous && { ...previous.context,
+        ...(choice && { clarification: clarificationContext(choice) }),
+        ...(nav && { navigation: { destination: nav.destination, origin: nav.origin } }),
+      };
+      return (await handle(post(q, undefined, context))).json();
+    };
+    const found = await ask("Where is ICT301?");
+    expect(found.answer).toContain("Laboratory Room 301");
+    expect(found.citations[0].label).toBe("LABORATORY ROOM 301");
+    const start = await ask("How do I get there?", found);
+    const gate = await ask("From Main Gate.", start);
+    const hometel = await ask("What about from Hometel?", gate);
+    if (sameBuilding) {
+      expect(hometel.clarification).toBeUndefined();
+      expect(hometel.navigation.origin.id).toBe("hometel");
+    } else {
+      expect(hometel.answer).toContain("Which starting location did you mean?");
+      expect(hometel.clarification).toMatchObject({ target: "origin", destination: { id: "ict-301" },
+        options: [{ ref: { id: "hometel" } }, { ref: { id: "hometel-office" } }] });
+      expect(hometel.context).toEqual({ intent: "location", choices: false, refs: [{ type: "place", id: "ict-301" }] });
+      expect((await ask("Take me to Registrar from Main Gate", hometel)).navigation).toMatchObject({
+        destination: { id: "registrar" }, origin: { id: "main-gate" },
+      });
+      expect((await ask("1", hometel)).navigation.origin.id).toBe("hometel");
+    }
+    const selected = await ask("The Hometel (Student Center)", hometel);
+    expect(selected).toMatchObject({ answerMode: "records", navigation: {
+      destination: { id: "ict-301" }, origin: { id: "hometel" },
+    } });
+    expect(selected.fallbackReason).toBeUndefined();
+    if (!sameBuilding) {
+      campus.splice(campus.findIndex(({ id }) => id === "hometel"), 1);
+      time += 31000;
+      const expired = await ask("1", hometel);
+      expect(expired.answer).toContain("records for those choices changed");
+      expect(expired.navigation).toMatchObject({ destination: { id: "ict-301" }, actions: expect.arrayContaining(["choose_start"]) });
+      expect(expired.navigation.origin).toBeUndefined();
+    }
+    expect(provider).not.toHaveBeenCalled();
+  });
+
+  it("retains an explicit origin through a destination choice", async () => {
+    const handle = createGuideHandler(config, fixture());
+    const answer = await (await handle(post("Walk to Records Office from Main Gate"))).json();
+    const pending = readClarification(answer.clarification)!;
+    expect(pending).toMatchObject({ target: "destination", origin: { kind: "map", id: "main-gate" } });
+    const chosen = await (await handle(post("The Records Office (Administration Building)", undefined,
+      { ...answer.context, clarification: clarificationContext(pending) }))).json();
+    expect(chosen.navigation).toMatchObject({ destination: { id: "records-a" }, origin: { id: "main-gate" } });
+    const forged = readClarification({ ...answer.clarification, options: [
+      answer.clarification.options[0], { ref: { kind: "map", id: "invented" }, label: "Invented gate" },
+    ] });
+    expect(forged).toBeUndefined();
+  });
+
+  it("resolves multilingual directions, keeps the exact destination through origin changes, and works during a provider outage", async () => {
+    const provider = vi.fn(() => json({}, 503));
+    const campus = [...places,
+      { id: "bldg-cict-building", kind: "building", name: "CICT Building", short_name: "CICT", status: "verified" },
+      { id: "bldg-hometel", kind: "building", name: "Hometel", status: "verified" },
+      { id: "college-cict", kind: "college", name: "College of Information and Communications Technology", short_name: "CICT", status: "verified" },
+      { id: "room-cict-building-f3-ict301", kind: "room", name: "ICT 301", room_code: "ICT301", floor: 3,
+        parent_id: "bldg-cict-building", status: "verified" },
+    ];
+    const handle = createGuideHandler(config, fixture(provider, campus));
+    const ask = async (q: string, context?: unknown) => (await handle(post(q, undefined, context))).json();
+    const next = (answer: { context: object; navigation: { destination: unknown; origin?: unknown } }) => ({
+      ...answer.context, navigation: { destination: answer.navigation.destination, origin: answer.navigation.origin },
+    });
+    const location = await ask("Where is ICT301?");
+    const destination = { kind: "place", id: "room-cict-building-f3-ict301" };
+    expect(location.navigation).toMatchObject({ destination, buildingId: "bldg-cict-building", roomCode: "ICT301", floor: 3 });
+    expect(Object.keys(location.context).sort()).toEqual(["choices", "intent", "refs"]);
+    const walk = await ask("How do I get there?", next(location));
+    expect(walk.navigation.actions).toEqual(["details", "choose_start", "current_location", "floor_plan"]);
+    const gate = await ask("From Main Gate.", next(walk));
+    expect(gate.navigation).toMatchObject({ destination, origin: { kind: "map", id: "main-gate" }, originLabel: "Main Gate" });
+    expect(gate.citations).toHaveLength(1);
+    const hometel = await ask("What about from Hometel?", next(gate));
+    expect(hometel.navigation).toMatchObject({ destination, origin: { kind: "place", id: "bldg-hometel" } });
+    expect(hometel.navigation.actions).toContain("change_start");
+    const metrics = await ask("How far is it?", next(hometel));
+    expect(metrics.navigation.origin.id).toBe("bldg-hometel");
+    expect(metrics.answer).toContain("The map calculates distance");
+    expect(metrics.answer).not.toMatch(/\d+ (m|min)/);
+    const current = await ask("How do I get there from my current location?", next(gate));
+    expect(current.navigation.origin).toEqual({ kind: "current" });
+    expect(current.navigation.actions).not.toContain("directions");
+    expect((await ask("From my chosen starting point", next(current))).navigation.origin).toEqual({ kind: "selected" });
+    expect(await ask("How do I get from Main Gate to ICT301?")).toMatchObject({ navigation: gate.navigation });
+    expect(await ask("Paano pumunta sa Registrar mula sa Main Gate?", next(hometel))).toMatchObject({
+      lang: "tl", navigation: { destination: { id: "registrar" }, buildingId: "admin", indoorKind: "office", origin: { id: "main-gate" } },
+    });
+    expect(await ask("Paano magkadto sa Registrar halin sa CICT?")).toMatchObject({ lang: "hil",
+      navigation: { destination: { id: "registrar" }, origin: { id: "bldg-cict-building" } } });
+    expect(await ask("Diin dampi ang ICT301?")).toMatchObject({ lang: "hil", navigation: { destination } });
+    const college = await ask("Take me to the College of Information and Communications Technology");
+    expect(college.citations).toMatchObject([{ id: "college-cict" }]);
+    expect(college.navigation).toBeUndefined();
+    expect(await ask("Take me to ICT302")).toMatchObject({ grounded: false, citations: [] });
+    expect((await ask("Take me there", { ...location.context, navigation: { destination: { kind: "map", id: "fake-gate" } } })).navigation).toBeUndefined();
+    expect((await ask("Take me to Records Office")).context.choices).toBe(true);
+    expect((await ask("Take me to ICT301 from Nowhere")).answer).toMatch(/couldn’t confirm that starting location/);
+    const mapOnly = await ask("Where is Main Gate?");
+    expect(mapOnly).toMatchObject({ grounded: false, citations: [], context: { refs: [] }, navigation: { destination: { kind: "map", id: "main-gate" } } });
+    expect((await ask("Take me there", next(mapOnly))).navigation.destination.id).toBe("main-gate");
+    expect(provider).not.toHaveBeenCalled();
+    expect(await ask("How do I request a transcript?")).toMatchObject({ fallbackReason: "provider_unavailable", grounded: true });
+    expect(provider).toHaveBeenCalledOnce();
+  });
+
+  it("rejects unapproved navigation values and never forwards model actions", async () => {
+    const valid = { version: 1, destination: { kind: "map", id: "main-gate" }, destinationLabel: "Main Gate", actions: ["details"] };
+    expect(readNavigation(valid)).toEqual(valid);
+    for (const invalid of [
+      { ...valid, destination: { kind: "map", id: "invented" } },
+      { ...valid, destination: { kind: "place", id: "https://elsewhere.example/" } },
+      { ...valid, actions: ["directions"] },
+      { ...valid, actions: ["execute"] },
+      { ...valid, url: "https://elsewhere.example/" },
+      { ...valid, origin: { kind: "current", lng: 122.56 } },
+    ]) expect(readNavigation(invalid)).toBeUndefined();
+    const handle = createGuideHandler(config, fixture(() => reply({
+      refs: ["987"], answer: ["An invented source"], navigation: valid,
+    })));
+    expect(await (await handle(post("How do I request a transcript?"))).json()).toMatchObject({ fallbackReason: "invalid_output" });
+    expect((await (await handle(post("How do I request a transcript?"))).json()).navigation).toBeUndefined();
+    expect(await (await handle(post("Directions from 10.713, 122.56 to Registrar"))).json()).toEqual({ error: "private_question" });
+  });
 
   it("distinguishes academic colleges from their mapped buildings and scopes duplicate room numbers by verified parent IDs", async () => {
     const campus = [

@@ -221,6 +221,25 @@ WalkNode? snapToNode(CampusPaths p, double lng, double lat) {
   return best;
 }
 
+enum MissingRouteEvidence { missingCoverage, restrictions, disconnected }
+
+MissingRouteEvidence missingRouteEvidence(CampusPaths paths, {String? fromBuildingId, String? fromNodeId, String? toBuildingId}) {
+  final nodes = paths.nodes.map((node) => node.id).toSet();
+  bool covered(String? id) => entrancesOf(paths, id ?? '').any((entry) => nodes.contains(entry.nodeId));
+  final bothCovered = paths.edges.isNotEmpty &&
+      (nodes.contains(fromNodeId) || covered(fromBuildingId)) && covered(toBuildingId);
+  if (paths.edges.any((edge) => edge.access != null && edge.access != 'both')) {
+    if (!bothCovered) return MissingRouteEvidence.restrictions;
+    final undirected = CampusPaths(paths.entrances, paths.nodes, [
+      for (final edge in paths.edges) WalkEdge(edge.id, edge.from, edge.to, edge.lengthM),
+    ], paths.floorPlans);
+    if (routeBetween(undirected, fromBuildingId: fromBuildingId, fromNodeId: fromNodeId, toBuildingId: toBuildingId!) != null) {
+      return MissingRouteEvidence.restrictions;
+    }
+  }
+  return bothCovered ? MissingRouteEvidence.disconnected : MissingRouteEvidence.missingCoverage;
+}
+
 // ---- repositories ----------------------------------------------------------------------------
 abstract class CampusRepository {
   bool get isDemo;

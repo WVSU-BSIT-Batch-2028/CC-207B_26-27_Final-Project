@@ -33,6 +33,110 @@ async function open(fetcher: typeof fetch, path = "/ask") {
 }
 
 describe("Live Ask WayFinder", () => {
+  const navigation = {
+    version: 1, destination: { kind: "place", id: example.citations[0].id }, destinationLabel: "QH 1",
+    buildingId: "bldg-quezon-hall", buildingLabel: "Quezon Hall", indoorKind: "room", roomCode: "QH1", floor: 1,
+    origin: { kind: "map", id: "main-gate" }, originLabel: "Main Gate",
+    actions: ["details", "directions", "change_start", "current_location", "floor_plan"],
+  };
+  const navigationFetch = (payload: unknown = navigation) => vi.fn<typeof fetch>(async (url) =>
+    response(String(url).includes("/ai-guide") ? { ...example, lang: "en", answer: "Check the route on the map.", navigation: payload,
+      context: { intent: "location", choices: false, refs: [{ type: "place", id: example.citations[0].id }] },
+    } : []));
+
+  it.each([
+    ["Open Navigation", /Follows the red-line map/],
+    ["Change Starting Location", "Choose a starting point"],
+    ["View Floor Plan", /is outlined in gold/],
+  ])("opens %s with the exact Guide room", async (action, result) => {
+    const sheet = await open(navigationFetch());
+    const user = userEvent.setup();
+    await user.click(sheet.getByRole("button", { name: "Where is QH 1?" }));
+    expect(await sheet.findByText("From Main Gate")).toBeVisible();
+    await user.click(sheet.getByRole("link", { name: action }));
+    expect(await screen.findByText(result)).toBeVisible();
+    expect(screen.getAllByText(/QH 1/).some((element) => element.textContent?.includes("QH 1"))).toBe(true);
+    expect(screen.queryByRole("dialog", { name: "Ask WayFinder" })).not.toBeInTheDocument();
+  });
+
+  it("requests location only after the GPS action and keeps manual selection available on denial", async () => {
+    const locate = vi.fn((_ok: unknown, fail: (error: { code: number }) => void) => fail({ code: 1 }));
+    vi.stubGlobal("isSecureContext", true);
+    const prior = Object.getOwnPropertyDescriptor(navigator, "geolocation");
+    Object.defineProperty(navigator, "geolocation", { configurable: true, value: { getCurrentPosition: locate } });
+    try {
+      const fetcher = navigationFetch();
+      const sheet = await open(fetcher);
+      const user = userEvent.setup();
+      await user.click(sheet.getByRole("button", { name: "Where is QH 1?" }));
+      const gps = await sheet.findByRole("link", { name: "Use My Location" });
+      expect(locate).not.toHaveBeenCalled();
+      await user.click(gps);
+      expect(await screen.findByText("You didn’t allow location access.")).toBeVisible();
+      expect(locate).toHaveBeenCalledTimes(1);
+      expect(screen.getByRole("button", { name: /Choose a campus place/ })).toBeVisible();
+      expect(fetcher).toHaveBeenCalledTimes(1);
+    } finally {
+      if (prior) Object.defineProperty(navigator, "geolocation", prior);
+      else Reflect.deleteProperty(navigator, "geolocation");
+    }
+  });
+
+  it("drops an action whose approved destination cannot be matched to the app catalog", async () => {
+    const sheet = await open(navigationFetch({ ...navigation, buildingId: "invented-building" }));
+    await userEvent.click(sheet.getByRole("button", { name: "Where is QH 1?" }));
+    expect(await sheet.findByText("Check the route on the map.")).toBeVisible();
+    expect(sheet.queryByRole("link", { name: "Open Navigation" })).not.toBeInTheDocument();
+  });
+
+  it("carries public navigation refs on the next request with a legacy-shaped response context", async () => {
+    const fetcher = navigationFetch();
+    const sheet = await open(fetcher);
+    const user = userEvent.setup();
+    await user.click(sheet.getByRole("button", { name: "Where is QH 1?" }));
+    await sheet.findByText("From Main Gate");
+    await user.type(sheet.getByRole("textbox", { name: "Campus question" }), "How far is it?{Enter}");
+    expect(JSON.parse(String(fetcher.mock.calls[1][1]?.body))).toMatchObject({
+      q: "How far is it?", context: { navigation: { destination: navigation.destination, origin: navigation.origin } },
+    });
+  });
+
+  it("submits a clarification choice and keeps the resulting navigation card compact", async () => {
+    const context = { intent: "location", choices: false, refs: [{ type: "place", id: navigation.destination.id }] };
+    const hometel = { kind: "place", id: "bldg-hometel" };
+    const fetcher = vi.fn<typeof fetch>(async (url, args) => {
+      if (!String(url).includes("/ai-guide")) return response([]);
+      const request = JSON.parse(String(args?.body));
+      if (request.q === "1") {
+        expect(request.context.clarification).toMatchObject({ target: "origin", destination: navigation.destination,
+          candidates: [hometel, { kind: "place", id: "office-hometel" }] });
+        return response({ ...example, lang: "en", context, answer: "You can check the walk on the map.",
+          citations: [example.citations[0]], navigation: { ...navigation, origin: hometel, originLabel: "Hometel (Student Center)" } });
+      }
+      return response({ ...example, lang: "en", citations: [example.citations[0]], context,
+        answer: "Which starting location did you mean?\nHometel (Student Center) · Hometel Office",
+        clarification: { version: 1, target: "origin", destination: navigation.destination, options: [
+          { ref: hometel, label: "Hometel (Student Center)" },
+          { ref: { kind: "place", id: "office-hometel" }, label: "Hometel Office" },
+        ] },
+      });
+    });
+    const sheet = await open(fetcher);
+    const user = userEvent.setup();
+    await user.click(sheet.getByRole("button", { name: "Where is QH 1?" }));
+    const choice = await sheet.findByRole("button", { name: "Hometel (Student Center)" });
+    await user.click(choice);
+    const primary = await sheet.findByRole("link", { name: "Open Navigation" });
+    expect(primary).toHaveClass("primary");
+    expect(primary).toHaveAttribute("href", "/map/route?from=hometel&to=quezon-hall&room=room-quezon-hall-f1-qh1");
+    const latest = within(primary.closest("article")!);
+    expect(latest.getByText("Verified campus record")).toBeVisible();
+    expect(latest.queryByRole("link", { name: "QH 1" })).not.toBeInTheDocument();
+    expect(latest.getByRole("link", { name: "View Floor Plan" })).toHaveClass("live-chat-nav-secondary");
+    expect(choice).toBeDisabled();
+    expect(sheet.getByRole("textbox", { name: "Campus question" })).toBeVisible();
+  });
+
   it("loads the Edge answer in the chosen language and links matching citations", async () => {
     const timeout = vi.spyOn(AbortSignal, "timeout");
     let finish!: (value: Response) => void;

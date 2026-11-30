@@ -260,7 +260,7 @@ void main() {
     await t.tap(find.text('College of Dentistry'));
     await t.pumpAndSettle();
     expect(find.text('QH 1'), findsOneWidget);
-    expect(find.text('Walking route along verified walkways'), findsOneWidget);
+    expect(find.textContaining('Follows the red-line map'), findsOneWidget);
   });
   testWidgets('snaps a dropped pin to a red walkway and preserves the destination room', (t) async {
     final data = await open(t, '/map/pin?for=quezon-hall&room=QH%201', mode: AppMode.live);

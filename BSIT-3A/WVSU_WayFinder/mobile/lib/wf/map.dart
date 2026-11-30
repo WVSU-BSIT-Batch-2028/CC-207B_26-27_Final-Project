@@ -6,7 +6,7 @@ import 'package:go_router/go_router.dart';
 
 import 'core.dart';
 import 'map_catalog.dart';
-import '../data/campus.dart' show CampusPaths, routeBetween, walkingInstructions;
+import '../data/campus.dart' show CampusPaths, MissingRouteEvidence, missingRouteEvidence, routeBetween, snapToNode, walkingInstructions;
 import '../data/location_service.dart';
 import 'directory.dart' show procStops, nextOf, stopState, shortOf;
 import 'ui.dart';
@@ -318,17 +318,48 @@ class _OutlineP extends CustomPainter {
 }
 
 /* ---------- 23 start picker ---------- */
-class StartScreen extends StatefulWidget { const StartScreen({super.key, required this.qp}); final Map<String, String> qp; @override State<StartScreen> createState() => _StartState(); }
+class StartScreen extends StatefulWidget { const StartScreen({super.key, required this.qp, this.requestLocation = false}); final Map<String, String> qp; final bool requestLocation; @override State<StartScreen> createState() => _StartState(); }
 class _StartState extends State<StartScreen> {
   late bool open = widget.qp['places'] == '1';
   String placeSearch = '';
   String? locationStatus;
   int locationRequest = 0;
   @override
+  void initState() {
+    super.initState();
+    if (widget.requestLocation) WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) locate();
+    });
+  }
+
+  String get forId => widget.qp['for'] ?? 'quezon-hall';
+  String get destination => _destination(widget.qp['room'], widget.qp['office']);
+
+  void pick(Start start) {
+    locationRequest++;
+    final state = context.wf;
+    state.update(() { state.start = start; });
+    context.replace(_routeHref(start.id ?? start.kind, forId, destination));
+  }
+
+  Future<void> locate() async {
+    final data = context.wf.data;
+    if (!data.places.containsKey(forId)) return;
+    final request = ++locationRequest;
+    setState(() => locationStatus = 'Finding your location…');
+    final result = await GeolocatorLocationService().current();
+    if (!mounted || request != locationRequest) return;
+    final fix = result.fix;
+    if (fix == null) { setState(() => locationStatus = describeFailure(result.failure!)); return; }
+    if (fix.accuracyMeters > 50) { setState(() => locationStatus = 'Location accuracy is too low. Choose a campus place or pick on the map.'); return; }
+    pick(Start('gps', 'Your location · ±${fix.accuracyMeters.round()} m', pt: data.catalog.point(fix.lng, fix.lat)));
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final s = context.wf, d = s.data, forId = widget.qp['for'] ?? 'quezon-hall', pl = d.places[forId] as Map?, room = widget.qp['room'], oid = widget.qp['office'];
+    final s = context.wf, d = s.data, pl = d.places[forId] as Map?, room = widget.qp['room'];
     if (pl == null) return const MapHomeScreen();
-    final destination = _destination(room, oid), ret = '/map/place/$forId?settled=1$destination';
+    final ret = '/map/place/$forId?settled=1$destination';
     final record = resolveRoom(pl, room), title = room == null ? pl['name'] as String : '${record == null ? room : roomTitle(record)} · ${pl['name']}';
     final starts = [...d.starts, for (final b in d.places.entries)
       if (!d.starts.any((s) => s['id'] == b.key)) {'id': b.key, 'label': b.value['name'], 'shape': b.value['shape']}]
@@ -337,21 +368,6 @@ class _StartState extends State<StartScreen> {
     final matches = starts.where((st) => [
       st['label'], st['shape'], ...(d.places[st['id']]?['aka'] as List? ?? []),
     ].whereType<String>().any((name) => normalizePlace(name).contains(needle)));
-    void pick(Start st) {
-      locationRequest++;
-      s.update(() { s.start = st; });
-      context.replace(_routeHref(st.id ?? st.kind, forId, destination));
-    }
-    Future<void> locate() async {
-      final request = ++locationRequest;
-      setState(() => locationStatus = 'Finding your location…');
-      final result = await GeolocatorLocationService().current();
-      if (!mounted || !context.mounted || request != locationRequest) return;
-      final fix = result.fix;
-      if (fix == null) { setState(() => locationStatus = describeFailure(result.failure!)); return; }
-      if (fix.accuracyMeters > 50) { setState(() => locationStatus = 'Location accuracy is too low. Choose a campus place or pick on the map.'); return; }
-      pick(Start('gps', 'Your location · ±${fix.accuracyMeters.round()} m', pt: d.catalog.point(fix.lng, fix.lat)));
-    }
     return Screen(tab: s.signed ? Tab4.map : null, child: LayoutBuilder(builder: (_, bounds) => Stack(children: [
       Positioned.fill(child: CampusMap(focus: pl['shape'] as String?, sel: pl['shape'] as String?)),
       Positioned.fill(child: GestureDetector(onTap: () => context.replace(ret), child: const ColoredBox(color: Color(0x6B131728)))),
@@ -447,7 +463,7 @@ class _RouteScreenState extends State<RouteScreen> {
   void initState() {
     super.initState();
     loadGraph = context.wfr.services.walkingGraph;
-    if (widget.qp['preview'] != '1' && widget.qp['from'] != 'pin') loading = loadGraph?.call();
+    loading = loadGraph?.call();
   }
 
   @override
@@ -457,31 +473,44 @@ class _RouteScreenState extends State<RouteScreen> {
     final swap = _swappedRoute(d, from, to, preview);
     if (dest == null) return const MapHomeScreen();
     return FutureBuilder<CampusPaths>(future: loading, builder: (_, snapshot) {
-      final livePaths = snapshot.data;
-      final paths = loading == null || livePaths?.edges.isEmpty == true ? d.catalog.paths : livePaths;
-      final startId = start?['dbId'] as String? ?? (from == 'main-gate' ? 'landmark-entrance-main-gate' : null);
+      final paths = s.demo ? d.catalog.paths : snapshot.data;
+      final startId = start?['dbId'] as String?;
       final destId = dest['dbId'] as String?;
-      final result = !preview && paths != null && startId != null && destId != null && from != to
-          ? routeBetween(paths, fromBuildingId: startId, toBuildingId: destId) : null;
-      final pin = s.start?.kind == 'pin' ? s.start?.pt : null;
-      final pinRoute = from == 'pin' && pin != null ? d.mappedWalkways.routeFromPin(pin, to) : null;
+      final samePlace = _routePlaceId(from) == _routePlaceId(to);
+      final point = (from == 'pin' || from == 'gps') && s.start?.kind == from ? s.start?.pt : null;
+      final coords = point == null ? null : d.catalog.geographicPoint(point);
+      final node = paths == null || coords == null ? null : snapToNode(paths, coords.$1, coords.$2);
+      final result = paths != null && (!s.demo || !preview && from != 'pin') && destId != null && !samePlace
+          ? routeBetween(paths, fromBuildingId: startId, fromNodeId: node?.id, toBuildingId: destId) : null;
+      final evidence = paths == null || result != null ? null :
+        missingRouteEvidence(paths, fromBuildingId: startId, fromNodeId: node?.id, toBuildingId: destId);
+      final allowEstimate = !samePlace && (s.demo || loadGraph == null || evidence == MissingRouteEvidence.missingCoverage) && !snapshot.hasError;
+      final pinRoute = point != null && (from == 'pin' || !s.demo) && allowEstimate ? d.mappedWalkways.routeFromPin(point, to) : null;
       final sketch = d.routeFor(from, to);
-      final r = pinRoute ?? (preview ? sketch : result != null && result.route.points.length >= 2 ? {
-        'from': from, 'to': to, 'fromLabel': start?['name'] ?? 'Main Gate', 'toLabel': result.entrance.name, 'toShort': result.entrance.name,
+      final r = result != null && result.route.points.length >= 2 ? {
+        'from': from, 'to': to, 'fromLabel': point == null ? (start?['name'] ?? 'Campus start') : s.start!.label, 'toLabel': result.entrance.name, 'toShort': result.entrance.name,
         'pts': result.route.points.map((p) { final o = d.catalog.point(p.$1, p.$2); return [o.dx, o.dy]; }).toList(), 'verified': true, 'instructions': walkingInstructions(result.route).toList(),
-      } : paths != null && result == null ? sketch : null);
+        'meters': result.route.meters, 'minutes': result.route.minutes,
+      } : result == null && allowEstimate ? pinRoute == null ? sketch : {
+        ...pinRoute, 'from': from, if (from == 'gps') 'fromLabel': 'Walkway near your location',
+      } : null;
       if (r != null && (r['pts'] as List).length > 1) return _RouteWalk(key: ValueKey((preview, r['verified'], from, to)), qp: qp, route: r);
       final query = _destination(qp['room'], qp['office']), details = '/map/place/$to?settled=1$query';
       final missing = [from, to].where((id) => id.isNotEmpty && d.previewAccess[id]?['nodeId'] == null)
           .map((id) => d.places[id]?['name'] ?? id).join(' and ');
       final previewMessage = (sketch?['pts'] as List?)?.length == 1 ? 'Both places share the same estimated walkway access.'
           : 'Route preview unavailable. Entrance connection needs a field check${missing.isEmpty ? '' : ' for $missing'}.';
-      final message = from == 'pin' && (pinRoute?['pts'] as List?)?.length == 1 ? 'Your pin is already at the mapped entrance.'
+      final message = samePlace ? 'Your starting point is already at this destination.'
+          : result?.route.points.length == 1 ? 'Arrive at the shared entrance. ${result!.entrance.name}'
+          : snapshot.hasError ? 'Couldn’t load verified walkways.'
+          : loading != null && paths == null ? 'Loading verified walkways…'
+          : !s.demo && evidence == MissingRouteEvidence.restrictions ? 'Walking route unavailable because of known walkway restrictions.'
+          : !s.demo && evidence == MissingRouteEvidence.disconnected ? 'Walking route unavailable. The verified walkways are disconnected between these locations.'
+          : from == 'pin' && (pinRoute?['pts'] as List?)?.length == 1 ? 'Your pin is already at the mapped entrance.'
           : from == 'pin' ? 'Pick a new start close to a mapped walkway that connects to this destination.'
-          : preview && from != to ? previewMessage : result?.route.points.length == 1 ? 'Arrive at the shared entrance. ${result!.entrance.name}' : (r?['pts'] as List?)?.length == 1 ? previewMessage : from == 'gps'
+          : from == 'gps'
           ? 'Walking route unavailable. A walkable connection from this point could not be established. Choose a campus place.'
-          : _routePlaceId(from) == _routePlaceId(to) ? 'Your starting point is already at this destination.' : snapshot.hasError ? 'Couldn’t load verified walkways.'
-          : paths == null ? 'Loading verified walkways…' : 'Walking route unavailable. No mapped walkway links this start and entrance.';
+          : preview || (r?['pts'] as List?)?.length == 1 ? previewMessage : 'Walking route unavailable. No mapped walkway links this start and entrance.';
       return _MapFrame(map: CampusMap(focus: dest['shape'] as String?, sel: dest['shape'] as String?,
         startPt: from == 'pin' || from == 'gps' ? _startPt(context.wf) : null),
         top: Row(children: [Expanded(child: backPill(context, dest['name'] as String, to: details))]),
@@ -492,8 +521,6 @@ class _RouteScreenState extends State<RouteScreen> {
           Btn('Change start', kind: BK.outline, to: '/map/start?for=$to$query'),
           Btn('Change destination', kind: BK.outline, to: '/map?focus=1&routeFrom=${enc(from)}${preview ? '&preview=1' : ''}'),
           if (swap != null) Btn('Swap', icon: Icons.swap_horiz, kind: BK.outline, onTap: () => context.replace(swap)),
-          if (!preview && sketch != null)
-            Btn('Open route preview', kind: BK.outline, to: '${_routeHref(from, to, query)}&preview=1'),
           Btn(query.isEmpty ? 'View building' : 'View destination details', to: details),
         ]));
     });
@@ -585,6 +612,8 @@ class _RouteState extends State<_RouteWalk> with SingleTickerProviderStateMixin 
               Expanded(flex: 5, child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [const Text('TO', style: T.label), Row(children: [Container(width: 12, height: 12, decoration: BoxDecoration(color: C.gold, shape: BoxShape.circle, border: Border.all(color: C.navy, width: 2))), const SizedBox(width: 7), Flexible(child: Text(r['toLabel'] as String, style: T.h3.copyWith(fontSize: 15.5)))])])),
             ]),
             Padding(padding: const EdgeInsets.symmetric(vertical: 10), child: SizedBox(height: 38, child: Text(status(), maxLines: 2, style: TextStyle(fontFamily: T.ui, fontSize: 14, height: 1.3, color: state == 'idle' ? C.body : C.navy, fontWeight: state == 'idle' ? FontWeight.w400 : FontWeight.w700)))),
+            if (r['meters'] case final num meters when state == 'idle')
+              Text("${r['verified'] == true ? 'Walkway distance' : 'Estimated walkway distance'} · ${meters.round()} m · about ${r['minutes']} min", style: T.small),
             if (state != 'play') Row(children: [
               if (swap != null) ...[
                 Expanded(child: Btn('Swap', icon: Icons.swap_horiz, kind: BK.outline, onTap: () => context.replace(swap))),

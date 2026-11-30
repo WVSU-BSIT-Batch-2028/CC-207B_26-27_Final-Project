@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../../data/guide_client.dart';
 import '../core.dart';
 import '../ui.dart';
+import 'navigation_actions.dart';
 
 const _suggestions = {
   Lang.en: [
@@ -65,39 +66,60 @@ class LiveAskSheet extends StatefulWidget {
     required this.askGuide,
     required this.data,
     required this.openPage,
+    this.useLocation,
+    this.conversation,
+    this.selectedStart,
   });
 
   final AskGuide? askGuide;
   final WFData data;
   final ValueChanged<String> openPage;
+  final ValueChanged<String>? useLocation;
+  final LiveGuideConversation? conversation;
+  final Start? selectedStart;
 
   @override
   State<LiveAskSheet> createState() => _LiveAskSheetState();
 }
 
 class _Turn {
-  _Turn(this.question, this.language, this.context);
+  _Turn(this.question, this.language, this.context, this.label);
   final String question;
+  final String? label;
   final Lang language;
   final Map<String, dynamic>? context;
   GuideAnswer? answer;
   GuideUnavailable? error;
 }
 
+class LiveGuideConversation {
+  final _turns = <_Turn>[];
+  Lang _language = Lang.auto;
+}
+
 class _LiveAskSheetState extends State<LiveAskSheet> {
   final _input = TextEditingController();
   final _history = ScrollController();
-  final _turns = <_Turn>[];
-  Lang _language = Lang.auto;
+  late final _conversation = widget.conversation ?? LiveGuideConversation();
+  List<_Turn> get _turns => _conversation._turns;
+  Lang get _language => _conversation._language;
+  set _language(Lang value) => _conversation._language = value;
   Object? _attempt;
   Timer? _cooldown;
 
   @override
   void dispose() {
+    _turns.removeWhere((turn) => turn.answer == null && turn.error == null);
     _input.dispose();
     _history.dispose();
     _cooldown?.cancel();
     super.dispose();
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    if (_turns.isNotEmpty) _scrollToLatest();
   }
 
   void _setCooldown(int seconds) {
@@ -127,7 +149,7 @@ class _LiveAskSheetState extends State<LiveAskSheet> {
     _scrollToLatest();
   }
 
-  Future<void> _ask(String input, {_Turn? retry}) async {
+  Future<void> _ask(String input, {_Turn? retry, String? label}) async {
     final askGuide = widget.askGuide;
     final question = input.trim();
     if (askGuide == null ||
@@ -148,6 +170,7 @@ class _LiveAskSheetState extends State<LiveAskSheet> {
               .firstOrNull
               ?.answer
               ?.context,
+          label,
         );
     final attempt = Object();
     setState(() {
@@ -415,6 +438,15 @@ class _LiveAskSheetState extends State<LiveAskSheet> {
   List<Widget> _messages(_Turn turn, bool loading, bool waiting) {
     final answer = turn.answer;
     final error = turn.error;
+    final navigation = answer?.navigation;
+    final clarification = answer?.clarification;
+    final links = navigation == null ? null : navigationLinks(navigation, widget.data, widget.selectedStart);
+    final showCard = links != null && links.isNotEmpty;
+    final destinationRef = navigation?.destination;
+    final source = showCard && destinationRef?.kind == CampusRefKind.place
+        ? answer?.citations.where((citation) => citation.type == 'place' && citation.id == destinationRef?.id).firstOrNull
+        : null;
+    final sources = answer?.citations.where((citation) => citation != source).toList() ?? const <Citation>[];
     return [
       const SizedBox(height: 12),
       Align(
@@ -434,7 +466,7 @@ class _LiveAskSheetState extends State<LiveAskSheet> {
           child: Semantics(
             label: 'You',
             child: Text(
-              turn.question,
+              turn.label ?? turn.question,
               style: T.body.copyWith(color: Colors.white),
             ),
           ),
@@ -493,19 +525,30 @@ class _LiveAskSheetState extends State<LiveAskSheet> {
         ], warning: true),
       if (answer != null)
         _reply([
-          _answerState(answer),
-          const SizedBox(height: 8),
+          if ((!showCard || !answer.grounded || answer.fallbackReason != null) && clarification == null) ...[
+            _answerState(answer),
+            const SizedBox(height: 8),
+          ],
           Semantics(
             liveRegion: true,
-            child: Text(answer.answer, style: T.body),
+            child: Text(clarification == null ? answer.answer : answer.answer.split('\n').first, style: T.body),
           ),
           const SizedBox(height: 12),
-          if (answer.grounded) ...[
+          if (clarification != null)
+            Wrap(spacing: 6, runSpacing: 4, children: [
+              for (final (index, option) in clarification.options.indexed)
+                Btn(displayCampusLabel(option.label), kind: BK.outline, small: true,
+                  onTap: loading || waiting || turn != _turns.lastOrNull ? null
+                      : () => _ask('${index + 1}', label: displayCampusLabel(option.label))),
+            ]),
+          if (showCard)
+            _navigation(navigation!, links, answer.language ?? turn.language, verified: source != null),
+          if (sources.isNotEmpty) ...[
             const Text('Verified sources', style: T.label),
             const SizedBox(height: 5),
-            for (final citation in answer.citations)
+            for (final citation in sources)
               _source(citation, answer.language ?? turn.language),
-          ] else
+          ] else if (!answer.grounded && navigation == null && clarification == null)
             _retry('Browse the directory', () => widget.openPage('/directory')),
           if (answer.fallbackReason != null) ...[
             const SizedBox(height: 5),
@@ -552,7 +595,9 @@ class _LiveAskSheetState extends State<LiveAskSheet> {
 
   Widget _answerState(GuideAnswer answer) {
     final (label, icon, ink, background) = !answer.grounded
-        ? ('Insufficient evidence', Ic.info, C.warn, C.warnSoft)
+        ? answer.navigation?.destination.kind == CampusRefKind.map
+          ? ('Campus map location', Ic.pin, C.navy, C.sand)
+          : ('Insufficient evidence', Ic.info, C.warn, C.warnSoft)
         : switch (answer.answerMode) {
             'ai' => ('AI-assisted answer', Ic.ask, C.navy, C.goldSoft),
             'records' => (
@@ -584,6 +629,50 @@ class _LiveAskSheetState extends State<LiveAskSheet> {
     );
   }
 
+  Widget _navigation(GuideNavigation navigation, List<({NavigationAction action, String to})> links, Lang language, {required bool verified}) {
+    final labels = navigationLabels[language] ?? navigationLabels[Lang.en]!;
+    final (floor, from, current, notice, source) = switch (language) {
+      Lang.tl => ('Palapag', 'Mula sa', 'Lokasyon mo', 'Kumpirmahin sa campus ang tinatayang daanan.', 'Beripikadong tala ng campus'),
+      Lang.hil => ('Andana', 'Halin sa', 'Imo lokasyon', 'Kumpirmaha sa campus ang ginabulubanta nga alagyan.', 'Napamatud-an nga rekord sang campus'),
+      _ => ('Floor', 'From', 'Your location', 'Check estimated access on campus.', 'Verified campus record'),
+    };
+    final details = [
+      if (navigation.buildingLabel != null && navigation.buildingLabel != navigation.destinationLabel) displayCampusLabel(navigation.buildingLabel!),
+      if (navigation.roomCode != null && navigation.roomCode!.replaceAll(' ', '') != navigation.destinationLabel.replaceAll(' ', '')) navigation.roomCode!,
+      if (navigation.floor != null) '$floor ${navigation.floor}',
+    ].join(' · ');
+    final originLabel = switch (navigation.origin?.kind) {
+      CampusRefKind.current => current,
+      CampusRefKind.selected => widget.selectedStart?.label,
+      _ => navigation.originLabel,
+    };
+    final primary = links.where((link) => link.action == NavigationAction.directions || link.action == NavigationAction.choose_start).firstOrNull ?? links.first;
+    void open(({NavigationAction action, String to}) link) =>
+        (link.action == NavigationAction.current_location ? widget.useLocation ?? widget.openPage : widget.openPage)(link.to);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      decoration: BoxDecoration(color: C.cream, border: Border.all(color: C.goldLine), borderRadius: BorderRadius.circular(12)),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(displayCampusLabel(navigation.destinationLabel), style: T.h3),
+        if (details.isNotEmpty) Text(details, style: T.small),
+        if (originLabel != null) Text('$from ${displayCampusLabel(originLabel)}', style: T.small),
+        const SizedBox(height: 4),
+        Btn(labels[primary.action]!, small: true, onTap: () => open(primary)),
+        Wrap(spacing: 8, children: [
+          for (final link in links)
+            if (link != primary)
+              TextButton(
+                style: TextButton.styleFrom(foregroundColor: C.navy, minimumSize: const Size(44, 44), padding: const EdgeInsets.symmetric(horizontal: 4)),
+                onPressed: () => open(link),
+                child: Text(labels[link.action]!, style: T.small.copyWith(decoration: TextDecoration.underline)),
+              ),
+        ]),
+        Text(notice, style: T.small),
+        if (verified) Text(source, style: T.small),
+      ]),
+    );
+  }
+
   Widget _source(Citation citation, Lang language) {
     final to = guideDestination(citation, widget.data);
     final (icon, kind) = switch (citation.type) {
@@ -602,7 +691,7 @@ class _LiveAskSheetState extends State<LiveAskSheet> {
     ].join(' · ');
     return _card(
       icon: icon,
-      title: citation.label,
+      title: displayCampusLabel(citation.label),
       kind: kind,
       details: details,
       onTap: to == null ? null : () => widget.openPage(to),

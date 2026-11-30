@@ -47,7 +47,7 @@ export function redLineRouteFromPin(pin: readonly number[], to: string) {
   const route = shortestPath(routingGraph, t === 0 ? edge.from : t === 1 ? edge.to : PIN_NODE, end.nodeId);
   return route && {
     from: "pin", to, pts: route.coords, fromLabel: "Walkway near your pin",
-    toLabel: end.name, toShort: end.name, verified: false,
+    toLabel: end.name, toShort: end.name, verified: false, meters: route.meters, minutes: route.minutes,
   };
 }
 
@@ -60,6 +60,6 @@ export function redLineRoute(from: string, to: string) {
   return {
     from, to, pts: route.coords, fromLabel: start.name, toLabel: end.name, toShort: end.name,
     zigzag: from === "cict-building", room: from === "cict-building" && to === "quezon-hall" ? "QH 1" : undefined,
-    verified: false,
+    verified: false, meters: route.meters, minutes: route.minutes,
   };
 }
