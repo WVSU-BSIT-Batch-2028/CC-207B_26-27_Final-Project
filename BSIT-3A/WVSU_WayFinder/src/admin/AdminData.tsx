@@ -50,7 +50,7 @@ interface AdminDataValue {
   logout: () => Promise<void>;
   refreshPlaces: () => Promise<void>;
   refreshFaculty: () => Promise<void>;
-  savePlace: (place: AdminPlaceInput, isEditing: boolean) => Promise<void>;
+  savePlace: (place: AdminPlaceInput, expectedUpdatedAt: string | null) => Promise<void>;
   saveFaculty: (faculty: AdminFacultyInput, isEditing: boolean) => Promise<void>;
   clearError: () => void;
 }
@@ -246,13 +246,13 @@ export function AdminDataProvider({ children }: PropsWithChildren) {
     }
   }
 
-  async function savePlace(place: AdminPlaceInput, isEditing: boolean) {
+  async function savePlace(place: AdminPlaceInput, expectedUpdatedAt: string | null) {
     setError("");
     try {
       const current = await getUsableSession();
-      await saveAdminPlace(current, place, isEditing);
+      await saveAdminPlace(current, place, expectedUpdatedAt);
       setActivities((currentActivities) => [
-        activity(`${isEditing ? "Updated" : "Added"} ${place.name}`, `${place.kind} · ${place.status} · Saved to Supabase`),
+        activity(`${expectedUpdatedAt === null ? "Added" : "Updated"} ${place.name}`, `${place.kind} · ${place.status} · Saved to Supabase`),
         ...currentActivities,
       ].slice(0, 8));
       await loadPlaces(current).catch((reloadError: unknown) => {
