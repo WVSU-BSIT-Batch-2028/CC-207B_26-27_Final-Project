@@ -3,19 +3,26 @@ import 'package:websupark/routes/app_routes.dart';
 import 'package:websupark/screens/guard/guard_routes.dart';
 import 'package:websupark/screens/guard/utils/guard_sign_out.dart';
 import 'package:websupark/screens/guard/widgets/guard_page.dart';
+import 'package:websupark/services/app_services.dart';
 import 'package:websupark/theme/app_colors.dart';
+import 'package:websupark/widgets/websupark_logo.dart';
 
 /// Width from which the bottom bar becomes a sidebar.
-const double _sidebarBreakpoint = 600;
+const double _sidebarBreakpoint = 720;
 
-/// Width from which the sidebar shows full labels (below it: icons + short
-/// labels).
-const double _extendedBreakpoint = 900;
+const Color _sidebarColor = Color(0xFF173F5B);
+const Color _selectedSidebarColor = Color(0xFF285C7D);
+const Color _pageColor = Color(0xFFF4F6FA);
 
 /// One entry of the navigation (sidebar or bottom bar).
 class _Dest {
   const _Dest(
-      this.route, this.label, this.shortLabel, this.icon, this.selectedIcon);
+    this.route,
+    this.label,
+    this.shortLabel,
+    this.icon,
+    this.selectedIcon,
+  );
 
   final String route;
   final String label;
@@ -26,12 +33,27 @@ class _Dest {
 
 /// The three main pages of the guard interface.
 final List<_Dest> _destinations = [
-  _Dest(AppRoutes.guardConsole, 'Patrol Console', 'Patrol',
-      Icons.shield_outlined, Icons.shield),
-  _Dest(AppRoutes.guardScan, 'Scan Vehicle Pass', 'Scan',
-      Icons.center_focus_strong_outlined, Icons.center_focus_strong),
-  _Dest(guardRecentChecksRoute, 'Recent Checks', 'Checks', Icons.history,
-      Icons.history),
+  _Dest(
+    AppRoutes.guardConsole,
+    'Patrol Console',
+    'Patrol',
+    Icons.shield_outlined,
+    Icons.shield,
+  ),
+  _Dest(
+    AppRoutes.guardScan,
+    'Scan Vehicle Pass',
+    'Scan',
+    Icons.center_focus_strong_outlined,
+    Icons.center_focus_strong,
+  ),
+  _Dest(
+    guardRecentChecksRoute,
+    'Recent Checks',
+    'Checks',
+    Icons.history,
+    Icons.history,
+  ),
 ];
 
 /// Which navigation item is highlighted for a page. Vehicle Record, Verify
@@ -68,8 +90,9 @@ class _GuardShellState extends State<GuardShell> {
   final GlobalKey<NavigatorState> _navKey = GlobalKey<NavigatorState>();
 
   /// Route name of the highlighted navigation item.
-  final ValueNotifier<String> _current =
-      ValueNotifier<String>(AppRoutes.guardConsole);
+  final ValueNotifier<String> _current = ValueNotifier<String>(
+    AppRoutes.guardConsole,
+  );
 
   /// Name of the page that is on top right now (null for pages that were
   /// pushed without a name, like Recent Checks).
@@ -84,8 +107,9 @@ class _GuardShellState extends State<GuardShell> {
     initialRoute: AppRoutes.guardConsole,
     // Only the Patrol page at the start. (Without this, Flutter would split a
     // route name like '/guard/console' and stack extra pages.)
-    onGenerateInitialRoutes: (_, _) =>
-        [_generate(RouteSettings(name: AppRoutes.guardConsole))],
+    onGenerateInitialRoutes: (_, _) => [
+      _generate(RouteSettings(name: AppRoutes.guardConsole)),
+    ],
     onGenerateRoute: _generate,
     observers: [_observer],
   );
@@ -98,9 +122,9 @@ class _GuardShellState extends State<GuardShell> {
 
   Route<dynamic> _generate(RouteSettings settings) {
     final builder =
-        guardPageRoutes[settings.name] ?? guardPageRoutes[AppRoutes.guardConsole]!;
-    // Every page has the same width as Verify Parking, Record and Report.
-    const maxWidth = 720.0;
+        guardPageRoutes[settings.name] ??
+        guardPageRoutes[AppRoutes.guardConsole]!;
+    final maxWidth = settings.name == AppRoutes.guardConsole ? 1000.0 : 720.0;
     return MaterialPageRoute<void>(
       settings: settings,
       builder: (context) =>
@@ -144,41 +168,134 @@ class _GuardShellState extends State<GuardShell> {
     return LayoutBuilder(
       builder: (context, box) {
         final wide = box.maxWidth >= _sidebarBreakpoint;
-        final extended = box.maxWidth >= _extendedBreakpoint;
+        final extended = wide;
+
+        if (wide) {
+          return Scaffold(
+            backgroundColor: _pageColor,
+            body: SafeArea(
+              child: Row(
+                children: [
+                  ValueListenableBuilder<String>(
+                    valueListenable: _current,
+                    builder: (context, selected, _) => _Sidebar(
+                      extended: extended,
+                      selected: selected,
+                      onSelect: _go,
+                      onSignOut: () => confirmGuardSignOut(context),
+                    ),
+                  ),
+                  Expanded(
+                    child: Column(
+                      children: [
+                        _buildWideHeader(),
+                        Expanded(
+                          child: ColoredBox(
+                            color: _pageColor,
+                            child: _navigator,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        }
 
         return Scaffold(
-          backgroundColor: AppColors.background,
-          body: Flex(
-            direction: wide ? Axis.horizontal : Axis.vertical,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
+          backgroundColor: _pageColor,
+          body: Column(
             children: [
-              if (wide)
-                ValueListenableBuilder<String>(
-                  valueListenable: _current,
-                  builder: (context, selected, _) => _Sidebar(
-                    extended: extended,
-                    selected: selected,
-                    onSelect: _go,
-                    onSignOut: () => confirmGuardSignOut(context),
-                  ),
-                ),
               Expanded(
                 child: MediaQuery.removePadding(
                   context: context,
-                  removeBottom: !wide, // the bottom bar already uses it
+                  removeBottom: true,
                   child: _navigator,
                 ),
               ),
-              if (!wide)
-                ValueListenableBuilder<String>(
-                  valueListenable: _current,
-                  builder: (context, selected, _) =>
-                      _BottomBar(selected: selected, onSelect: _go),
-                ),
+              ValueListenableBuilder<String>(
+                valueListenable: _current,
+                builder: (context, selected, _) =>
+                    _BottomBar(selected: selected, onSelect: _go),
+              ),
             ],
           ),
         );
       },
+    );
+  }
+
+  Widget _buildWideHeader() {
+    final fullName = AppServices.auth.currentUser?.fullName.trim();
+    final name = fullName == null || fullName.isEmpty
+        ? 'Security Guard'
+        : fullName;
+
+    return Container(
+      height: 72,
+      padding: const EdgeInsets.symmetric(horizontal: 32),
+      decoration: const BoxDecoration(
+        color: Colors.white,
+        border: Border(bottom: BorderSide(color: Color(0xFFE8ECF1))),
+      ),
+      child: Row(
+        children: [
+          const Expanded(
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Security Guard Dashboard',
+                  style: TextStyle(
+                    color: _sidebarColor,
+                    fontSize: 17,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                SizedBox(height: 3),
+                Text(
+                  'Welcome to your campus security portal.',
+                  style: TextStyle(color: Color(0xFF89939E), fontSize: 11),
+                ),
+              ],
+            ),
+          ),
+          const Icon(
+            Icons.account_circle_outlined,
+            color: Color(0xFF397D9B),
+            size: 28,
+          ),
+          const SizedBox(width: 10),
+          SizedBox(
+            width: 180,
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: Color(0xFF263746),
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const Text(
+                  'Security Guard Account',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(color: Color(0xFF89939E), fontSize: 10),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -221,56 +338,59 @@ class _Sidebar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final sidePad = extended ? 12.0 : 8.0;
-
     return Container(
-      width: extended ? 248 : 92,
-      decoration: const BoxDecoration(
-        color: AppColors.surface,
-        border: Border(right: BorderSide(color: AppColors.border)),
-      ),
-      child: SafeArea(
-        right: false,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Padding(
-              padding: EdgeInsets.fromLTRB(sidePad + 8, 24, sidePad + 8, 20),
-              child: _Brand(extended: extended),
+      width: 240,
+      color: _sidebarColor,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 20, 16, 28),
+            child: _Brand(extended: extended),
+          ),
+          const Padding(
+            padding: EdgeInsets.symmetric(horizontal: 20),
+            child: Text(
+              'MENU',
+              style: TextStyle(
+                color: Colors.white60,
+                fontSize: 10,
+                fontWeight: FontWeight.w600,
+                letterSpacing: 1.2,
+              ),
             ),
-            Expanded(
-              child: ListView(
-                padding: EdgeInsets.symmetric(horizontal: sidePad),
-                children: [
-                  for (final d in _destinations)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 6),
-                      child: _SideButton(
-                        icon: d.route == selected ? d.selectedIcon : d.icon,
-                        label: extended ? d.label : d.shortLabel,
-                        tooltip: d.label,
-                        extended: extended,
-                        selected: d.route == selected,
-                        onTap: () => onSelect(d),
-                      ),
+          ),
+          const SizedBox(height: 12),
+          Expanded(
+            child: ListView(
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              children: [
+                for (final d in _destinations)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 3),
+                    child: _SideButton(
+                      icon: d.route == selected ? d.selectedIcon : d.icon,
+                      label: extended ? d.label : d.shortLabel,
+                      tooltip: d.label,
+                      extended: extended,
+                      selected: d.route == selected,
+                      onTap: () => onSelect(d),
                     ),
-                ],
-              ),
+                  ),
+              ],
             ),
-            const Divider(height: 1, color: AppColors.border),
-            Padding(
-              padding: EdgeInsets.all(sidePad),
-              child: _SideButton(
-                icon: Icons.logout,
-                label: 'Sign out',
-                tooltip: 'Sign out',
-                extended: extended,
-                danger: true,
-                onTap: onSignOut,
-              ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(10, 12, 10, 20),
+            child: _SideButton(
+              icon: Icons.logout_rounded,
+              label: 'Log Out',
+              tooltip: 'Log Out',
+              extended: extended,
+              onTap: onSignOut,
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
@@ -283,15 +403,7 @@ class _Brand extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final logo = Container(
-      width: 40,
-      height: 40,
-      decoration: BoxDecoration(
-        color: AppColors.action,
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: const Icon(Icons.local_parking, color: Colors.white, size: 24),
-    );
+    const logo = WebsuParkLogo(size: 44);
 
     if (!extended) return Center(child: logo);
 
@@ -304,19 +416,19 @@ class _Brand extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                'WEBSUPARK',
+                'WebsuPark',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: 0.5,
-                  color: AppColors.textPrimary,
+                  color: Colors.white,
+                  fontSize: 17,
+                  fontWeight: FontWeight.bold,
+                  letterSpacing: 0.3,
                 ),
               ),
               Text(
-                'Security Guard',
-                style: TextStyle(fontSize: 11, color: AppColors.textMuted),
+                'Parking Management',
+                style: TextStyle(color: Colors.white70, fontSize: 10),
               ),
             ],
           ),
@@ -334,7 +446,6 @@ class _SideButton extends StatelessWidget {
     required this.extended,
     required this.onTap,
     this.selected = false,
-    this.danger = false,
   });
 
   final IconData icon;
@@ -342,14 +453,11 @@ class _SideButton extends StatelessWidget {
   final String tooltip;
   final bool extended;
   final bool selected;
-  final bool danger;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    final fg = selected
-        ? Colors.white
-        : (danger ? AppColors.danger : AppColors.textMuted);
+    final fg = selected ? Colors.white : Colors.white70;
 
     final text = Text(
       label,
@@ -366,7 +474,7 @@ class _SideButton extends StatelessWidget {
     return Tooltip(
       message: tooltip,
       child: Material(
-        color: selected ? AppColors.action : Colors.transparent,
+        color: selected ? _selectedSidebarColor : Colors.transparent,
         borderRadius: BorderRadius.circular(12),
         child: InkWell(
           borderRadius: BorderRadius.circular(12),

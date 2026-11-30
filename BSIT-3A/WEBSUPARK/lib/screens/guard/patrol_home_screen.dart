@@ -1,10 +1,11 @@
 import 'package:flutter/material.dart';
-import 'package:websupark/screens/guard/data/guard_log.dart';
-import 'package:websupark/screens/guard/widgets/recent_check_tile.dart';
 import 'package:websupark/routes/app_routes.dart';
+import 'package:websupark/screens/guard/data/guard_log.dart';
 import 'package:websupark/screens/guard/guard_routes.dart';
-import 'package:websupark/theme/app_colors.dart';
 import 'package:websupark/screens/guard/widgets/guard_widgets.dart';
+import 'package:websupark/screens/guard/widgets/recent_check_tile.dart';
+import 'package:websupark/services/app_services.dart';
+import 'package:websupark/theme/app_colors.dart';
 import 'package:websupark/widgets/status_chip.dart';
 
 class PatrolHomeScreen extends StatelessWidget {
@@ -16,18 +17,24 @@ class PatrolHomeScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final wide = MediaQuery.sizeOf(context).width >= 720;
+
     return Scaffold(
-      appBar: GuardAppBar(
-        title: 'Patrol Console',
-        subtitle: 'WVSU MAIN CAMPUS',
-        showBack: false,
-      ),
+      appBar: wide
+          ? null
+          : GuardAppBar(
+              title: 'Patrol Console',
+              subtitle: 'WVSU MAIN CAMPUS',
+              showBack: false,
+            ),
       body: SafeArea(
         child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+          padding: EdgeInsets.fromLTRB(wide ? 24 : 16, 16, wide ? 24 : 16, 24),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              const _WelcomeBanner(),
+              const SizedBox(height: 24),
               const _ShiftCard(),
               const SizedBox(height: 20),
               _VerifyCard(
@@ -38,6 +45,74 @@ class PatrolHomeScreen extends StatelessWidget {
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+String _greeting() {
+  final hour = DateTime.now().hour;
+  if (hour < 12) return 'Good Morning';
+  if (hour < 18) return 'Good Afternoon';
+  return 'Good Evening';
+}
+
+class _WelcomeBanner extends StatelessWidget {
+  const _WelcomeBanner();
+
+  @override
+  Widget build(BuildContext context) {
+    final fullName = AppServices.auth.currentUser?.fullName.trim();
+    final name = fullName == null || fullName.isEmpty
+        ? 'Security Guard'
+        : fullName;
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(24),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          colors: [Color(0xFF174F70), Color(0xFF2586AD)],
+        ),
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'SECURITY GUARD PORTAL',
+                  style: TextStyle(
+                    color: Colors.white70,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                    letterSpacing: 1.5,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Text(
+                  '${_greeting()}, $name!',
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 24,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                const Text(
+                  'Monitor patrol activity and verify vehicle passes.',
+                  style: TextStyle(color: Colors.white, fontSize: 12),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 12),
+          const Icon(Icons.shield_outlined, color: Colors.white70, size: 54),
+        ],
       ),
     );
   }
@@ -66,7 +141,8 @@ class _RecentSection extends StatelessWidget {
               ),
             ),
             GestureDetector(
-              onTap: onViewAll ??
+              onTap:
+                  onViewAll ??
                   () => Navigator.pushNamed(context, guardRecentChecksRoute),
               child: const Text(
                 'View all',
@@ -87,8 +163,10 @@ class _RecentSection extends StatelessWidget {
             if (checks.isEmpty) {
               return const Padding(
                 padding: EdgeInsets.symmetric(vertical: 12),
-                child: Text('No checks yet.',
-                    style: TextStyle(color: AppColors.textMuted)),
+                child: Text(
+                  'No checks yet.',
+                  style: TextStyle(color: AppColors.textMuted),
+                ),
               );
             }
             return Column(
@@ -159,8 +237,10 @@ class _ShiftCard extends StatelessWidget {
                   );
                 },
               ),
-              const Text('3h 42m left',
-                  style: TextStyle(color: Colors.white70, fontSize: 12)),
+              const Text(
+                '3h 42m left',
+                style: TextStyle(color: Colors.white70, fontSize: 12),
+              ),
             ],
           ),
         ],
@@ -189,8 +269,10 @@ class _VerifyCard extends StatelessWidget {
                     color: AppColors.action.withValues(alpha: 0.1),
                     borderRadius: BorderRadius.circular(12),
                   ),
-                  child: const Icon(Icons.center_focus_strong_outlined,
-                      color: AppColors.action),
+                  child: const Icon(
+                    Icons.center_focus_strong_outlined,
+                    color: AppColors.action,
+                  ),
                 ),
                 const SizedBox(width: 12),
                 const Expanded(
@@ -209,7 +291,9 @@ class _VerifyCard extends StatelessWidget {
                       Text(
                         'Scan the windshield pass or enter its number.',
                         style: TextStyle(
-                            fontSize: 12, color: AppColors.textMuted),
+                          fontSize: 12,
+                          color: AppColors.textMuted,
+                        ),
                       ),
                     ],
                   ),
