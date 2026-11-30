@@ -30,7 +30,7 @@ Both apps follow the WayFinder design in `~/Downloads/WayFinder-SVGs` (exported 
 - **Unconfirmed locations:**
   - A room code that doesn't match a verified place is kept as typed and shown as *Room location unconfirmed*.
   - Teachers without a verified office link show *Office location unconfirmed*.
-- **Private schedules:** classes entered in the redesigned app are stored on the current browser or device. Live starts with an empty timetable. Cloud sync and real file import are unfinished in the redesign.
+- **Private schedules:** classes entered in the redesigned app are stored on the current browser or device. Live starts with an empty timetable. Connected Flutter Live saves confirmed imports to the signed-in account. React Demo can import PDFs and images in the browser.
 
 ## Setup
 
