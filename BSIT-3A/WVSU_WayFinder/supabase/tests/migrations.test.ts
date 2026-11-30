@@ -2,7 +2,7 @@
 // Applies 0001-0007 in an in-process Postgres (PGlite) with stand-ins for Supabase's auth/storage
 // schemas, then checks the access rules. This proves the SQL, not that it is applied to the live project.
 import { PGlite } from "@electric-sql/pglite";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 // Each test builds a fresh Postgres with all migrations; under a full parallel run that can exceed the defaults.
@@ -47,6 +47,17 @@ async function as<T>(role: string, uid: string | null, q: string) {
   await db.exec(`set role ${role}; select set_config('test.uid', '${uid ?? ""}', false);`);
   try { return (await db.query<T>(q)).rows; } finally { await db.exec("reset role"); }
 }
+
+it("keeps canonical migration versions unique and installs the timetable before guarded places", () => {
+  const files = readdirSync("supabase/migrations").filter(file => file.endsWith(".sql")).sort();
+  const versions = files.map(file => file.split("_", 1)[0]);
+  expect(new Set(versions).size).toBe(files.length);
+  expect(files.filter(file => /^(0011|0012|0013)_/.test(file))).toEqual([
+    "0011_wayfinder_faculty_admin.sql",
+    "0012_student_timetable.sql",
+    "0013_wayfinder_place_admin.sql",
+  ]);
+});
 
 describe("processes", () => {
   it("students see only published + verified guides and their steps", async () => {

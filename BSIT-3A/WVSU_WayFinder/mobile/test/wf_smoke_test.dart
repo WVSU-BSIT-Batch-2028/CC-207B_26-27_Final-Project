@@ -343,9 +343,7 @@ void main() {
     expect(find.text('Room position not recorded on the floor plan.'), findsOneWidget);
   });
   testWidgets('a named start with no documented path keeps the room details available', (t) async {
-    await open(t, '/map/start?for=quezon-hall&room=QH%201&places=1');
-    await t.ensureVisible(find.text('Motorpool'));
-    await t.tap(find.text('Motorpool'));
+    await open(t, '/map/route?from=unlinked-start&to=quezon-hall&room=QH%201');
     await t.pumpAndSettle();
     expect(find.textContaining('Walking route unavailable'), findsOneWidget);
     expect(find.text('Preview walk'), findsNothing);
@@ -355,6 +353,7 @@ void main() {
   });
   testWidgets('Live opens the mapped Main Gate walk through Directions', (t) async {
     await open(t, '/map/start?for=quezon-hall&places=1', mode: AppMode.live);
+    await t.ensureVisible(find.text('Main Gate'));
     await t.tap(find.text('Main Gate'));
     await t.pumpAndSettle();
     expect(find.textContaining('Follows the red-line map'), findsOneWidget);
@@ -399,6 +398,7 @@ void main() {
   });
   testWidgets('Swap keeps walking directions open and building cards ask for a fresh start', (t) async {
     await open(t, '/map/start?for=quezon-hall&places=1', mode: AppMode.live);
+    await t.ensureVisible(find.text('Main Gate'));
     await t.tap(find.text('Main Gate'));
     await t.pumpAndSettle();
     await t.tap(find.text('Swap'));

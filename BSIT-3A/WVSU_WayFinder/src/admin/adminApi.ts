@@ -5,6 +5,8 @@ const supabaseUrl = appMode === "live" ? import.meta.env.VITE_SUPABASE_URL?.repl
 const anonKey = appMode === "live" ? import.meta.env.VITE_SUPABASE_ANON_KEY : undefined;
 const SESSION_KEY = "wvsu-wayfinder-admin-session-v1";
 const PAGE_SIZE = 500;
+const ADMIN_PLACES = "wayfinder_admin_places";
+const SAVE_ADMIN_PLACE = "rpc/save_wayfinder_place";
 
 export const isAdminSupabaseConfigured = Boolean(supabaseUrl && anonKey);
 
@@ -33,7 +35,7 @@ interface PlaceRow {
   source: string | null;
   description: string | null;
   photo_url: string | null;
-  updated_at: string | null;
+  updated_at: string;
   verified_at: string | null;
 }
 
@@ -54,14 +56,22 @@ function toSession(response: AuthResponse): AdminSession {
   };
 }
 
-async function responseError(response: Response): Promise<Error> {
+async function responseError(response: Response, guardedPlace = false): Promise<Error> {
   let message = `Supabase request failed (${response.status}).`;
+  let code: string | undefined;
   try {
-    const body = await response.json() as { message?: string; error_description?: string; details?: string; hint?: string };
+    const body = await response.json() as { code?: string; message?: string; error_description?: string; details?: string; hint?: string };
+    code = body.code;
     message = body.message ?? body.error_description ?? body.details ?? message;
     if (body.hint) message += ` ${body.hint}`;
   } catch {
     // Keep the HTTP status message when the response is not JSON.
+  }
+  if (guardedPlace && (response.status === 404 || code === "PGRST202" || code === "PGRST205")) {
+    return new Error("Place management is unavailable. Ask the database administrator to install the Stage C.1 place interface and refresh the API schema cache.");
+  }
+  if (guardedPlace && code === "55P03") {
+    return new Error("The place directory is busy. Try saving again.");
   }
   return response.status === 401 ? new AdminAccessError(message) : new Error(message);
 }
@@ -190,7 +200,7 @@ async function adminRequest<T>(session: AdminSession, path: string, init: Reques
   if (init.body != null) headers.set("Content-Type", "application/json");
 
   const response = await fetch(`${supabaseUrl}/rest/v1/${path}`, { ...init, headers });
-  if (!response.ok) throw await responseError(response);
+  if (!response.ok) throw await responseError(response, path.startsWith(`${ADMIN_PLACES}?`) || path === SAVE_ADMIN_PLACE);
   if (response.status === 204) return undefined as T;
   const text = await response.text();
   return (text ? JSON.parse(text) : undefined) as T;
@@ -213,6 +223,7 @@ function toAdminPlace(row: PlaceRow): AdminPlace {
     description: row.description ?? undefined,
     photoUrl: row.photo_url ?? undefined,
     updatedAt: date ? new Date(date).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) : "—",
+    updatedAtToken: row.updated_at,
   };
 }
 
@@ -221,7 +232,7 @@ export async function fetchAdminPlaces(session: AdminSession): Promise<AdminPlac
   for (let offset = 0; ; offset += PAGE_SIZE) {
     const page = await adminRequest<PlaceRow[]>(
       session,
-      `places?select=id,kind,name,short_name,room_code,floor,parent_id,lng,lat,status,source,description,photo_url,updated_at,verified_at&order=name.asc,id.asc&limit=${PAGE_SIZE}&offset=${offset}`,
+      `${ADMIN_PLACES}?select=id,kind,name,short_name,room_code,floor,parent_id,lng,lat,status,source,description,photo_url,updated_at,verified_at&order=name.asc,id.asc&limit=${PAGE_SIZE}&offset=${offset}`,
     );
     all.push(...page);
     if (page.length < PAGE_SIZE) break;
@@ -232,42 +243,31 @@ export async function fetchAdminPlaces(session: AdminSession): Promise<AdminPlac
 export async function saveAdminPlace(
   session: AdminSession,
   place: AdminPlaceInput,
-  isEditing: boolean,
+  expectedUpdatedAt: string | null,
 ): Promise<void> {
-  const now = new Date().toISOString();
-  const isPublished = place.status === "verified";
-  const payload = {
-    id: place.id,
-    kind: place.kind,
-    name: place.name,
-    short_name: place.shortName ?? null,
-    room_code: place.roomCode ?? null,
-    floor: place.floor ?? null,
-    parent_id: place.parentId ?? null,
-    lng: place.lng ?? null,
-    lat: place.lat ?? null,
-    status: place.status,
-    source: place.source ?? null,
-    description: place.description ?? null,
-    photo_url: place.photoUrl ?? null,
-    updated_at: now,
-    verified_by: isPublished ? session.user.id : null,
-    verified_at: isPublished ? now : null,
-  };
-
-  if (isEditing) {
-    const rows = await adminRequest<{ id: string }[]>(
-      session,
-      `places?id=eq.${encodeURIComponent(place.id)}&select=id`,
-      { method: "PATCH", headers: { Prefer: "return=representation" }, body: JSON.stringify(payload) },
-    );
-    if (rows.length !== 1) throw new Error("The place could not be updated. Refresh the directory and try again.");
-  } else {
-    await adminRequest<unknown>(
-      session,
-      "places",
-      { method: "POST", headers: { Prefer: "return=minimal" }, body: JSON.stringify(payload) },
-    );
+  const savedId = await adminRequest<string>(session, SAVE_ADMIN_PLACE, {
+    method: "POST",
+    body: JSON.stringify({
+      p_id: place.id,
+      p_expected_updated_at: expectedUpdatedAt,
+      p_values: {
+        kind: place.kind,
+        name: place.name,
+        short_name: place.shortName,
+        room_code: place.roomCode,
+        floor: place.floor,
+        parent_id: place.parentId,
+        lng: place.lng,
+        lat: place.lat,
+        status: place.status,
+        source: place.source,
+        description: place.description,
+        photo_url: place.photoUrl,
+      },
+    }),
+  });
+  if (savedId !== place.id) {
+    throw new Error("The place save could not be confirmed. Refresh the directory before retrying.");
   }
 }
 

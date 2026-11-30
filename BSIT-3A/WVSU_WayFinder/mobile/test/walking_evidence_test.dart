@@ -16,7 +16,7 @@ void main() {
     expect(branch['verified'], isFalse);
     expect(data.routeFor('coe', 'nab')!['pts'], hasLength(1));
     final places = data.previewAccess.keys.whereType<String>().where((id) => id != 'main-gate' && data.previewAccess[id]['nodeId'] != null);
-    expect(places, hasLength(35));
+    expect(places, hasLength(41));
     for (final from in places) {
       for (final to in places) {
         if (from != to) expect(data.routeFor(from, to)?['verified'], isFalse, reason: '$from → $to');

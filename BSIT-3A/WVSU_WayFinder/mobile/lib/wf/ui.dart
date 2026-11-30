@@ -257,18 +257,26 @@ class _ToastHostState extends State<ToastHost> {
   @override
   Widget build(BuildContext context) {
     final s = context.wf, t = s.toast;
-    if (t != null && t != shown) { shown = t; Future.delayed(const Duration(milliseconds: 4200), () { if (mounted && s.toast == t) s.update(() => s.toast = null); }); }
-    if (t == null) return const SizedBox.shrink();
-    final box = Container(padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+    if (t == null) { shown = null; return const SizedBox.shrink(); }
+    if (t != shown) { shown = t; Future.delayed(const Duration(milliseconds: 2200), () { if (mounted && s.toast == t) s.update(() => s.toast = null); }); }
+    final box = GestureDetector(
+      onTap: () => s.update(() => s.toast = null),
+      child: Container(padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
         decoration: BoxDecoration(color: C.navy, borderRadius: BorderRadius.circular(16), boxShadow: const [BoxShadow(color: Color(0x33000000), blurRadius: 24, offset: Offset(0, 10))]),
         child: Row(children: [
           const Icon(Ic.check, color: C.gold, size: 20), const SizedBox(width: 12),
           Expanded(child: RichText(text: richText(t, const TextStyle(fontFamily: T.ui, color: Colors.white, fontSize: 14.5), const TextStyle(color: C.gold, fontWeight: FontWeight.w700)))),
-        ]));
-    return Positioned(left: 14, right: 14, top: 14, child: IgnorePointer(child: TweenAnimationBuilder<double>(
-      tween: Tween(begin: 0, end: 1), duration: const Duration(milliseconds: 300), curve: Curves.easeOut,
-      builder: (_, v, child) => Opacity(opacity: v, child: Transform.translate(offset: Offset(0, (1 - v) * -20), child: child)),
-      child: box)));
+        ])),
+    );
+    return Positioned(left: 14, right: 14, top: 14, child: Dismissible(
+      key: ValueKey(t),
+      direction: DismissDirection.up,
+      onDismissed: (_) => s.update(() => s.toast = null),
+      child: TweenAnimationBuilder<double>(
+        tween: Tween(begin: 0, end: 1), duration: const Duration(milliseconds: 250), curve: Curves.easeOut,
+        builder: (_, v, child) => Opacity(opacity: v, child: Transform.translate(offset: Offset(0, (1 - v) * -20), child: child)),
+        child: box),
+    ));
   }
 }
 /// "Text with **bold** parts" → spans.
@@ -384,6 +392,15 @@ class _MapP extends CustomPainter {
     if (!k.isFinite || k <= 0) return;
     c.drawRect(Offset.zero & size, Paint()..color = C.mapBg);
     c.save(); c.scale(k); c.translate(-o.dx, -o.dy);
+    final roadPaint = Paint()
+      ..color = const Color(0xFFF3B53A).withValues(alpha: .72)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 3.2 / k
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+    for (final seg in d.mappedWalkways.segments) {
+      c.drawLine(seg.a, seg.b, roadPaint);
+    }
     final labels = <CampusShape>[];
     for (final s in d.shapes) {
       if (s.line) { _dashed(c, s.path, const Color(0xFFC9BB9F), 1 / k * 1.2); continue; }

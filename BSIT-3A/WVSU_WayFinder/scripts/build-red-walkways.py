@@ -16,7 +16,7 @@ ASSETS = ROOT / 'mobile/assets/wf'
 SCALE = 4.12
 OFFSET_X, OFFSET_Y = -32, -418
 METRES_PER_PIXEL = 0.39
-MAX_PREVIEW_GAP_M = 15
+MAX_PREVIEW_GAP_M = 45
 
 # Outline locations and shared junctions digitized from the supplied red marks.
 TRACE_BRANCHES = [

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import type { AdminPlace, AdminPlaceInput, AdminPlaceKind, AdminPublicationStatus } from "../AdminData";
 import { useAdminData, kindLabels, statusLabels } from "../AdminData";
 import { normalizeRoomCode } from "../../lib/search";
@@ -49,6 +49,15 @@ function fromPlace(place: AdminPlace): FormState {
   };
 }
 
+function changedText(value: string, previous: string): string | null | undefined {
+  return value === previous ? undefined : value.trim() || null;
+}
+
+function changedNumber(value: string, previous: string): number | null | undefined {
+  const change = changedText(value, previous);
+  return typeof change === "string" ? Number(change) : change;
+}
+
 const kinds: AdminPlaceKind[] = ["building", "room", "office", "college", "unit", "landmark"];
 const statuses: AdminPublicationStatus[] = ["unverified", "verified", "archived"];
 
@@ -57,6 +66,7 @@ export default function PlaceFormDrawer({ onClose, initialKind = "building", pla
   const [form, setForm] = useState<FormState>(() => place ? fromPlace(place) : emptyForm(initialKind));
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
+  const newPlaceId = useRef<string | null>(null);
 
   useEffect(() => {
     setForm(place ? fromPlace(place) : emptyForm(initialKind));
@@ -65,6 +75,7 @@ export default function PlaceFormDrawer({ onClose, initialKind = "building", pla
 
   const buildings = useMemo(() => places.filter((item) => item.kind === "building"), [places]);
   const parent = places.find((item) => item.id === form.parentId);
+  const indoor = form.kind === "room" || form.kind === "office";
   const isEditing = Boolean(place);
 
   function update<K extends keyof FormState>(key: K, value: FormState[K]) {
@@ -74,19 +85,31 @@ export default function PlaceFormDrawer({ onClose, initialKind = "building", pla
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (saving) return;
-    const name = form.name.trim();
-    if (!name) {
+    const previous = place ? fromPlace(place) : emptyForm(initialKind);
+    const name = form.name === previous.name ? form.name : form.name.trim();
+    if (!name.trim()) {
       setError("Please enter a location name.");
       return;
     }
-    if ((form.kind === "room" || form.kind === "office") && !form.parentId) {
+    if (indoor && !form.parentId) {
       setError(`Choose the building where this ${form.kind} is located.`);
       return;
     }
+    if (form.status === "verified" && !form.source.trim()) {
+      setError("Add an information source before publishing this place.");
+      return;
+    }
+    if (place && !place.updatedAtToken) {
+      setError("This place is missing its update timestamp. Refresh the directory and reopen the editor.");
+      return;
+    }
 
-    const roomCode = form.kind === "room" && form.roomCode.trim()
-      ? normalizeRoomCode(form.roomCode)
-      : undefined;
+    const roomCodeChange = changedText(form.roomCode, previous.roomCode);
+    const roomCode = typeof roomCodeChange === "string" ? normalizeRoomCode(roomCodeChange) : roomCodeChange;
+    if (roomCode === "") {
+      setError("Enter a room code containing letters or numbers, or clear the field.");
+      return;
+    }
     if (roomCode) {
       const duplicate = places.some((item) => item.roomCode === roomCode && item.id !== place?.id);
       if (duplicate) {
@@ -96,24 +119,24 @@ export default function PlaceFormDrawer({ onClose, initialKind = "building", pla
     }
 
     const nextPlace: AdminPlaceInput = {
-      id: place?.id ?? `wf-${form.kind}-${crypto.randomUUID()}`,
+      id: place?.id ?? (newPlaceId.current ??= `wf-${form.kind}-${crypto.randomUUID()}`),
       kind: form.kind,
       name,
-      shortName: form.shortName.trim() || undefined,
+      shortName: changedText(form.shortName, previous.shortName),
       roomCode,
-      parentId: form.parentId || undefined,
-      floor: form.floor.trim() ? Number(form.floor) : undefined,
-      description: form.description.trim() || undefined,
-      photoUrl: form.photoUrl.trim() || undefined,
-      lng: form.lng.trim() ? Number(form.lng) : undefined,
-      lat: form.lat.trim() ? Number(form.lat) : undefined,
-      source: form.source.trim() || undefined,
+      parentId: changedText(form.parentId, previous.parentId),
+      floor: changedNumber(form.floor, previous.floor),
+      description: changedText(form.description, previous.description),
+      photoUrl: changedText(form.photoUrl, previous.photoUrl),
+      lng: changedNumber(form.lng, previous.lng),
+      lat: changedNumber(form.lat, previous.lat),
+      source: changedText(form.source, previous.source),
       status: form.status,
     };
     setSaving(true);
     setError("");
     try {
-      await savePlace(nextPlace, isEditing);
+      await savePlace(nextPlace, place?.updatedAtToken ?? null);
       onClose();
     } catch (saveError) {
       setError(saveError instanceof Error ? saveError.message : "Unable to save this location to Supabase.");
@@ -148,8 +171,9 @@ export default function PlaceFormDrawer({ onClose, initialKind = "building", pla
               <div className="admin-kind-tabs">
                 {kinds.map((kind) => (
                   <button key={kind} type="button" className={form.kind === kind ? "selected" : ""} onClick={() => {
+                    if (kind === form.kind) return;
                     update("kind", kind);
-                    if (kind !== "room") update("roomCode", "");
+                    if (form.kind === "room") update("roomCode", "");
                     if (kind === "building" || kind === "landmark") update("parentId", "");
                   }}>
                     {kindLabels[kind]}
@@ -176,16 +200,17 @@ export default function PlaceFormDrawer({ onClose, initialKind = "building", pla
               )}
             </div>
 
-            {(form.kind === "room" || form.kind === "office" || form.kind === "college" || form.kind === "unit") && (
+            {(indoor || form.kind === "college" || form.kind === "unit") && (
               <div className="admin-form-grid">
                 <label className="admin-field">
-                  <span className="admin-field-label">{form.kind === "college" ? "Home building" : "Building"} {form.kind !== "college" && <em>Required</em>}</span>
+                  <span className="admin-field-label">{form.kind === "college" ? "Home building" : "Building"} {indoor && <em>Required</em>}</span>
                   <select value={form.parentId} onChange={(event) => update("parentId", event.target.value)}>
                     <option value="">Choose a building</option>
+                    {parent && parent.kind !== "building" && <option value={parent.id}>{parent.name} (current parent)</option>}
                     {buildings.map((building) => <option key={building.id} value={building.id}>{building.name}</option>)}
                   </select>
                 </label>
-                {(form.kind === "room" || form.kind === "office") && (
+                {indoor && (
                   <label className="admin-field">
                     <span className="admin-field-label">Floor <em>Optional</em></span>
                     <input type="number" min="0" step="1" value={form.floor} onChange={(event) => update("floor", event.target.value)} placeholder="e.g. 3" />
@@ -219,7 +244,7 @@ export default function PlaceFormDrawer({ onClose, initialKind = "building", pla
             </div>
 
             <label className="admin-field">
-              <span className="admin-field-label">Source / reference <em>Optional</em></span>
+              <span className="admin-field-label">Source / reference <em>{form.status === "verified" ? "Required to publish" : "Optional"}</em></span>
               <input value={form.source} onChange={(event) => update("source", event.target.value)} placeholder="e.g. verified campus document" />
             </label>
 
@@ -233,7 +258,7 @@ export default function PlaceFormDrawer({ onClose, initialKind = "building", pla
                 ))}
               </div>
               <p className="admin-help-text">
-                {form.status === "verified" ? "Published records are intended to appear in the student directory." : form.status === "unverified" ? "Needs review records stay hidden from students." : "Archived records are retained for administrators but hidden from students."}
+                {form.status === "verified" ? "Review the facts and source before saving as published. New or changed facts will be recorded as verified by you." : form.status === "unverified" ? "Needs review records stay hidden from students." : "Archived records are retained for administrators but hidden from students."}
               </p>
             </div>
 

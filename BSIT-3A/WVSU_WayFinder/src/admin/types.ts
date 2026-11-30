@@ -24,9 +24,24 @@ export interface AdminPlace {
   status: AdminDataStatus;
   source?: string;
   updatedAt: string;
+  updatedAtToken: string;
 }
 
-export type AdminPlaceInput = Omit<AdminPlace, "updatedAt">;
+export interface AdminPlaceInput {
+  id: string;
+  kind: AdminPlaceKind;
+  name: string;
+  status: AdminPublicationStatus;
+  shortName?: string | null;
+  roomCode?: string | null;
+  floor?: number | null;
+  parentId?: string | null;
+  description?: string | null;
+  photoUrl?: string | null;
+  lng?: number | null;
+  lat?: number | null;
+  source?: string | null;
+}
 
 export type AdminFacultyStatus = "demo" | "unverified" | "verified";
 

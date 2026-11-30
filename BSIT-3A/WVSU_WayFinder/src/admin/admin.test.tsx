@@ -49,12 +49,14 @@ describe("administrator routes in the redesigned app", () => {
     let reads = 0;
     let record: Record<string, unknown> | undefined;
     const facultyId = "00000000-0000-0000-0000-000000000123";
+    const college = { id: "test-college", kind: "college", name: "Test College", status: "verified" };
+    const office = { id: "test-office", kind: "office", name: "Test Office", status: "verified" };
     await renderApp("/admin/faculty", vi.fn(async (input, init) => {
       const { pathname } = new URL(String(input));
       if (pathname === "/auth/v1/token") return json({ access_token: accessToken, refresh_token: "refresh", expires_at: expiresAt(), user });
       if (pathname.startsWith("/rest/")) expect(new Headers(init?.headers).get("Authorization")).toBe(`Bearer ${accessToken}`);
       if (pathname === "/rest/v1/rpc/is_wayfinder_admin") return json(allowed);
-      if (pathname === "/rest/v1/places") return json([]);
+      if (pathname === "/rest/v1/wayfinder_admin_places") return json([college, office]);
       if (pathname === "/rest/v1/wayfinder_admin_faculty") {
         reads++;
         return json(record ? [record] : []);
@@ -62,9 +64,10 @@ describe("administrator routes in the redesigned app", () => {
       if (pathname === "/rest/v1/rpc/save_wayfinder_faculty" && init?.method === "POST") {
         const body = JSON.parse(String(init.body));
         expect(body).toEqual({ p_id: record ? facultyId : null, p_full_name: "Test Faculty", p_position_title: "Instructor",
-          p_college_id: null, p_office_id: null, p_official_email: null, p_office_hours: null,
+          p_college_id: college.id, p_office_id: office.id, p_official_email: null, p_office_hours: null,
           p_source: "School directory", p_status: record ? "demo" : "verified" });
         record = { id: facultyId, full_name: body.p_full_name, position_title: body.p_position_title,
+          college_id: college.id, college_name: college.name, office_id: office.id, office_name: office.name,
           source: body.p_source, status: body.p_status, verified_by: body.p_status === "verified" ? user.id : null,
           verified_at: body.p_status === "verified" ? new Date().toISOString() : null };
         return json(record.id);
@@ -79,6 +82,8 @@ describe("administrator routes in the redesigned app", () => {
     const form = within(screen.getByRole("dialog"));
     await userEvent.type(form.getByRole("textbox", { name: /Full name/ }), "Test Faculty");
     await userEvent.type(form.getByRole("textbox", { name: /Position/ }), "Instructor");
+    await userEvent.selectOptions(form.getByRole("combobox", { name: /College \/ unit/ }), college.id);
+    await userEvent.selectOptions(form.getByRole("combobox", { name: /Office location/ }), office.id);
     await userEvent.type(form.getByRole("textbox", { name: /Information source/ }), "School directory");
     await userEvent.click(form.getByRole("button", { name: "Published" }));
     await userEvent.click(form.getByRole("button", { name: /Add faculty|Save faculty/i }));
@@ -97,6 +102,93 @@ describe("administrator routes in the redesigned app", () => {
     await userEvent.click(screen.getByRole("button", { name: "Refresh" }));
     expect(await screen.findByRole("heading", { name: "Administrator sign in" })).toBeInTheDocument();
     expect(reads).toBe(existingReads);
+  });
+
+  it("creates and edits places through guarded endpoints and sends an exact edit token", async () => {
+    const initialTimestamp = "2026-11-30T10:20:30.123456+00:00";
+    const updatedTimestamp = "2026-11-30T10:20:32.421785+00:00";
+    let saved: Record<string, unknown> | undefined;
+    const requests = vi.fn<typeof fetch>(async (input, init) => {
+      const { pathname, searchParams } = new URL(String(input));
+      if (pathname === "/auth/v1/token") return json({ access_token: accessToken, refresh_token: "refresh", expires_at: expiresAt(), user });
+      expect(new Headers(init?.headers).get("Authorization")).toBe(`Bearer ${accessToken}`);
+      if (pathname === "/rest/v1/rpc/is_wayfinder_admin") return json(true);
+      if (pathname === "/rest/v1/wayfinder_admin_faculty") return json([]);
+      if (pathname === "/rest/v1/wayfinder_admin_places") {
+        expect(searchParams.get("select")).toContain("updated_at");
+        expect(searchParams.get("select")).not.toContain("*");
+        expect(searchParams.get("order")).toBe("name.asc,id.asc");
+        expect(searchParams.get("limit")).toBe("500");
+        expect(searchParams.get("offset")).toBe("0");
+        return json(saved ? [saved] : []);
+      }
+      if (pathname === "/rest/v1/rpc/save_wayfinder_place") {
+        expect(init?.method).toBe("POST");
+        const body = JSON.parse(String(init?.body));
+        expect(body.p_id).toMatch(/^wf-building-/);
+        if (!saved) {
+          expect(body).toEqual({ p_id: body.p_id, p_expected_updated_at: null, p_values: {
+            kind: "building", name: "Synthetic Hall", short_name: "SH", status: "verified", source: "Campus inventory",
+          } });
+          saved = { id: body.p_id, ...body.p_values, updated_at: initialTimestamp };
+        } else {
+          expect(body).toEqual({ p_id: saved.id, p_expected_updated_at: initialTimestamp, p_values: {
+            kind: "building", name: "Synthetic Hall", short_name: null, status: "archived",
+          } });
+          saved = { ...saved, ...body.p_values, updated_at: updatedTimestamp };
+        }
+        return json(body.p_id);
+      }
+      throw new Error(`Unexpected request to ${pathname}`);
+    });
+    await renderApp("/admin/directory", requests);
+    await signIn();
+    await userEvent.click(await screen.findByRole("button", { name: "Add location" }));
+    const create = within(screen.getByRole("dialog"));
+    await userEvent.type(create.getByRole("textbox", { name: /^Name/ }), "Synthetic Hall");
+    await userEvent.type(create.getByRole("textbox", { name: /Short name/ }), "SH");
+    await userEvent.type(create.getByRole("textbox", { name: /Source \/ reference/ }), "Campus inventory");
+    await userEvent.click(create.getByRole("button", { name: "Published" }));
+    await userEvent.click(create.getByRole("button", { name: "Save" }));
+    expect(await screen.findByRole("cell", { name: /Synthetic Hall/ })).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await userEvent.click(screen.getByRole("button", { name: "Edit" }));
+    const edit = within(screen.getByRole("dialog"));
+    await userEvent.clear(edit.getByRole("textbox", { name: /Short name/ }));
+    await userEvent.click(edit.getByRole("button", { name: "Archived" }));
+    await userEvent.click(edit.getByRole("button", { name: "Save" }));
+    expect(await screen.findByRole("cell", { name: "Archived" })).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(requests.mock.calls.some(([input]) => new URL(String(input)).pathname === "/rest/v1/places")).toBe(false);
+  });
+
+  it("explains a missing guarded place view and an unavailable save without bypassing either", async () => {
+    let failure = { code: "PGRST202", message: "RPC missing", status: 404 };
+    const requests = vi.fn<typeof fetch>(async (input) => {
+      const { pathname } = new URL(String(input));
+      if (pathname === "/auth/v1/token") return json({ access_token: accessToken, refresh_token: "refresh", expires_at: expiresAt(), user });
+      if (pathname === "/rest/v1/rpc/is_wayfinder_admin") return json(true);
+      if (pathname === "/rest/v1/wayfinder_admin_places") return json({ code: "PGRST205", message: "View missing" }, 404);
+      if (pathname === "/rest/v1/wayfinder_admin_faculty") return json([]);
+      if (pathname === "/rest/v1/rpc/save_wayfinder_place") return json(failure, failure.status);
+      throw new Error(`Unexpected request to ${pathname}`);
+    });
+    await renderApp("/admin/directory", requests);
+    await signIn();
+    expect(await screen.findByRole("alert")).toHaveTextContent(/install the Stage C.1 place interface/);
+    await userEvent.click(screen.getByRole("button", { name: "Add location" }));
+    const form = within(screen.getByRole("dialog"));
+    await userEvent.type(form.getByRole("textbox", { name: /^Name/ }), "Unsaved location");
+    await userEvent.click(form.getByRole("button", { name: "Save" }));
+    expect(await form.findByRole("alert")).toHaveTextContent(/refresh the API schema cache/);
+    failure = { code: "PT409", message: "This place changed. Refresh the directory and reopen the editor.", status: 409 };
+    await userEvent.click(form.getByRole("button", { name: "Save" }));
+    expect(await form.findByRole("alert")).toHaveTextContent(/reopen the editor/);
+    expect(form.getByRole("textbox", { name: /^Name/ })).toHaveValue("Unsaved location");
+    const saves = requests.mock.calls.filter(([input]) => new URL(String(input)).pathname === "/rest/v1/rpc/save_wayfinder_place");
+    expect(saves).toHaveLength(2);
+    expect(saves[0][1]?.body).toEqual(saves[1][1]?.body);
+    expect(requests.mock.calls.some(([input]) => new URL(String(input)).pathname === "/rest/v1/places")).toBe(false);
   });
 
   it("shows a published profile and opens its verified room in the redesigned map", async () => {

@@ -331,7 +331,8 @@ class _StartState extends State<StartScreen> {
     final destination = _destination(room, oid), ret = '/map/place/$forId?settled=1$destination';
     final record = resolveRoom(pl, room), title = room == null ? pl['name'] as String : '${record == null ? room : roomTitle(record)} · ${pl['name']}';
     final starts = [...d.starts, for (final b in d.places.entries)
-      if (!d.starts.any((s) => s['id'] == b.key)) {'id': b.key, 'label': b.value['name'], 'shape': b.value['shape']}];
+      if (!d.starts.any((s) => s['id'] == b.key)) {'id': b.key, 'label': b.value['name'], 'shape': b.value['shape']}]
+      ..sort((a, b) => (a['label'] as String).toLowerCase().compareTo((b['label'] as String).toLowerCase()));
     final needle = normalizePlace(placeSearch);
     final matches = starts.where((st) => [
       st['label'], st['shape'], ...(d.places[st['id']]?['aka'] as List? ?? []),

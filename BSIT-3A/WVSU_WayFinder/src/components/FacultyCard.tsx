@@ -91,7 +91,7 @@ export default function FacultyCard({
     "idle" | "copied" | "error"
   >("idle");
 
-  const copyTimeout = useRef<ReturnType<typeof setTimeout> | null>(
+  const copyTimeout = useRef<number | null>(
     null
   );
 
