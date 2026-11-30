@@ -6,6 +6,7 @@ import 'package:websupark/models/vehicle.dart';
 import 'package:websupark/models/vehicle_pass.dart';
 import 'package:websupark/models/vehicle_record.dart';
 import 'package:websupark/repositories/vehicle_repository.dart';
+import 'package:websupark/utils/pass_number.dart';
 
 class FirestoreVehicleRepository implements VehicleRepository {
   FirestoreVehicleRepository({
@@ -16,10 +17,11 @@ class FirestoreVehicleRepository implements VehicleRepository {
 
   @override
   Future<VehicleRecord?> findByPassNumber(String passNumber) async {
-    // 1. Find the vehicle pass.
+    // 1. Find the vehicle pass. The document id is the CLEAN pass number
+    //    (S124 or 124), so "s-124" and "S 124" are cleaned first.
     final passSnapshot = await _firestore
         .collection('vehicle_passes')
-        .doc(passNumber.trim())
+        .doc(normalizePassNumber(passNumber))
         .get();
 
     if (!passSnapshot.exists) return null;

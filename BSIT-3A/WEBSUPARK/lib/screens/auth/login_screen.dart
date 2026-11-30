@@ -1,9 +1,7 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:websupark/repositories/auth_repository.dart';
 import 'package:websupark/routes/app_routes.dart';
 import 'package:websupark/services/app_services.dart';
-import 'package:websupark/theme/app_colors.dart';
 import 'package:websupark/utils/validators.dart';
 import 'package:websupark/widgets/auth_scaffold.dart';
 
@@ -43,7 +41,9 @@ class _LoginScreenState extends State<LoginScreen> {
         email: _email.text,
         password: _password.text,
       );
+
       if (!mounted) return;
+
       Navigator.pushNamedAndRemoveUntil(
         context,
         AppRoutes.homeForRole(user.role),
@@ -64,7 +64,7 @@ class _LoginScreenState extends State<LoginScreen> {
   Widget build(BuildContext context) {
     return AuthScaffold(
       title: 'Sign in',
-      subtitle: 'Use your WEBSUPARK account',
+      subtitle: 'Use your WebsuPark account',
       child: Form(
         key: _formKey,
         child: Column(
@@ -127,20 +127,6 @@ class _LoginScreenState extends State<LoginScreen> {
                   : () => Navigator.pushNamed(context, AppRoutes.signUp),
               child: const Text('New driver? Create an account'),
             ),
-
-            if (kDebugMode) ...[
-              const Divider(height: 32),
-              const Text(
-                'Development only. Sample logins: yana@example.com (driver), '
-                'guard@example.com, head@example.com. Password: Sample123',
-                style: TextStyle(color: AppColors.textMuted, fontSize: 12),
-              ),
-              TextButton(
-                onPressed: () =>
-                    Navigator.pushNamed(context, AppRoutes.devLauncher),
-                child: const Text('Developer shortcuts'),
-              ),
-            ],
           ],
         ),
       ),

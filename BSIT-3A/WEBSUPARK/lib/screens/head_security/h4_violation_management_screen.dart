@@ -1,7 +1,14 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:websupark/screens/head_security/head_data.dart';
+import 'package:websupark/screens/head_security/head_models.dart';
+import 'package:websupark/screens/head_security/head_navigation.dart';
 import 'package:websupark/screens/head_security/head_sample_data.dart';
+import 'package:websupark/screens/head_security/head_table_tools.dart';
 import 'package:websupark/screens/head_security/head_widgets.dart';
 import 'package:websupark/theme/app_colors.dart';
+import 'package:websupark/utils/validators.dart';
 
 class ViolationManagementScreen extends StatefulWidget {
   const ViolationManagementScreen({super.key});
@@ -13,66 +20,161 @@ class ViolationManagementScreen extends StatefulWidget {
 
 class _ViolationManagementScreenState extends State<ViolationManagementScreen> {
   final ScrollController _tableController = ScrollController();
+  final TextEditingController _searchController = TextEditingController();
+  final List<StreamSubscription<dynamic>> _subs = [];
 
-  // A copy, so changes stay inside this screen.
-  // TODO: replace with getAllViolations() and an update call.
+  // Live data (null = still loading).
+  List<HeadViolation>? _violations;
+  Map<String, String> _driverByPlate = const {}; // plate key -> driver name
+  Object? _error;
 
-  late List<SampleViolation> _violations;
+  // Screen state.
+  bool _history = false; // false = today, true = last 14 days
   String? _selectedId;
   String _query = '';
-  ViolationStatus? _statusFilter; // null means "Status: All"
+  ViolationStatus? _statusFilter; // null = all statuses
+  int? _sortIndex;
+  SortOrder _order = SortOrder.ascending;
 
-  @override
-  void dispose() {
-    _tableController.dispose();
-    super.dispose();
-  }
+  static final List<SortField<HeadViolation>> _fields = [
+    SortField('Vehicle / incident', (v) => v.plate),
+    SortField('Violation', (v) => v.type),
+    SortField('Date / time', (v) => v.time),
+    SortField('Location', (v) => v.detectedAreaId),
+    SortField('Reported by', (v) => v.reportedBy),
+    SortField('Status', (v) => violationLabel(v.status)),
+  ];
 
   @override
   void initState() {
     super.initState();
-    _violations = List<SampleViolation>.from(sampleViolations);
-    _selectedId = _violations.first.incidentNumber;
+    HeadClock.ensureStarted();
+    _subs.addAll([
+      HeadData.watchViolations().listen(
+        (list) => setState(() => _violations = list),
+        onError: (e) => setState(() => _error = e),
+      ),
+      // Used only to show the driver's name beside a plate.
+      HeadData.watchVehicles().listen((vehicles) {
+        final map = {for (final v in vehicles) v.plateKey: v.driverName};
+        setState(() => _driverByPlate = map);
+      }, onError: (_) {}),
+    ]);
+    HeadClock.now.addListener(_onTick);
+    HeadNavigator.requests.addListener(_onNavigation);
   }
 
-  int _count(ViolationStatus s) =>
-      _violations.where((v) => v.status == s).length;
-
-  List<SampleViolation> get _filtered {
-    final q = _query.trim().toLowerCase();
-    return _violations.where((v) {
-      final matchesText =
-          q.isEmpty ||
-          v.plate.toLowerCase().contains(q) ||
-          v.incidentNumber.toLowerCase().contains(q) ||
-          v.reportedBy.toLowerCase().contains(q);
-      final matchesStatus = _statusFilter == null || v.status == _statusFilter;
-      return matchesText && matchesStatus;
-    }).toList();
-  }
-
-  SampleViolation? get _selected {
-    for (final v in _violations) {
-      if (v.incidentNumber == _selectedId) return v;
+  @override
+  void dispose() {
+    HeadClock.now.removeListener(_onTick);
+    HeadNavigator.requests.removeListener(_onNavigation);
+    for (final s in _subs) {
+      s.cancel();
     }
-    return null;
+    _tableController.dispose();
+    _searchController.dispose();
+    super.dispose();
   }
 
-  void _updateStatus(ViolationStatus newStatus) {
+  /// Rebuild when the clock ticks so "today" moves at midnight.
+  void _onTick() => setState(() {});
+
+  /// Opened from a notification / urgent card: select that incident.
+  void _onNavigation() {
+    final r = HeadNavigator.requests.value;
+    if (r == null || r.page != HeadPages.violations) return;
+    final id = r.incidentId;
+
     setState(() {
-      final i = _violations.indexWhere((v) => v.incidentNumber == _selectedId);
-      if (i == -1) return;
-      _violations[i] = _violations[i].copyWith(status: newStatus);
+      if (id == null) return;
+      final match = (_violations ?? const <HeadViolation>[])
+          .where((v) => v.id == id)
+          .firstOrNull;
+      // An older incident lives in the 14-day history, so switch to it.
+      if (match != null && !isSameDay(match.time, DateTime.now())) {
+        _history = true;
+      }
+      _selectedId = id;
+      _statusFilter = null;
+      _query = '';
+      _searchController.clear();
+      _sortIndex = null;
     });
   }
 
-  Widget _detailPanels(SampleViolation v) {
-    final driver =
-        sampleVehicles
-            .where((x) => x.plate == v.plate)
-            .map((x) => x.driver)
-            .firstOrNull ??
-        'Unknown driver';
+  // ---------- Data for the current view ----------
+
+  /// Violations of today, or of the last 14 days in history mode.
+  List<HeadViolation> get _inRange {
+    final start = _history ? historyStart() : startOfDay(DateTime.now());
+    return (_violations ?? const <HeadViolation>[])
+        .where((v) => !v.time.isBefore(start))
+        .toList();
+  }
+
+  List<HeadViolation> _filtered(List<HeadViolation> range) {
+    var list = range
+        .where((v) => _statusFilter == null || v.status == _statusFilter)
+        .toList();
+    list = searchItems(
+      list,
+      _query,
+      (v) => [
+        v.plate,
+        v.id,
+        v.type,
+        v.reportedBy,
+        v.detectedAreaId,
+        v.assignedAreaId,
+        violationLabel(v.status),
+        _driverByPlate[normalizePlate(v.plate)],
+      ],
+    );
+    return sortItems(
+      list,
+      _sortIndex == null ? null : _fields[_sortIndex!],
+      _order,
+    );
+  }
+
+  HeadViolation? _find(String? id) => (_violations ?? const <HeadViolation>[])
+      .where((v) => v.id == id)
+      .firstOrNull;
+
+  void _toggleStatus(ViolationStatus? status) {
+    setState(() {
+      _statusFilter = _statusFilter == status ? null : status;
+      _sortIndex = null;
+    });
+  }
+
+  Future<void> _updateStatus(HeadViolation v, ViolationStatus newStatus) async {
+    try {
+      await HeadData.updateViolationStatus(v.id, newStatus);
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(friendlyError(e))));
+    }
+  }
+
+  void _onHeaderSort(int column) {
+    setState(() {
+      if (_sortIndex == column) {
+        _order = _order.isDescending
+            ? SortOrder.ascending
+            : SortOrder.descending;
+      } else {
+        _sortIndex = column;
+        _order = SortOrder.ascending;
+      }
+    });
+  }
+
+  // ---------- Detail panels ----------
+
+  Widget _detailPanels(HeadViolation v) {
+    final driver = _driverByPlate[normalizePlate(v.plate)] ?? 'Unknown driver';
     final color = violationColor(v.status);
     final reviewTitle = switch (v.status) {
       ViolationStatus.pending => 'Awaiting review',
@@ -84,7 +186,7 @@ class _ViolationManagementScreenState extends State<ViolationManagementScreen> {
       children: [
         Panel(
           title: 'Selected incident',
-          caption: v.incidentNumber,
+          caption: v.id,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -100,7 +202,7 @@ class _ViolationManagementScreenState extends State<ViolationManagementScreen> {
                 'Assigned / detected',
                 '${v.assignedAreaId} → ${v.detectedAreaId}',
               ),
-              DetailRow('Reported', v.reportedAt),
+              DetailRow('Reported', formatStamp(v.reportedAt)),
               DetailRow('Security guard', v.reportedBy),
               const SizedBox(height: 8),
               Container(
@@ -122,7 +224,10 @@ class _ViolationManagementScreenState extends State<ViolationManagementScreen> {
                       ),
                     ),
                     const SizedBox(height: 4),
-                    Text(v.notes, style: const TextStyle(fontSize: 12.5)),
+                    Text(
+                      v.notes.isEmpty ? 'No notes from the guard.' : v.notes,
+                      style: const TextStyle(fontSize: 12.5),
+                    ),
                   ],
                 ),
               ),
@@ -139,7 +244,7 @@ class _ViolationManagementScreenState extends State<ViolationManagementScreen> {
                     ChoiceChip(
                       label: Text(violationLabel(s)),
                       selected: v.status == s,
-                      onSelected: (_) => _updateStatus(s),
+                      onSelected: (_) => _updateStatus(v, s),
                     ),
                 ],
               ),
@@ -154,7 +259,7 @@ class _ViolationManagementScreenState extends State<ViolationManagementScreen> {
               TimelineEntry(
                 'Incident submitted',
                 'By ${v.reportedBy}',
-                v.reportedAt,
+                formatStamp(v.reportedAt),
               ),
               const TimelineEntry(
                 'Visible to head security and driver',
@@ -178,16 +283,35 @@ class _ViolationManagementScreenState extends State<ViolationManagementScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final filtered = _filtered;
-    final selected = _selected;
-    final selectedIndex = filtered.indexWhere(
-      (v) => v.incidentNumber == _selectedId,
-    );
+    if (_error != null) {
+      return HeadPage(
+        title: 'Violation Management',
+        children: [
+          Text(
+            'Could not load violations: ${friendlyError(_error!)}',
+            style: const TextStyle(color: AppColors.danger),
+          ),
+        ],
+      );
+    }
+    if (_violations == null) {
+      return const Center(child: CircularProgressIndicator());
+    }
+
+    final range = _inRange;
+    final filtered = _filtered(range);
+    final scope = _history ? '14 days' : 'today';
+    int count(ViolationStatus s) => range.where((v) => v.status == s).length;
+
+    // Keep the selection valid: fall back to the first visible row.
+    final selected =
+        _find(_selectedId) ?? (filtered.isEmpty ? null : filtered.first);
+    final selectedIndex = selected == null
+        ? -1
+        : filtered.indexWhere((v) => v.id == selected.id);
 
     return HeadPage(
-      eyebrow: 'INCIDENT RESPONSE · SECURITY OPERATIONS',
       title: 'Violation Management',
-      subtitle: 'Reported violations, review queue and resolution history',
       children: [
         StatRow(
           cards: [
@@ -195,37 +319,52 @@ class _ViolationManagementScreenState extends State<ViolationManagementScreen> {
               icon: Icons.report_gmailerrorred_outlined,
               iconColor: AppColors.danger,
               label: 'PENDING',
-              value: '${_count(ViolationStatus.pending)}',
+              value: '${count(ViolationStatus.pending)}',
+              note: scope,
+              selected: _statusFilter == ViolationStatus.pending,
+              onTap: () => _toggleStatus(ViolationStatus.pending),
             ),
             StatCard(
               icon: Icons.find_in_page_outlined,
               iconColor: AppColors.warning,
               label: 'IN REVIEW',
-              value: '${_count(ViolationStatus.inReview)}',
+              value: '${count(ViolationStatus.inReview)}',
+              note: scope,
+              selected: _statusFilter == ViolationStatus.inReview,
+              onTap: () => _toggleStatus(ViolationStatus.inReview),
             ),
             StatCard(
               icon: Icons.check_circle_outline,
               iconColor: AppColors.success,
               label: 'RESOLVED',
-              value: '${_count(ViolationStatus.resolved)}',
+              value: '${count(ViolationStatus.resolved)}',
+              note: scope,
+              selected: _statusFilter == ViolationStatus.resolved,
+              onTap: () => _toggleStatus(ViolationStatus.resolved),
             ),
             StatCard(
               icon: Icons.bar_chart,
               label: 'TOTAL VIOLATIONS',
-              value: '${_violations.length}',
+              value: '${range.length}',
+              note: _history ? 'last 14 days' : 'today',
+              selected: _statusFilter == null,
+              onTap: () => setState(() => _statusFilter = null),
             ),
           ],
         ),
         const SizedBox(height: 16),
-        Row(
+        Wrap(
+          spacing: 12,
+          runSpacing: 12,
           children: [
-            Expanded(
+            SizedBox(
+              width: 360,
               child: HeadSearchField(
+                controller: _searchController,
                 hint: 'Search incident, plate, guard...',
                 onChanged: (value) => setState(() => _query = value),
               ),
             ),
-            const SizedBox(width: 12),
             HeadDropdown<ViolationStatus?>(
               value: _statusFilter,
               width: 160,
@@ -242,6 +381,13 @@ class _ViolationManagementScreenState extends State<ViolationManagementScreen> {
               ],
               onChanged: (value) => setState(() => _statusFilter = value),
             ),
+            SortControls(
+              labels: [for (final f in _fields) f.label],
+              fieldIndex: _sortIndex,
+              order: _order,
+              onFieldChanged: (i) => setState(() => _sortIndex = i),
+              onOrderChanged: (o) => setState(() => _order = o),
+            ),
           ],
         ),
         const SizedBox(height: 16),
@@ -249,7 +395,14 @@ class _ViolationManagementScreenState extends State<ViolationManagementScreen> {
           builder: (context, constraints) {
             final tablePanel = Panel(
               title: 'Reported violations and history',
-              caption: '${filtered.length} records',
+              caption:
+                  '${filtered.length} records · ${_history ? 'last 14 days' : 'today'}',
+              headerAction: HeaderChipButton(
+                label: _history ? 'Back to today' : '14-day history',
+                icon: _history ? Icons.today_outlined : Icons.history,
+                active: _history,
+                onTap: () => setState(() => _history = !_history),
+              ),
               child: LayoutBuilder(
                 builder: (context, tableConstraints) {
                   final tableWidth = tableConstraints.maxWidth < 800
@@ -275,23 +428,27 @@ class _ViolationManagementScreenState extends State<ViolationManagementScreen> {
                             HeadColumn('Reported by', flex: 2),
                             HeadColumn('Status', flex: 2),
                           ],
+                          sortColumn: _sortIndex,
+                          sortAscending: !_order.isDescending,
+                          onSort: _onHeaderSort,
                           selectedIndex: selectedIndex >= 0
                               ? selectedIndex
                               : null,
-                          onRowTap: (i) => setState(
-                            () => _selectedId = filtered[i].incidentNumber,
-                          ),
-                          emptyText: 'No violations match your search.',
+                          onRowTap: (i) =>
+                              setState(() => _selectedId = filtered[i].id),
+                          emptyText: _history
+                              ? 'No violations match in the last 14 days.'
+                              : 'No violations match today.',
                           rows: [
                             for (final v in filtered)
                               [
-                                TwoLineCell(v.plate, v.incidentNumber),
+                                TwoLineCell(v.plate, v.id),
                                 Text(
                                   v.type,
                                   style: const TextStyle(fontSize: 13),
                                 ),
                                 Text(
-                                  v.reportedAt,
+                                  formatStamp(v.reportedAt),
                                   style: const TextStyle(fontSize: 12.5),
                                 ),
                                 Text(v.detectedAreaId, style: monoStyle),

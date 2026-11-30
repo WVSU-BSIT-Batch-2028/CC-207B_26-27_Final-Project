@@ -1,14 +1,16 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
+import 'package:websupark/repositories/firestore_parking_repository.dart';
 import 'package:websupark/screens/guard/models/vehicle_check.dart';
+import 'package:websupark/screens/head_security/head_models.dart';
+import 'package:websupark/screens/head_security/head_navigation.dart';
 import 'package:websupark/screens/head_security/head_sample_data.dart';
 import 'package:websupark/screens/head_security/head_widgets.dart';
 import 'package:websupark/services/app_services.dart';
 import 'package:websupark/theme/app_colors.dart';
 
-/// "Real-time field feed" on H1: shows the vehicle checks that guards saved
-/// in Firestore. It reloads every 10 seconds and has a Refresh button.
+/// "Real-time field feed": today's guard checks and gate events only.
+/// The card has a fixed height and scrolls inside, so many entries never
+/// make the page longer. Every line is clickable.
 class GuardActivityFeed extends StatefulWidget {
   const GuardActivityFeed({super.key});
 
@@ -17,136 +19,192 @@ class GuardActivityFeed extends StatefulWidget {
 }
 
 class _GuardActivityFeedState extends State<GuardActivityFeed> {
-  List<VehicleCheck>? _checks; // null until the first load finishes
-  Object? _error; // the last error, if loading failed
-  bool _loading = true;
-  Timer? _timer;
+  late DateTime _day = startOfDay(DateTime.now());
+  late Stream<List<VehicleCheck>> _checks;
+  late Stream<List<ParkingActivity>> _events;
 
   @override
   void initState() {
     super.initState();
-    _load();
-    // Quietly reload every 10 seconds so new guard records appear.
-    _timer = Timer.periodic(const Duration(seconds: 10), (_) => _load());
+    HeadClock.ensureStarted();
+    _openStreams();
+    HeadClock.now.addListener(_onTick);
   }
 
   @override
   void dispose() {
-    _timer?.cancel();
+    HeadClock.now.removeListener(_onTick);
     super.dispose();
   }
 
-  /// Reads all vehicle checks from the shared repository.
-  Future<void> _load({bool showSpinner = false}) async {
-    if (showSpinner) setState(() => _loading = true);
-    try {
-      final checks = await AppServices.vehicleChecks.getAll();
-      if (!mounted) return;
+  void _openStreams() {
+    _checks = AppServices.vehicleChecks.watchSince(_day);
+    _events = AppServices.parking.watchActivitySince(_day);
+  }
+
+  /// When midnight passes, the feed starts a fresh "today".
+  void _onTick() {
+    final today = startOfDay(DateTime.now());
+    if (today != _day) {
       setState(() {
-        _checks = checks;
-        _error = null;
-        _loading = false;
-      });
-    } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _error = e;
-        _loading = false;
+        _day = today;
+        _openStreams();
       });
     }
   }
 
-  /// Turns one saved vehicle check into a line of the existing feed design.
-  SampleActivity _toActivity(VehicleCheck c) {
-    final who = c.driverName ?? 'Unknown driver';
-    final ref = c.incidentRef == null ? '' : ' · ${c.incidentRef}';
-    final detail = '${c.plate} · ${c.location} · $who$ref';
-    return switch (c.status) {
+  // ---------- Row builders ----------
+
+  SampleActivity _checkRow(VehicleCheck check) {
+    final detail = [
+      check.plate,
+      check.location,
+      if (check.driverName != null) check.driverName!,
+      if (check.incidentRef != null) check.incidentRef!,
+    ].join(' · ');
+
+    return switch (check.status) {
       CheckStatus.cleared => SampleActivity(
-          c.time, 'Vehicle cleared', detail, ActivityKind.verified, 'Cleared'),
-      CheckStatus.mismatch => SampleActivity(c.time, 'Parking mismatch found',
-          detail, ActivityKind.mismatch, 'Needs review'),
-      CheckStatus.reported => SampleActivity(c.time, 'Violation reported',
-          detail, ActivityKind.mismatch, 'Reported'),
+        check.time,
+        'Vehicle location verified',
+        detail,
+        ActivityKind.verified,
+        'CLEARED',
+      ),
+      CheckStatus.mismatch => SampleActivity(
+        check.time,
+        'Parking mismatch found',
+        detail,
+        ActivityKind.mismatch,
+        'MISMATCH',
+      ),
+      CheckStatus.reported => SampleActivity(
+        check.time,
+        'Parking violation reported',
+        detail,
+        ActivityKind.mismatch,
+        'REPORTED',
+      ),
       CheckStatus.noEntry => SampleActivity(
-          c.time, 'No entry on record', detail, ActivityKind.scan, 'Review'),
+        check.time,
+        'No active gate entry',
+        detail,
+        ActivityKind.mismatch,
+        'NO ENTRY',
+      ),
     };
+  }
+
+  SampleActivity _eventRow(ParkingActivity event) {
+    final isEntry = event.type == 'entry';
+    final location = [
+      if (event.areaId != null) event.areaId!,
+      if (event.slotId != null) 'Slot ${event.slotId}',
+    ].join(' · ');
+    final detail = [
+      event.plate,
+      'Pass ${event.passNumber}',
+      if (location.isNotEmpty) location,
+    ].join(' · ');
+
+    return SampleActivity(
+      event.timeLabel,
+      isEntry ? 'Gate entry recorded' : 'Gate exit recorded',
+      detail,
+      isEntry ? ActivityKind.entry : ActivityKind.exit,
+      isEntry ? 'ENTRY' : 'EXIT',
+    );
+  }
+
+  // ---------- Where each line leads ----------
+
+  void _openCheck(VehicleCheck check) {
+    switch (check.status) {
+      case CheckStatus.reported:
+        if (check.incidentRef != null) {
+          HeadNavigator.go(HeadPages.violations, incidentId: check.incidentRef);
+        } else {
+          HeadNavigator.go(HeadPages.violations);
+        }
+      case CheckStatus.mismatch:
+        HeadNavigator.go(HeadPages.parking);
+      case CheckStatus.cleared || CheckStatus.noEntry:
+        HeadNavigator.go(HeadPages.vehicles, query: check.plate);
+    }
+  }
+
+  void _openEvent(ParkingActivity event) {
+    // Yellow-pass vehicles have no parking area, so they go to their page.
+    if (event.areaId == null) {
+      HeadNavigator.go(HeadPages.yellowPass, query: event.plate);
+    } else {
+      HeadNavigator.go(HeadPages.parking, areaId: event.areaId);
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    return Panel(
-      title: 'Real-time field feed',
-      caption: 'Guard activity',
-      child: _buildBody(),
-    );
-  }
+    return StreamBuilder<List<ParkingActivity>>(
+      stream: _events,
+      builder: (context, eventSnap) {
+        return StreamBuilder<List<VehicleCheck>>(
+          stream: _checks,
+          builder: (context, checkSnap) {
+            if (eventSnap.hasError || checkSnap.hasError) {
+              return Text(
+                'Could not load field activity: ${eventSnap.error ?? checkSnap.error}',
+                style: const TextStyle(color: AppColors.danger),
+              );
+            }
+            if (!eventSnap.hasData || !checkSnap.hasData) {
+              return const SizedBox(
+                height: 120,
+                child: Center(child: CircularProgressIndicator()),
+              );
+            }
 
-  Widget _buildBody() {
-    final checks = _checks;
+            final checks = checkSnap.data!;
+            final events = eventSnap.data!;
 
-    // First load still running.
-    if (_loading && checks == null) {
-      return const Padding(
-        padding: EdgeInsets.all(16),
-        child: Center(child: CircularProgressIndicator()),
-      );
-    }
+            if (checks.isEmpty && events.isEmpty) {
+              return const Padding(
+                padding: EdgeInsets.symmetric(vertical: 24),
+                child: Text(
+                  'No field activity yet today.',
+                  style: TextStyle(color: AppColors.textMuted),
+                ),
+              );
+            }
 
-    // Loading failed and there is nothing older to show.
-    if (_error != null && checks == null) {
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Text(
-            'Could not load guard activity.',
-            style: TextStyle(
-              color: AppColors.danger,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            '$_error',
-            style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
-          ),
-          TextButton(
-            onPressed: () => _load(showSpinner: true),
-            child: const Text('Try again'),
-          ),
-        ],
-      );
-    }
-
-    // Loaded, but no guard has saved a check yet.
-    if (checks == null || checks.isEmpty) {
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Text(
-            'No guard activity yet. Checks saved by guards appear here.',
-            style: TextStyle(color: AppColors.textMuted),
-          ),
-          TextButton(
-            onPressed: () => _load(showSpinner: true),
-            child: const Text('Refresh'),
-          ),
-        ],
-      );
-    }
-
-    return Column(
-      children: [
-        for (final c in checks) ActivityTile(_toActivity(c)),
-        Align(
-          alignment: Alignment.centerRight,
-          child: TextButton.icon(
-            onPressed: () => _load(showSpinner: true),
-            icon: const Icon(Icons.refresh, size: 16),
-            label: const Text('Refresh'),
-          ),
-        ),
-      ],
+            // Fixed-height, scrollable list.
+            return SizedBox(
+              height: 420,
+              child: ListView(
+                padding: EdgeInsets.zero,
+                children: [
+                  if (checks.isNotEmpty) ...[
+                    const DayHeader('Vehicle checks'),
+                    for (final check in checks)
+                      ActivityTile(
+                        _checkRow(check),
+                        onTap: () => _openCheck(check),
+                      ),
+                  ],
+                  if (events.isNotEmpty) ...[
+                    const SizedBox(height: 8),
+                    const DayHeader('Gate activity'),
+                    for (final event in events)
+                      ActivityTile(
+                        _eventRow(event),
+                        onTap: () => _openEvent(event),
+                      ),
+                  ],
+                ],
+              ),
+            );
+          },
+        );
+      },
     );
   }
 }

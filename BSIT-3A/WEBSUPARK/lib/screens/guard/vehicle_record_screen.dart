@@ -1,66 +1,250 @@
 import 'package:flutter/material.dart';
+import 'package:websupark/models/parking_area.dart';
+import 'package:websupark/repositories/firestore_parking_repository.dart';
 import 'package:websupark/routes/app_routes.dart';
-import 'package:websupark/screens/guard/data/guard_log.dart';
-import 'package:websupark/screens/guard/data/sample_guard_data.dart';
 import 'package:websupark/screens/guard/guard_vehicle.dart';
+import 'package:websupark/screens/guard/incident_details_screen.dart';
 import 'package:websupark/screens/guard/models/guard_case.dart';
+import 'package:websupark/screens/guard/models/parking_check.dart';
+import 'package:websupark/screens/guard/models/vehicle_check.dart';
+import 'package:websupark/screens/guard/models/violation_type.dart';
+import 'package:websupark/screens/guard/select_parking_area_screen.dart';
+import 'package:websupark/screens/guard/utils/time_format.dart';
 import 'package:websupark/screens/guard/widgets/guard_colors.dart';
 import 'package:websupark/screens/guard/widgets/guard_widgets.dart';
+import 'package:websupark/services/app_services.dart';
 import 'package:websupark/theme/app_colors.dart';
+import 'package:websupark/widgets/phone_frame.dart';
+import 'package:websupark/widgets/status_chip.dart';
 
-class VehicleRecordScreen extends StatelessWidget {
+class VehicleRecordScreen extends StatefulWidget {
   final GuardVehicle record;
 
   const VehicleRecordScreen({super.key, required this.record});
 
-  /// Opens Verify Parking. That screen saves the check to "Recent checks".
-  void _verify(BuildContext context) {
-    // TODO: replace with the real beacon / GPS reading.
-    Navigator.pushNamed(
+  @override
+  State<VehicleRecordScreen> createState() => _VehicleRecordScreenState();
+}
+
+class _VehicleRecordScreenState extends State<VehicleRecordScreen> {
+  GuardVehicle get record => widget.record;
+
+  late Future<bool> _entryStatus;
+  late Future<List<ParkingViolationRecord>> _violations;
+  late Future<VehicleCheck?> _lastCheck;
+  bool _saving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _entryStatus = AppServices.parking.hasOpenEntry(record.base.vehicle.id);
+    _violations = AppServices.incidents.forPlate(record.plate);
+    _lastCheck = AppServices.vehicleChecks.lastForPlate(record.plate);
+  }
+
+  /// Step 1: the officer picks the area where the vehicle was found.
+  /// Step 2: the Verify Parking screen compares it with the assigned area.
+  Future<void> _verify(BuildContext context) async {
+    try {
+      final hasEntry = await _entryStatus;
+      if (!context.mounted) return;
+
+      final area = await Navigator.push<ParkingArea>(
+        context,
+        MaterialPageRoute(
+          builder: (_) =>
+              PhoneFrame(child: SelectParkingAreaScreen(record: record)),
+        ),
+      );
+      if (area == null || !context.mounted) return;
+
+      await Navigator.pushNamed(
+        context,
+        AppRoutes.guardVerifyParking,
+        arguments: GuardCase(
+          record: record,
+          check: ParkingCheck.selected(area: area, hasOpenEntry: hasEntry),
+        ),
+      );
+
+      // Coming back: refresh what the verification may have changed.
+      if (!mounted) return;
+      setState(() {
+        _entryStatus = AppServices.parking.hasOpenEntry(record.base.vehicle.id);
+        _violations = AppServices.incidents.forPlate(record.plate);
+        _lastCheck = AppServices.vehicleChecks.lastForPlate(record.plate);
+      });
+    } catch (error) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Unable to check parking entry: $error')),
+      );
+    }
+  }
+
+  Future<void> _recordEntry() async {
+    if (_saving) return;
+    setState(() => _saving = true);
+
+    try {
+      await AppServices.parking.recordEntry(
+        passNumber: record.passNumber,
+        vehicleId: record.base.vehicle.id,
+        plate: record.plate,
+      );
+
+      if (!mounted) return;
+      setState(() {
+        _entryStatus = AppServices.parking.hasOpenEntry(record.base.vehicle.id);
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Entry recorded for ${record.plate}.')),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('Entry failed: $error')));
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  Future<void> _recordExit() async {
+    if (_saving) return;
+    setState(() => _saving = true);
+
+    try {
+      await AppServices.parking.recordExit(vehicleId: record.base.vehicle.id);
+
+      if (!mounted) return;
+      setState(() {
+        _entryStatus = AppServices.parking.hasOpenEntry(record.base.vehicle.id);
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Exit recorded for ${record.plate}.')),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('Exit failed: $error')));
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  void _openIncident(String ref) {
+    Navigator.push(
       context,
-      AppRoutes.guardVerifyParking,
-      arguments: GuardCase(record: record, check: newParkingCheckFor(record)),
+      MaterialPageRoute<void>(
+        builder: (_) =>
+            PhoneFrame(child: IncidentDetailsScreen(incidentRef: ref)),
+      ),
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    final reportedToday = GuardLog.instance.violationsFor(record.plate).length;
-    final inside = hasOpenEntry(record);
-    final lastChecked = GuardLog.instance.lastCheckTimeFor(record.plate);
+    final valid = record.isPassValid;
 
     return Scaffold(
       appBar: GuardAppBar(
-          title: 'Vehicle Record', subtitle: 'PASS ${record.passNumber}'),
+        title: 'Vehicle Record',
+        subtitle: 'PASS ${record.passNumber}',
+      ),
       body: SafeArea(
         child: ScreenBody(
-          bottom: ElevatedButton.icon(
-            onPressed: () => _verify(context),
-            icon: const Icon(Icons.location_on_outlined, size: 20),
-            label: const Text('Verify Parking Location',
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w500)),
-            style: ElevatedButton.styleFrom(
-                minimumSize: const Size.fromHeight(56)),
+          bottom: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ElevatedButton.icon(
+                onPressed: _saving ? null : _recordEntry,
+                icon: const Icon(Icons.login),
+                label: const Text('Record Gate Entry'),
+                style: ElevatedButton.styleFrom(
+                  minimumSize: const Size.fromHeight(52),
+                ),
+              ),
+              const SizedBox(height: 8),
+              OutlinedButton.icon(
+                onPressed: _saving ? null : _recordExit,
+                icon: const Icon(Icons.logout),
+                label: const Text('Record Gate Exit'),
+                style: OutlinedButton.styleFrom(
+                  minimumSize: const Size.fromHeight(52),
+                ),
+              ),
+              const SizedBox(height: 8),
+              ElevatedButton.icon(
+                onPressed: _saving ? null : () => _verify(context),
+                icon: const Icon(Icons.location_on_outlined, size: 20),
+                label: const Text('Verify Parking Location'),
+                style: ElevatedButton.styleFrom(
+                  minimumSize: const Size.fromHeight(56),
+                ),
+              ),
+            ],
           ),
           children: [
             _StatusBanner(record: record),
             const SizedBox(height: 14),
             SectionCard(
-              title: 'VEHICLE INFORMATION',
+              title: 'DRIVER',
               child: Column(
                 children: [
                   DetailRow("Driver's name", record.driverName),
                   DetailRow('Mobile number', record.mobile),
-                  DetailRow('Vehicle number', record.plate,
-                      valueStyle: monoStyle.copyWith(fontSize: 14)),
+                ],
+              ),
+            ),
+            const SizedBox(height: 14),
+            SectionCard(
+              title: 'VEHICLE',
+              child: Column(
+                children: [
+                  DetailRow(
+                    'Plate number',
+                    record.plate,
+                    valueStyle: monoStyle.copyWith(fontSize: 14),
+                  ),
+                  DetailRow('Vehicle model', record.vehicleModel),
                   DetailRow('Vehicle color', record.vehicleColor),
-                  DetailRow('Vehicle pass number', record.passNumber,
-                      valueStyle: monoStyle.copyWith(fontSize: 14)),
-                  DetailRow('Assigned parking', record.assignedAreaLabel,
-                      valueStyle: monoStyle.copyWith(fontSize: 13)),
+                ],
+              ),
+            ),
+            const SizedBox(height: 14),
+            SectionCard(
+              title: 'PASS AND PARKING',
+              child: Column(
+                children: [
+                  DetailRow(
+                    'Vehicle pass number',
+                    record.passNumber,
+                    valueStyle: monoStyle.copyWith(fontSize: 14),
+                  ),
                   DetailRow('Pass type', record.passType.label),
                   DetailRow('Pass color', record.passType.colorName),
+                  DetailRow(
+                    'Assigned parking area',
+                    record.assignedArea == null
+                        ? 'None'
+                        : '${record.assignedArea!.id} · ${record.assignedArea!.name}',
+                    valueStyle: monoStyle.copyWith(fontSize: 13),
+                  ),
+                  DetailRow(
+                    'Assigned parking slot',
+                    record.assignedSlot ?? 'None',
+                    valueStyle: monoStyle.copyWith(fontSize: 13),
+                  ),
                   DetailRow('Pass expiration', record.passExpiry),
+                  DetailRow(
+                    'Validity status',
+                    record.passStatusLabel,
+                    valueStyle: TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
+                      color: valid ? AppColors.success : AppColors.danger,
+                    ),
+                  ),
                 ],
               ),
             ),
@@ -69,64 +253,103 @@ class VehicleRecordScreen extends StatelessWidget {
               title: 'SECURITY INFORMATION',
               child: Column(
                 children: [
-                  DetailRow(
-                    'Previous violations',
-                    record.previousViolationsLabel,
-                    valueStyle: TextStyle(
-                      fontSize: 14,
-                      color: record.previousViolationCount > 0
-                          ? GuardColors.warningText
-                          : AppColors.textPrimary,
-                    ),
+                  FutureBuilder<bool>(
+                    future: _entryStatus,
+                    builder: (context, snapshot) {
+                      if (snapshot.hasError) {
+                        return const DetailRow(
+                          'Entry status',
+                          'Could not load',
+                        );
+                      }
+                      if (!snapshot.hasData) {
+                        return const DetailRow('Entry status', 'Checking...');
+                      }
+                      final inside = snapshot.data!;
+                      return DetailRow(
+                        'Entry status',
+                        inside ? 'Inside · open entry' : 'No open entry',
+                        valueStyle: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w700,
+                          color: inside
+                              ? AppColors.success
+                              : GuardColors.warningText,
+                        ),
+                      );
+                    },
                   ),
-                  DetailRow(
-                    'Current violation',
-                    reportedToday == 0
-                        ? 'None reported'
-                        : '$reportedToday reported this shift',
-                    valueStyle: TextStyle(
-                      fontSize: 14,
-                      color: reportedToday == 0
-                          ? AppColors.success
-                          : GuardColors.warningText,
-                    ),
-                  ),
-                  DetailRow(
-                    'Entry status',
-                    inside ? 'Inside · open entry' : 'No open entry',
-                    valueStyle: TextStyle(
-                      fontSize: 14,
-                      color: inside ? AppColors.success : GuardColors.warningText,
-                    ),
+                  FutureBuilder<VehicleCheck?>(
+                    future: _lastCheck,
+                    builder: (context, snapshot) {
+                      final check = snapshot.data;
+                      final text = snapshot.hasError
+                          ? 'Could not load'
+                          : snapshot.connectionState != ConnectionState.done
+                          ? 'Checking...'
+                          : check == null
+                          ? 'Never verified'
+                          : '${check.createdAt == null ? 'Today' : formatDate(check.createdAt!)} · ${check.time}';
+                      return DetailRow('Last verification', text);
+                    },
                   ),
                 ],
               ),
             ),
             const SizedBox(height: 14),
-            // IntrinsicHeight lets both tiles share the same height.
-            IntrinsicHeight(
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Expanded(
-                    child: _InfoTile(
-                      icon: Icons.event_available_outlined,
-                      caption: 'VALID UNTIL',
-                      value: record.passExpiry,
+            FutureBuilder<List<ParkingViolationRecord>>(
+              future: _violations,
+              builder: (context, snapshot) {
+                if (snapshot.hasError) {
+                  return const SectionCard(
+                    title: 'VIOLATIONS',
+                    child: Text(
+                      'Could not load the violation history.',
+                      style: TextStyle(color: AppColors.danger),
                     ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: _InfoTile(
-                      icon: Icons.schedule,
-                      caption: 'LAST CHECKED',
-                      value: lastChecked == null
-                          ? 'Not checked today'
-                          : 'Today · $lastChecked',
+                  );
+                }
+                if (!snapshot.hasData) {
+                  return const SectionCard(
+                    title: 'VIOLATIONS',
+                    child: Text(
+                      'Loading...',
+                      style: TextStyle(color: AppColors.textMuted),
                     ),
-                  ),
-                ],
-              ),
+                  );
+                }
+
+                // Newest first. "Current" = not resolved yet.
+                final all = snapshot.data!.reversed.toList();
+                final current = all
+                    .where((v) => v.status != 'resolved')
+                    .toList();
+                final previous = all
+                    .where((v) => v.status == 'resolved')
+                    .toList();
+
+                return Column(
+                  children: [
+                    SectionCard(
+                      title: 'CURRENT VIOLATIONS · ${current.length}',
+                      child: _ViolationList(
+                        items: current,
+                        emptyText: 'No open violations.',
+                        onOpen: _openIncident,
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    SectionCard(
+                      title: 'PREVIOUS VIOLATIONS · ${previous.length}',
+                      child: _ViolationList(
+                        items: previous,
+                        emptyText: 'No resolved violations.',
+                        onOpen: _openIncident,
+                      ),
+                    ),
+                  ],
+                );
+              },
             ),
             const SizedBox(height: 14),
             // Guidelines, Rules and Regulations no. 5.
@@ -145,9 +368,10 @@ class VehicleRecordScreen extends StatelessWidget {
                     child: Text(
                       'A valid pass is displayed on the passenger side (right-hand) of the front windshield and can be read from outside.',
                       style: TextStyle(
-                          fontSize: 12,
-                          height: 1.35,
-                          color: AppColors.textPrimary),
+                        fontSize: 12,
+                        height: 1.35,
+                        color: AppColors.textPrimary,
+                      ),
                     ),
                   ),
                 ],
@@ -156,6 +380,80 @@ class VehicleRecordScreen extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+class _ViolationList extends StatelessWidget {
+  const _ViolationList({
+    required this.items,
+    required this.emptyText,
+    required this.onOpen,
+  });
+
+  final List<ParkingViolationRecord> items;
+  final String emptyText;
+  final ValueChanged<String> onOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    if (items.isEmpty) {
+      return Text(
+        emptyText,
+        style: const TextStyle(color: AppColors.textMuted, fontSize: 13),
+      );
+    }
+
+    return Column(
+      children: [
+        for (final v in items)
+          InkWell(
+            borderRadius: BorderRadius.circular(8),
+            onTap: () => onOpen(v.id),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          ViolationType.values.asNameMap()[v.type]?.label ??
+                              v.type,
+                          style: const TextStyle(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.textPrimary,
+                          ),
+                        ),
+                        Text(
+                          '${v.id} · ${v.reportedAt == null ? 'Just now' : formatDate(v.reportedAt!)} · ${v.observedAreaId}',
+                          style: const TextStyle(
+                            fontSize: 11,
+                            color: AppColors.textMuted,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  StatusChip(
+                    label: switch (v.status) {
+                      'resolved' => 'RESOLVED',
+                      'inReview' => 'IN REVIEW',
+                      _ => 'PENDING',
+                    },
+                    kind: switch (v.status) {
+                      'resolved' => StatusKind.success,
+                      'inReview' => StatusKind.warning,
+                      _ => StatusKind.danger,
+                    },
+                  ),
+                ],
+              ),
+            ),
+          ),
+      ],
     );
   }
 }
@@ -183,10 +481,14 @@ class _StatusBanner extends StatelessWidget {
             width: 52,
             height: 52,
             decoration: BoxDecoration(
-                color: valid ? GuardColors.successDark : AppColors.danger,
-                shape: BoxShape.circle),
-            child: Icon(valid ? Icons.verified_outlined : Icons.block,
-                color: Colors.white, size: 26),
+              color: valid ? GuardColors.successDark : AppColors.danger,
+              shape: BoxShape.circle,
+            ),
+            child: Icon(
+              valid ? Icons.verified_outlined : Icons.block,
+              color: Colors.white,
+              size: 26,
+            ),
           ),
           const SizedBox(width: 14),
           Expanded(
@@ -222,37 +524,6 @@ class _StatusBanner extends StatelessWidget {
             ),
           ),
         ],
-      ),
-    );
-  }
-}
-
-class _InfoTile extends StatelessWidget {
-  final IconData icon;
-  final String caption;
-  final String value;
-
-  const _InfoTile(
-      {required this.icon, required this.caption, required this.value});
-
-  @override
-  Widget build(BuildContext context) {
-    return Card(
-      margin: EdgeInsets.zero,
-      child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Icon(icon, color: AppColors.action, size: 20),
-            const SizedBox(height: 10),
-            CaptionLabel(caption),
-            const SizedBox(height: 4),
-            Text(value,
-                style: const TextStyle(
-                    fontSize: 13, color: AppColors.textPrimary)),
-          ],
-        ),
       ),
     );
   }

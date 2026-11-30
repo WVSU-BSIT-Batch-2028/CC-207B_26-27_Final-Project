@@ -7,15 +7,22 @@ void main() {
   final repository = InMemoryVehicleRepository();
 
   test('finds a vehicle record by pass number', () async {
-    final record = await repository.findByPassNumber('00921');
+    final record = await repository.findByPassNumber('S921');
     expect(record, isNotNull);
     expect(record!.driver.fullName, 'Yana Santos');
     expect(record.vehicle.plateNumber, 'ABC-1234');
-    expect(record.pass.passNumber, '00921');
+    expect(record.pass.passNumber, 'S921');
+  });
+
+  test('finds the pass however the number is written', () async {
+    for (final text in ['S921', 's921', 'S-921', 'S 921']) {
+      final record = await repository.findByPassNumber(text);
+      expect(record?.pass.passNumber, 'S921', reason: text);
+    }
   });
 
   test('returns null for an unknown pass number', () async {
-    expect(await repository.findByPassNumber('99999'), isNull);
+    expect(await repository.findByPassNumber('Z999'), isNull);
   });
 
   test('pass numbers and plate numbers are unique', () {
@@ -46,8 +53,8 @@ void main() {
   });
 
   test('pass validity depends on status and date', () async {
-    final valid = (await repository.findByPassNumber('00921'))!;
-    final expired = (await repository.findByPassNumber('00099'))!;
+    final valid = (await repository.findByPassNumber('S921'))!;
+    final expired = (await repository.findByPassNumber('099'))!;
     final today = DateTime(2026, 11, 18);
     expect(valid.pass.isValidOn(today), isTrue);
     expect(expired.pass.isValidOn(today), isFalse);

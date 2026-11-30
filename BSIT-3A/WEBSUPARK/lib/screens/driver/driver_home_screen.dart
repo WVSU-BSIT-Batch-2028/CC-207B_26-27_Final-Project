@@ -1,33 +1,36 @@
+
 import 'package:flutter/material.dart';
-import 'package:websupark/routes/app_routes.dart';
 import 'package:websupark/screens/driver/driver_common.dart';
 import 'package:websupark/theme/app_colors.dart';
-import 'package:websupark/widgets/status_chip.dart';
 
 // ---------------------------------------------------------------------------
-// SAMPLE DATA (layout only)
-// Every value in this block is a placeholder from the prototype.
-// TODO: replace with repository data
+// SAMPLE DATA
+// Temporary display values. Replace with Firestore repository data later.
 // ---------------------------------------------------------------------------
-const String _driverName = 'Yana'; // TODO: replace with repository data
-const String _vehicleName = 'White Toyota Vios'; // TODO: replace with repository data
-const String _plateNumber = 'ABC-1234'; // TODO: replace with repository data
-const String _passNumber = 'BLUE-025'; // TODO: replace with repository data
-const String _assignedAreaName = 'Parking Area A'; // TODO: replace with repository data
-const String _assignedSlot = 'A-025'; // TODO: replace with repository data
-const int _capacity = 50; // TODO: replace with repository data
-const int _occupied = 42; // TODO: replace with repository data
+
+const String _driverName = 'Yana';
+const String _vehicleName = 'White Toyota Vios';
+const String _plateNumber = 'ABC-1234';
+const String _passNumber = 'S123';
+
+const String _assignedAreaName = 'P-1';
+const String _assignedSlot = 'P-1-01';
+
+const int _capacity = 50;
+const int _occupied = 42;
 const int _availableSpaces = _capacity - _occupied;
 
-// TODO: replace with repository data
 const List<_AreaAvailability> _otherAreas = [
-  _AreaAvailability(name: 'Area A', availableSpaces: 8, isAssigned: true),
-  _AreaAvailability(name: 'Area B', availableSpaces: 0),
-  _AreaAvailability(name: 'Area C', availableSpaces: 17),
-  _AreaAvailability(name: 'Area D', availableSpaces: 3),
+  _AreaAvailability(name: 'P-1', availableSpaces: 8, isAssigned: true),
+  _AreaAvailability(name: 'P-2', availableSpaces: 0),
+  _AreaAvailability(name: 'P-3', availableSpaces: 17),
+  _AreaAvailability(name: 'P-4', availableSpaces: 3),
 ];
 
-/// One row of the "Other Areas" list.
+// ---------------------------------------------------------------------------
+// PARKING AREA MODEL AND STATUS HELPERS
+// ---------------------------------------------------------------------------
+
 class _AreaAvailability {
   const _AreaAvailability({
     required this.name,
@@ -37,34 +40,20 @@ class _AreaAvailability {
 
   final String name;
   final int availableSpaces;
-
-  /// True for the driver's own area, which is highlighted in the list.
   final bool isAssigned;
 }
 
-// ---------------------------------------------------------------------------
-// STATUS RULES
-// The status is calculated from the free spaces, never typed by hand,
-// so the label and the color can never disagree with the number.
-// ---------------------------------------------------------------------------
-StatusKind _kindFor(int availableSpaces) {
-  if (availableSpaces == 0) return StatusKind.danger; // Full
-  if (availableSpaces <= 3) return StatusKind.warning; // Almost Full
-  return StatusKind.success; // Available
+Color _areaStatusColor(int available) {
+  if (available == 0) return AppColors.danger;
+  if (available <= 3) return AppColors.warning;
+  return AppColors.success;
 }
 
-String _labelFor(int availableSpaces) {
-  if (availableSpaces == 0) return 'Full';
-  if (availableSpaces <= 3) return 'Almost Full';
+String _areaStatusLabel(int available) {
+  if (available == 0) return 'Full';
+  if (available <= 3) return 'Almost Full';
   return 'Available';
 }
-
-Color _colorFor(StatusKind kind) => switch (kind) {
-      StatusKind.success => AppColors.success,
-      StatusKind.warning => AppColors.warning,
-      StatusKind.danger => AppColors.danger,
-      StatusKind.neutral => AppColors.textMuted,
-    };
 
 String _greeting() {
   final hour = DateTime.now().hour;
@@ -73,7 +62,10 @@ String _greeting() {
   return 'Good Evening';
 }
 
-/// D1 Home: greeting, the driver's vehicle, and live parking availability.
+// ---------------------------------------------------------------------------
+// DRIVER HOME SCREEN
+// ---------------------------------------------------------------------------
+
 class DriverHomeScreen extends StatelessWidget {
   const DriverHomeScreen({super.key});
 
@@ -81,37 +73,231 @@ class DriverHomeScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     return DriverPage(
       children: [
-        DriverHeader(
-          title: '${_greeting()}, $_driverName!',
-          subtitle: 'University Parking Services',
-          icon: Icons.notifications_none,
-          onIconTap: () => Navigator.pushNamed(context, AppRoutes.driverAlerts),
-        ),
-        const SizedBox(height: 16),
-        // Two columns on a wide screen, one column (same order) on a phone.
-        const DriverColumns(
-          left: [
+        const _WelcomeBanner(),
+        const SizedBox(height: 24),
+
+        const DriverSectionHeader(title: 'Overview'),
+        const SizedBox(height: 12),
+
+        const _OverviewCards(),
+        const SizedBox(height: 24),
+
+        DriverColumns(
+          left: const [
+            DriverSectionHeader(title: 'My Vehicle'),
+            SizedBox(height: 12),
             _VehicleCard(),
-            SizedBox(height: 20),
-            DriverSectionHeader(
-              title: 'Parking Availability',
-              action: 'Live status',
-            ),
-            SizedBox(height: 10),
-            _AssignedAreaCard(),
           ],
-          right: [
-            DriverSectionHeader(title: 'Other Areas', action: 'Updated now'),
-            SizedBox(height: 10),
+          right: const [
+            DriverSectionHeader(title: 'Parking Availability'),
+            SizedBox(height: 12),
+            _AssignedAreaCard(),
+            SizedBox(height: 20),
+            DriverSectionHeader(title: 'Other Parking Areas'),
+            SizedBox(height: 12),
             _OtherAreasCard(),
           ],
+          leftFlex: 1,
+          rightFlex: 1,
+          gap: 20,
         ),
       ],
     );
   }
 }
 
-/// "YOUR VEHICLE" card with the plate, pass and an Active chip.
+// ---------------------------------------------------------------------------
+// WELCOME BANNER
+// ---------------------------------------------------------------------------
+
+class _WelcomeBanner extends StatelessWidget {
+  const _WelcomeBanner();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(24),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          colors: [
+            Color(0xFF174F70),
+            Color(0xFF2586AD),
+          ],
+        ),
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'DRIVER PORTAL',
+                  style: TextStyle(
+                    color: Colors.white70,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                    letterSpacing: 1.5,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Text(
+                  '${_greeting()}, $_driverName!',
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 24,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                const Text(
+                  'Keep track of your vehicle and parking assignment.',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 12,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 12),
+          const Icon(
+            Icons.directions_car_outlined,
+            color: Colors.white70,
+            size: 54,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// OVERVIEW CARDS
+// ---------------------------------------------------------------------------
+
+class _OverviewCards extends StatelessWidget {
+  const _OverviewCards();
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final columns = constraints.maxWidth >= 700 ? 4 : 2;
+        final cardWidth =
+            (constraints.maxWidth - (columns - 1) * 12) / columns;
+
+        final cards = [
+          const _OverviewCard(
+            title: 'Registered Vehicle',
+            value: '1',
+            subtitle: _plateNumber,
+            icon: Icons.directions_car_outlined,
+          ),
+          const _OverviewCard(
+            title: 'Pass Status',
+            value: 'Active',
+            subtitle: _passNumber,
+            icon: Icons.verified_outlined,
+          ),
+          const _OverviewCard(
+            title: 'Assigned Parking',
+            value: _assignedSlot,
+            subtitle: _assignedAreaName,
+            icon: Icons.location_on_outlined,
+          ),
+          const _OverviewCard(
+            title: 'Available Spaces',
+            value: '$_availableSpaces',
+            subtitle: 'In assigned area',
+            icon: Icons.local_parking,
+          ),
+        ];
+
+        return Wrap(
+          spacing: 12,
+          runSpacing: 12,
+          children: [
+            for (final card in cards)
+              SizedBox(width: cardWidth, child: card),
+          ],
+        );
+      },
+    );
+  }
+}
+
+class _OverviewCard extends StatelessWidget {
+  const _OverviewCard({
+    required this.title,
+    required this.value,
+    required this.subtitle,
+    required this.icon,
+  });
+
+  final String title;
+  final String value;
+  final String subtitle;
+  final IconData icon;
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      margin: EdgeInsets.zero,
+      elevation: 1,
+      color: Colors.white,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: const BorderSide(color: Color(0xFFE8ECF1)),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(icon, color: AppColors.primary, size: 24),
+            const SizedBox(height: 14),
+            Text(
+              title,
+              style: const TextStyle(
+                fontSize: 11,
+                color: AppColors.textMuted,
+              ),
+            ),
+            const SizedBox(height: 5),
+            Text(
+              value,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                fontSize: 20,
+                fontWeight: FontWeight.bold,
+                color: AppColors.textPrimary,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              subtitle,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                fontSize: 10,
+                color: AppColors.textMuted,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// VEHICLE INFORMATION CARD
+// ---------------------------------------------------------------------------
+
 class _VehicleCard extends StatelessWidget {
   const _VehicleCard();
 
@@ -119,37 +305,62 @@ class _VehicleCard extends StatelessWidget {
   Widget build(BuildContext context) {
     return Card(
       margin: EdgeInsets.zero,
+      color: Colors.white,
+      elevation: 1,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: const BorderSide(color: Color(0xFFE8ECF1)),
+      ),
       child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: Row(
+        padding: const EdgeInsets.all(18),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const DriverIconBox(icon: Icons.directions_car_outlined),
-            const SizedBox(width: 12),
-            // Expanded: the text takes the free space and wraps if needed.
-            const Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('YOUR VEHICLE', style: driverLabelStyle),
-                  SizedBox(height: 2),
-                  Text(
-                    _vehicleName,
-                    style: TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w600,
-                      color: AppColors.textPrimary,
-                    ),
-                  ),
-                  SizedBox(height: 2),
-                  Text(
-                    '$_plateNumber  •  $_passNumber  •  $_assignedAreaName',
-                    style: TextStyle(fontSize: 11, color: AppColors.textMuted),
-                  ),
-                ],
+            Container(
+              width: double.infinity,
+              height: 135,
+              decoration: BoxDecoration(
+                color: const Color(0xFFEAF3F8),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: const Icon(
+                Icons.directions_car,
+                size: 76,
+                color: Color(0xFF397D9B),
               ),
             ),
-            const SizedBox(width: 8),
-            const StatusChip(label: 'ACTIVE', kind: StatusKind.success),
+            const SizedBox(height: 18),
+            const Text(
+              _vehicleName,
+              style: TextStyle(
+                fontSize: 17,
+                fontWeight: FontWeight.bold,
+                color: AppColors.textPrimary,
+              ),
+            ),
+            const SizedBox(height: 16),
+            const Divider(),
+            const SizedBox(height: 10),
+            const _VehicleInfoRow(
+              label: 'Plate Number',
+              value: _plateNumber,
+            ),
+            const SizedBox(height: 12),
+            const _VehicleInfoRow(
+              label: 'Vehicle Pass',
+              value: _passNumber,
+            ),
+            const SizedBox(height: 12),
+            const _VehicleInfoRow(
+              label: 'Pass Type',
+              value: 'Student / Parent',
+            ),
+            const SizedBox(height: 12),
+            const _VehicleInfoRow(
+              label: 'Pass Status',
+              value: 'Active',
+              valueColor: AppColors.success,
+            ),
           ],
         ),
       ),
@@ -157,155 +368,160 @@ class _VehicleCard extends StatelessWidget {
   }
 }
 
-/// The driver's own area, with free spaces, occupancy and a progress bar.
+class _VehicleInfoRow extends StatelessWidget {
+  const _VehicleInfoRow({
+    required this.label,
+    required this.value,
+    this.valueColor,
+  });
+
+  final String label;
+  final String value;
+  final Color? valueColor;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        Expanded(
+          child: Text(
+            label,
+            style: const TextStyle(
+              fontSize: 12,
+              color: AppColors.textMuted,
+            ),
+          ),
+        ),
+        Flexible(
+          child: Text(
+            value,
+            textAlign: TextAlign.right,
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              color: valueColor ?? AppColors.textPrimary,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// ASSIGNED PARKING AREA
+// ---------------------------------------------------------------------------
+
 class _AssignedAreaCard extends StatelessWidget {
   const _AssignedAreaCard();
 
   @override
   Widget build(BuildContext context) {
-    final kind = _kindFor(_availableSpaces);
-    final color = _colorFor(kind);
+    final percentage = _occupied / _capacity;
 
     return Card(
       margin: EdgeInsets.zero,
-      // Blue outline marks this as "your" area.
+      color: Colors.white,
+      elevation: 1,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
-        side: const BorderSide(color: AppColors.primary, width: 1.5),
+        borderRadius: BorderRadius.circular(12),
+        side: const BorderSide(color: Color(0xFFE8ECF1)),
       ),
       child: Padding(
-        padding: const EdgeInsets.all(14),
+        padding: const EdgeInsets.all(18),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // Top row: area name and status chip.
             Row(
               children: [
                 const Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text('YOUR ASSIGNED AREA', style: driverLabelStyle),
-                      SizedBox(height: 2),
-                      Text(
-                        _assignedAreaName,
-                        style: TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w600,
-                          color: AppColors.textPrimary,
-                        ),
-                      ),
-                    ],
+                  child: Text(
+                    'Your Assigned Area',
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.textPrimary,
+                    ),
                   ),
                 ),
-                const SizedBox(width: 8),
-                StatusChip(
-                  label: _labelFor(_availableSpaces).toUpperCase(),
-                  kind: kind,
+                _StatusLabel(
+                  label: 'Available',
+                  color: AppColors.success,
                 ),
               ],
             ),
-            const SizedBox(height: 12),
-
-            // Middle row: big free-space number on the left (it may shrink),
-            // occupied / capacity on the right.
+            const SizedBox(height: 14),
+            Text(
+              _assignedAreaName,
+              style: const TextStyle(
+                fontSize: 25,
+                fontWeight: FontWeight.bold,
+                color: AppColors.primary,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'Assigned Slot: $_assignedSlot',
+              style: const TextStyle(
+                fontSize: 12,
+                color: AppColors.textMuted,
+              ),
+            ),
+            const SizedBox(height: 18),
             Row(
-              crossAxisAlignment: CrossAxisAlignment.center,
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                const Text(
+                  'Parking Occupancy',
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: AppColors.textMuted,
+                  ),
+                ),
+                Text(
+                  '${(percentage * 100).round()}%',
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.bold,
+                    color: AppColors.textPrimary,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(20),
+              child: LinearProgressIndicator(
+                value: percentage,
+                minHeight: 9,
+                backgroundColor: const Color(0xFFE8ECF1),
+                valueColor: const AlwaysStoppedAnimation(
+                  Color(0xFF397D9B),
+                ),
+              ),
+            ),
+            const SizedBox(height: 14),
+            Row(
               children: [
                 Expanded(
-                  child: Row(
-                    children: [
-                      Text(
-                        '$_availableSpaces',
-                        style: TextStyle(
-                          fontSize: 40,
-                          fontWeight: FontWeight.w600,
-                          height: 1,
-                          color: color,
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      const Flexible(
-                        child: Text(
-                          'spaces\ncurrently\navailable',
-                          style: TextStyle(
-                            fontSize: 11,
-                            height: 1.2,
-                            color: AppColors.textMuted,
-                          ),
-                        ),
-                      ),
-                    ],
+                  child: _ParkingCount(
+                    label: 'Occupied',
+                    count: _occupied,
                   ),
                 ),
-                const SizedBox(width: 8),
-                const Column(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    Text(
-                      '$_occupied / $_capacity',
-                      style: TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.textPrimary,
-                      ),
-                    ),
-                    Text(
-                      'occupied',
-                      style: TextStyle(
-                        fontSize: 11,
-                        color: AppColors.textMuted,
-                      ),
-                    ),
-                  ],
+                Expanded(
+                  child: _ParkingCount(
+                    label: 'Available',
+                    count: _availableSpaces,
+                  ),
+                ),
+                Expanded(
+                  child: _ParkingCount(
+                    label: 'Capacity',
+                    count: _capacity,
+                  ),
                 ),
               ],
-            ),
-            const SizedBox(height: 12),
-
-            // Progress bar: how full the area is.
-            ClipRRect(
-              borderRadius: BorderRadius.circular(999),
-              child: LinearProgressIndicator(
-                value: _occupied / _capacity,
-                minHeight: 8,
-                backgroundColor: AppColors.border,
-                color: color,
-              ),
-            ),
-            const SizedBox(height: 12),
-
-            // Bottom strip: the driver's own slot.
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-              decoration: BoxDecoration(
-                color: AppColors.primary.withValues(alpha: 0.08),
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: const Row(
-                children: [
-                  Icon(Icons.local_parking, size: 18, color: AppColors.primary),
-                  SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      'Your Assigned Area:',
-                      style: TextStyle(
-                        fontSize: 13,
-                        color: AppColors.textPrimary,
-                      ),
-                    ),
-                  ),
-                  SizedBox(width: 8),
-                  Text(
-                    _assignedSlot,
-                    style: TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w700,
-                      color: AppColors.primary,
-                    ),
-                  ),
-                ],
-              ),
             ),
           ],
         ),
@@ -314,7 +530,45 @@ class _AssignedAreaCard extends StatelessWidget {
   }
 }
 
-/// List of every area with its free spaces and status.
+class _ParkingCount extends StatelessWidget {
+  const _ParkingCount({
+    required this.label,
+    required this.count,
+  });
+
+  final String label;
+  final int count;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          '$count',
+          style: const TextStyle(
+            fontSize: 17,
+            fontWeight: FontWeight.bold,
+            color: AppColors.textPrimary,
+          ),
+        ),
+        const SizedBox(height: 3),
+        Text(
+          label,
+          style: const TextStyle(
+            fontSize: 10,
+            color: AppColors.textMuted,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// OTHER PARKING AREAS
+// ---------------------------------------------------------------------------
+
 class _OtherAreasCard extends StatelessWidget {
   const _OtherAreasCard();
 
@@ -322,11 +576,18 @@ class _OtherAreasCard extends StatelessWidget {
   Widget build(BuildContext context) {
     return Card(
       margin: EdgeInsets.zero,
+      color: Colors.white,
+      elevation: 1,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: const BorderSide(color: Color(0xFFE8ECF1)),
+      ),
       child: Padding(
         padding: const EdgeInsets.all(8),
         child: Column(
           children: [
-            for (final area in _otherAreas) _AreaRow(area: area),
+            for (final area in _otherAreas)
+              _AreaRow(area: area),
           ],
         ),
       ),
@@ -341,12 +602,14 @@ class _AreaRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = _colorFor(_kindFor(area.availableSpaces));
+    final color = _areaStatusColor(area.availableSpaces);
 
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+      padding: const EdgeInsets.symmetric(
+        horizontal: 10,
+        vertical: 12,
+      ),
       decoration: BoxDecoration(
-        // The driver's own area gets a pale-blue background.
         color: area.isAssigned
             ? AppColors.primary.withValues(alpha: 0.08)
             : Colors.transparent,
@@ -354,45 +617,46 @@ class _AreaRow extends StatelessWidget {
       ),
       child: Row(
         children: [
-          // Colored status dot.
           Container(
             width: 8,
             height: 8,
-            decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+            decoration: BoxDecoration(
+              color: color,
+              shape: BoxShape.circle,
+            ),
           ),
           const SizedBox(width: 10),
           Expanded(
-            flex: 3,
+            flex: 2,
             child: Text(
               area.name,
               style: const TextStyle(
-                fontSize: 13,
+                fontSize: 12,
                 color: AppColors.textPrimary,
               ),
             ),
           ),
           Expanded(
-            flex: 3,
+            flex: 2,
             child: Text(
               '${area.availableSpaces} spaces',
               style: const TextStyle(
-                fontSize: 12,
+                fontSize: 11,
                 color: AppColors.textMuted,
               ),
             ),
           ),
           Expanded(
-            flex: 3,
-            // FittedBox shrinks "Almost Full" instead of letting it overflow.
+            flex: 2,
             child: Align(
               alignment: Alignment.centerRight,
               child: FittedBox(
                 fit: BoxFit.scaleDown,
                 child: Text(
-                  _labelFor(area.availableSpaces),
+                  _areaStatusLabel(area.availableSpaces),
                   style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w500,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
                     color: color,
                   ),
                 ),
@@ -400,6 +664,42 @@ class _AreaRow extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// REUSABLE STATUS LABEL
+// ---------------------------------------------------------------------------
+
+class _StatusLabel extends StatelessWidget {
+  const _StatusLabel({
+    required this.label,
+    required this.color,
+  });
+
+  final String label;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(
+        horizontal: 10,
+        vertical: 5,
+      ),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.10),
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Text(
+        label,
+        style: TextStyle(
+          fontSize: 10,
+          fontWeight: FontWeight.w600,
+          color: color,
+        ),
       ),
     );
   }

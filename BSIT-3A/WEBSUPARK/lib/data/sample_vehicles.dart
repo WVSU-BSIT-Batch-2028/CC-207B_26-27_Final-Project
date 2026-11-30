@@ -25,28 +25,28 @@ final List<Vehicle> sampleVehicles = [
 
 final List<VehiclePass> sampleVehiclePasses = [
   VehiclePass(
-    passNumber: 'S 921',
+    passNumber: 'S921',
     vehicleId: 'v-001',
     passType: PassType.studentWithParking,
     assignedAreaId: 'P-6',
     validUntil: DateTime(2027, 3, 31),
   ),
   VehiclePass(
-    passNumber: 'E 123',
+    passNumber: 'E347',
     vehicleId: 'v-002',
     passType: PassType.facultyStaffWithParking,
     assignedAreaId: 'P-7',
     validUntil: DateTime(2027, 10, 31),
   ),
   VehiclePass(
-    passNumber: 'S 512',
+    passNumber: 'S512',
     vehicleId: 'v-003',
     passType: PassType.studentWithParking,
     assignedAreaId: 'P-4',
     validUntil: DateTime(2027, 3, 31),
   ),
   VehiclePass(
-    passNumber: 'E 688',
+    passNumber: 'E688',
     vehicleId: 'v-004',
     passType: PassType.facultyStaffWithParking,
     assignedAreaId: 'P-14',
@@ -54,7 +54,7 @@ final List<VehiclePass> sampleVehiclePasses = [
   ),
   // Yellow pass (no parking privilege)
   VehiclePass(
-    passNumber: '123',
+    passNumber: '099',
     vehicleId: 'v-005',
     passType: PassType.withoutParking,
     status: PassStatus.expired,
