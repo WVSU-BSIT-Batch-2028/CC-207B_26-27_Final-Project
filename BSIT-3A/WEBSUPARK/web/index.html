@@ -14,9 +14,7 @@
     This is a placeholder for base href that will be replaced by the value of
     the `--base-href` argument provided to `flutter build`.
   -->
-<script src="https://cdn.jsdelivr.net/npm/tesseract.js@7/dist/tesseract.min.js"></script>
-<script src="pass_ocr_helper.js"></script>
-<base href="$FLUTTER_BASE_HREF">
+  <base href="$FLUTTER_BASE_HREF">
 
   <meta charset="UTF-8">
   <meta content="IE=Edge" http-equiv="X-UA-Compatible">
@@ -33,6 +31,16 @@
 
   <title>websupark</title>
   <link rel="manifest" href="manifest.json">
+
+  <!-- Pass number reading (OCR) -->
+  <script src="https://cdn.jsdelivr.net/npm/tesseract.js@7/dist/tesseract.min.js"></script>
+  <script src="pass_ocr_helper.js"></script>
+
+  <!-- Pass color (Teachable Machine). Loaded here, before the app starts, so
+       the model is ready (and already loading) when the scan screen opens. -->
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@1.3.1/dist/tf.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@teachablemachine/image@0.8.5/dist/teachablemachine-image.min.js"></script>
+  <script src="tm_helper.js"></script>
 </head>
 <body>
   <!--
