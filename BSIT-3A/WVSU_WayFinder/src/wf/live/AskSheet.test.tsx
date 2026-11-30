@@ -33,6 +33,69 @@ async function open(fetcher: typeof fetch, path = "/ask") {
 }
 
 describe("Live Ask WayFinder", () => {
+  it("taps the Permit B choice, carries the step cursor, and opens the exact verified procedure", async () => {
+    const choices = [
+      { id: "off_campus_activity_permit", label: "Off-Campus Activity Permit (Permit B)" },
+      { id: "within_campus_activity_permit", label: "Within-Campus Activity Permit (Permit B)" },
+    ];
+    const cites = choices.map((choice) => ({ type: "process", ...choice }));
+    const context = (items: typeof choices, pending: boolean) =>
+      ({ intent: "procedure", choices: pending, refs: items.map(({ id }) => ({ type: "process", id })) });
+    const fetcher = vi.fn<typeof fetch>(async (url, args) => {
+      const path = String(url);
+      if (path.includes("/rest/v1/processes")) {
+        expect(path).toContain("id=eq.within_campus_activity_permit");
+        expect(path).toContain("status=eq.verified");
+        return response([{ id: choices[1].id, name: choices[1].label, summary: "Live-only procedure details.",
+          process_steps: [{ position: 1, title: "Prepare Form F01", action: "Read the application.", office_place_id: navigation.destination.id }] }]);
+      }
+      if (path.includes("/rest/v1/places?")) {
+        expect(path).toContain("select=id,kind,name,status,parent:parent_id(id,kind,name,status)");
+        expect(path).toContain("status=eq.verified");
+        return response([{ id: navigation.destination.id, kind: "room", name: "QH 1", status: "verified",
+          parent: { id: navigation.buildingId, kind: "building", name: "Quezon Hall", status: "verified" } }]);
+      }
+      if (!path.includes("/ai-guide")) return response([]);
+      const request = JSON.parse(String(args?.body));
+      const base = { evidenceVersion: 1, grounded: true, lang: "en", answerMode: "records" };
+      if (request.q === "Permit B") return response({ ...base, citations: cites, context: context(choices, true),
+        answer: "Which procedure do you mean?\n1. Off campus\n2. Within campus", processChoices: choices });
+      if (request.q === "2") expect(request.context).toMatchObject(context(choices, true));
+      else expect(request.context).toMatchObject({ ...context([choices[1]], false), processStep: 1 });
+      return response({ ...base, citations: [cites[1]], context: context([choices[1]], false),
+        answer: request.q === "2" ? "1. Prepare Form F01" : "2. Submit the application",
+        process: { version: 1, id: choices[1].id, source: "OSA source poster", step: request.q === "2" ? 1 : 2 } });
+    });
+    const sheet = await open(fetcher);
+    const user = userEvent.setup();
+    const textbox = sheet.getByRole("textbox", { name: "Campus question" });
+    await user.type(textbox, "Permit B{Enter}");
+    await user.click(await sheet.findByRole("button", { name: choices[1].label }));
+    expect(await sheet.findByText("Source · OSA source poster")).toBeVisible();
+    await user.type(textbox, "Next step{Enter}");
+    expect(await sheet.findByText("2. Submit the application")).toBeVisible();
+    const link = sheet.getAllByRole("link", { name: "View Full Procedure" }).at(-1)!;
+    expect(link).toHaveAttribute("href", "/directory/process/within_campus_activity_permit?verified=1");
+    await user.click(link);
+    expect(await screen.findByText("Live-only procedure details.")).toBeVisible();
+    expect(screen.getByText("0 of 1")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Mark step complete" })).toHaveAttribute("aria-pressed", "false");
+    expect(await screen.findByRole("link", { name: "Show office on map" })).toHaveAttribute(
+      "href", `/map/place/quezon-hall?settled=1&room=${navigation.destination.id}`);
+  });
+
+  it("drops malformed optional process actions while retaining the answer", async () => {
+    const citation = { type: "process", id: "leave_of_absence", label: "Leave of Absence (LOA)" };
+    const sheet = await open(vi.fn<typeof fetch>(async (url) => response(String(url).includes("/ai-guide") ? {
+      ...example, lang: "en", answer: "Signed form required.", citations: [citation],
+      context: { intent: "procedure", choices: false, refs: [{ type: citation.type, id: citation.id }] },
+      process: { version: 1, id: citation.id, source: "WVSU", step: -1, route: "/admin" },
+    } : [])));
+    await userEvent.click(sheet.getByRole("button", { name: "How do I apply for LOA?" }));
+    expect(await sheet.findByText("Signed form required.")).toBeVisible();
+    expect(sheet.queryByRole("link", { name: "View Full Procedure" })).not.toBeInTheDocument();
+  });
+
   const navigation = {
     version: 1, destination: { kind: "place", id: example.citations[0].id }, destinationLabel: "QH 1",
     buildingId: "bldg-quezon-hall", buildingLabel: "Quezon Hall", indoorKind: "room", roomCode: "QH1", floor: 1,

@@ -63,15 +63,18 @@ class _ProcessListScreenState extends State<ProcessListScreen> {
 }
 
 class ProcessDetailScreen extends StatefulWidget {
-  const ProcessDetailScreen({super.key, required this.processId});
+  const ProcessDetailScreen({super.key, required this.processId, this.processes, this.officeRoute});
   final String processId;
+  final ProcessesRepository? processes;
+  final Future<String?> Function(String)? officeRoute;
   @override
   State<ProcessDetailScreen> createState() => _ProcessDetailScreenState();
 }
 
 class _ProcessDetailScreenState extends State<ProcessDetailScreen> {
   Set<int> _done = {};
-  late Future<ProcessGuide?> _future;
+  final _progress = ProgressStore();
+  late Future<({ProcessGuide? guide, Map<String, String> routes})> _future;
   bool _init = false;
 
   @override
@@ -83,42 +86,64 @@ class _ProcessDetailScreenState extends State<ProcessDetailScreen> {
   }
 
   void _load() {
-    final scope = AppScope.of(context);
-    _future = scope.processes.get(widget.processId);
-    scope.progress.get(widget.processId).then((d) => mounted ? setState(() => _done = d) : null);
+    final repo = widget.processes ?? AppScope.of(context).processes;
+    _future = _loadGuide(repo);
+    _progress.get(widget.processId).then((d) => mounted ? setState(() => _done = d) : null);
+  }
+
+  Future<({ProcessGuide? guide, Map<String, String> routes})> _loadGuide(ProcessesRepository repo) async {
+    final guide = await repo.get(widget.processId);
+    if (guide == null || widget.processes != null && (guide.isDemo || guide.id != widget.processId)) {
+      return (guide: null, routes: <String, String>{});
+    }
+    final ids = guide.steps.map((step) => step.officePlaceId).whereType<String>().toSet();
+    final links = await Future.wait(ids.map((id) async {
+      try {
+        final resolver = widget.officeRoute;
+        final route = resolver == null ? '/map?to=${Uri.encodeQueryComponent(id)}' : await resolver(id);
+        return route == null ? null : MapEntry(id, route);
+      } catch (_) {
+        return null;
+      }
+    }));
+    return (guide: guide, routes: Map.fromEntries(links.whereType<MapEntry<String, String>>()));
   }
 
   Future<void> _toggle(int pos) async {
-    final d = await AppScope.of(context).progress.toggle(widget.processId, pos);
+    final d = await _progress.toggle(widget.processId, pos);
     if (mounted) setState(() => _done = d);
   }
 
   @override
   Widget build(BuildContext context) {
-    return FutureBuilder<ProcessGuide?>(
+    return FutureBuilder<({ProcessGuide? guide, Map<String, String> routes})>(
       future: _future,
       builder: (context, snap) {
         if (snap.hasError) {
           return ListView(padding: const EdgeInsets.all(16), children: [LoadError(what: 'this guide', onRetry: () => setState(_load))]);
         }
         if (snap.connectionState != ConnectionState.done) return const Center(child: CircularProgressIndicator());
-        final p = snap.data;
+        final p = snap.data?.guide;
         if (p == null) {
           return ListView(padding: const EdgeInsets.all(16), children: const [
             Card(child: Padding(padding: EdgeInsets.all(16), child: Text('Guide not available', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)))),
           ]);
         }
-        final current = p.steps.where((s) => !_done.contains(s.position)).firstOrNull;
+        final routes = snap.data!.routes;
+        final done = _done.where((position) => p.steps.any((step) => step.position == position)).toSet();
+        final current = p.steps.where((s) => !done.contains(s.position)).firstOrNull;
         return Column(children: [
           Expanded(
             child: ListView(padding: const EdgeInsets.all(16), children: [
-              TextButton.icon(onPressed: () => context.go('/processes'), icon: const Icon(Icons.arrow_back, size: 18), label: const Text('Processes')),
+              if (widget.processes == null)
+                TextButton.icon(onPressed: () => context.go('/processes'), icon: const Icon(Icons.arrow_back, size: 18), label: const Text('Processes')),
               const Text('STUDENT PROCESS', style: TextStyle(fontSize: 12, letterSpacing: 1.4, color: wayBlue, fontWeight: FontWeight.w700)),
               Row(children: [
                 Expanded(child: Text(p.name, style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w800))),
                 StatusBadge(p.isDemo ? DataStatus.demo : DataStatus.verified),
               ]),
               if (p.summary != null) Text(p.summary!, style: const TextStyle(color: muted)),
+              if (p.source != null) Text('Source · ${p.source}', style: const TextStyle(color: muted)),
               if (p.isDemo) const Notice(_demoNotice),
               Card(
                 color: goldSoft,
@@ -129,7 +154,7 @@ class _ProcessDetailScreenState extends State<ProcessDetailScreen> {
                     if (p.beforeYouStart != null) Padding(padding: const EdgeInsets.only(top: 6), child: Text(p.beforeYouStart!)),
                     for (final n in p.notes) Text(n),
                     const SizedBox(height: 8),
-                    const Text('Required documents', style: TextStyle(fontWeight: FontWeight.w700)),
+                    Text(p.isDemo ? 'Required documents' : 'Document checklist', style: const TextStyle(fontWeight: FontWeight.w700)),
                     for (final d in p.documents) Padding(padding: const EdgeInsets.only(top: 4), child: Row(children: [const Icon(Icons.circle, size: 7, color: gold), const SizedBox(width: 8), Expanded(child: Text(d))])),
                   ]),
                 ),
@@ -138,16 +163,17 @@ class _ProcessDetailScreenState extends State<ProcessDetailScreen> {
                 child: Padding(
                   padding: const EdgeInsets.all(14),
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text('${_done.length} of ${p.steps.length} steps completed', style: const TextStyle(fontWeight: FontWeight.w700)),
+                    Text('${done.length} of ${p.steps.length} steps completed', style: const TextStyle(fontWeight: FontWeight.w700)),
                     const SizedBox(height: 8),
-                    LinearProgressIndicator(value: p.steps.isEmpty ? 0 : _done.length / p.steps.length, minHeight: 8, borderRadius: BorderRadius.circular(8), backgroundColor: blueSoft),
+                    LinearProgressIndicator(value: p.steps.isEmpty ? 0 : done.length / p.steps.length, minHeight: 8, borderRadius: BorderRadius.circular(8), backgroundColor: blueSoft),
                   ]),
                 ),
               ),
-              for (final s in p.steps) _StepTile(step: s, done: _done.contains(s.position), current: current?.position == s.position, onToggle: () => _toggle(s.position)),
+              for (final s in p.steps) _StepTile(step: s, done: done.contains(s.position), current: current?.position == s.position,
+                officeRoute: routes[s.officePlaceId], onToggle: () => _toggle(s.position)),
             ]),
           ),
-          if (current != null)
+          if (current != null && widget.processes == null)
             Material(
               elevation: 8,
               color: Colors.white,
@@ -159,8 +185,8 @@ class _ProcessDetailScreenState extends State<ProcessDetailScreen> {
                   Text(current.action, style: const TextStyle(color: muted, fontSize: 13)),
                   const SizedBox(height: 8),
                   Row(children: [
-                    if (current.officePlaceId != null)
-                      Expanded(child: FilledButton(style: FilledButton.styleFrom(backgroundColor: gold, foregroundColor: ink), onPressed: () => context.go('/map?to=${Uri.encodeQueryComponent(current.officePlaceId!)}'), child: const Text('Take me there'))),
+                    if (routes[current.officePlaceId] case final String to)
+                      Expanded(child: FilledButton(style: FilledButton.styleFrom(backgroundColor: gold, foregroundColor: ink), onPressed: () => context.go(to), child: const Text('Take me there'))),
                     const SizedBox(width: 8),
                     Expanded(child: OutlinedButton(key: const Key('mark-next'), onPressed: () => _toggle(current.position), child: const Text('Mark step complete'))),
                   ]),
@@ -174,10 +200,11 @@ class _ProcessDetailScreenState extends State<ProcessDetailScreen> {
 }
 
 class _StepTile extends StatelessWidget {
-  const _StepTile({required this.step, required this.done, required this.current, required this.onToggle});
+  const _StepTile({required this.step, required this.done, required this.current, required this.onToggle, this.officeRoute});
   final ProcessStep step;
   final bool done, current;
   final VoidCallback onToggle;
+  final String? officeRoute;
 
   @override
   Widget build(BuildContext context) {
@@ -192,9 +219,9 @@ class _StepTile extends StatelessWidget {
       Text(step.action, style: const TextStyle(color: muted)),
       const SizedBox(height: 8),
       Wrap(spacing: 8, runSpacing: 6, children: [
-        if (step.officePlaceId != null)
+        if (officeRoute case final String to)
           (current ? FilledButton.icon : OutlinedButton.icon)(
-            onPressed: () => context.go('/map?to=${Uri.encodeQueryComponent(step.officePlaceId!)}'),
+            onPressed: () => context.push(to),
             icon: const Icon(Icons.place_outlined, size: 18),
             label: const Text('Show office on map'),
           )

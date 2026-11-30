@@ -75,8 +75,12 @@ export async function liveSearch(q: string): Promise<PlaceView[]> {
   return rows.filter((row) => [row.room_label, ...(row.aka ?? [])].some((label) => label?.toLocaleLowerCase().includes(n))).slice(0, 25).map(toView);
 }
 
-export async function liveGetPlace(id: string): Promise<PlaceView | null> {
-  const rows = await places(`id=eq.${encodeURIComponent(id)}&limit=1`);
+export async function liveGetPlace(id: string, projection: "details" | "process-office" = "details"): Promise<PlaceView | null> {
+  const filter = `id=eq.${encodeURIComponent(id)}&limit=1`;
+  const fields = "id,kind,name,status";
+  const rows = projection === "process-office"
+    ? await get<Row[]>(`places?select=${fields},parent:parent_id(${fields})&status=eq.verified&kind=in.(office,room)&${filter}`)
+    : await places(filter);
   return rows[0] ? toView(rows[0]) : null;
 }
 
@@ -167,14 +171,16 @@ export async function liveGetFaculty(id: string): Promise<Faculty | null> {
 // ---- Processes (0004_processes.sql) ------------------------------------------------------
 interface ProcessRow {
   id: string; name: string; summary: string | null; before_you_start: string | null;
+  source: string | null;
   process_requirements: { position: number; kind: "document" | "note"; text: string }[];
   process_steps: { position: number; office_place_id: string | null; title: string; action: string }[];
 }
 const PROCESS_SELECT =
-  "select=id,name,summary,before_you_start,process_requirements(position,kind,text),process_steps(position,office_place_id,title,action)";
+  "select=id,name,summary,before_you_start,source,process_requirements(position,kind,text),process_steps(position,office_place_id,title,action)";
 
 const toProcess = (r: ProcessRow): ProcessGuide => ({
   id: r.id, name: r.name, summary: r.summary ?? undefined, beforeYouStart: r.before_you_start ?? undefined,
+  source: r.source ?? undefined,
   requirements: [...(r.process_requirements ?? [])].sort((a, b) => a.position - b.position),
   steps: [...(r.process_steps ?? [])].sort((a, b) => a.position - b.position)
     .map((s) => ({ position: s.position, officePlaceId: s.office_place_id ?? undefined, title: s.title, action: s.action })),

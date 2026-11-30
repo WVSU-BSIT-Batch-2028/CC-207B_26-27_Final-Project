@@ -9,7 +9,7 @@ React and Flutter Live builds send questions to the existing `ai-guide` Supabase
 - Explicit entity words distinguish physical buildings, academic colleges, rooms, offices, faculty, and processes. Numeric room lookups can match a verified code, room label, or name. A recent verified building can resolve equally plausible child rooms or offices through their parent IDs. An explicit location or exact room code takes priority, and remaining ties ask for clarification. Academic affiliations do not establish a faculty office, and academic ranks do not establish administrative roles.
 - Generic library queries prefer an explicitly central library or an unqualified library building. The Phase 1 scorer rewarded the word “library” in names equally, so alphabetic order could put a specialist library first. The repository includes verified specialist room seeds. In Live, if the verified snapshot has specialist rows and no central match, the answer says it could not verify the main location and presents the known options. A production inventory can be confirmed with the read-only query below.
 - Stage A gives Gemini conversational passages made from verified fields and optional supporting passages. It returns parallel `refs` and `answer` arrays. The server accepts text only when it matches a complete passage for that exact reference, optionally followed by the same source’s supporting passage. The server supplies all citation labels, IDs, and types. New claims and even valid paraphrases outside those passages fail validation and trigger a database-only answer.
-- Local language detection looks for distinctive question words and particles, favors Filipino or Hiligaynon signals in a code-switched question, and defaults to English for unclear inputs. A manual language code takes precedence. Short or regionally mixed queries can be misclassified. Official names, titles, and process instructions appear as recorded. Links open known map destinations, faculty profiles, and the mapped transcript guide. Other citations appear by title.
+- Local language detection looks for distinctive question words and particles, favors Filipino or Hiligaynon signals in a code-switched question, and defaults to English for unclear inputs. A manual language code takes precedence. Short or regionally mixed queries can be misclassified. Official names, titles, and process instructions appear as recorded. Links open known map destinations, faculty profiles, and verified process details.
 - Source reads are paginated in batches of 250, with a cap of 2,000 places, 2,000 faculty records, and 250 processes. A successful snapshot is cached for up to 30 seconds per warm isolate. A source outage returns a service error. Process excerpts are bounded, so a long procedure can omit some details. Navigation turns use public campus location references as described below.
 - The browser and app send the current question, an optional language override, and optional public record references. The UI asks users to leave out private details. The function rejects questions containing email addresses or decimal coordinate pairs. Other personal information typed as part of a question can still be sent to Gemini. Google says free-tier content may be used to improve its products. [Google pricing and data use](https://aistudio.google.com/docs/pricing)
 
@@ -55,6 +55,79 @@ Ambiguous navigation turns can include `clarification.version: 1` with an origin
 
 The clients use the Live graph for verified routes and calculate distance and estimated walking time locally. When verified coverage is missing, the red-line map may provide an estimated preview. Known blocked and directional walkways prevent fallback when the estimate cannot be cleared against those restrictions. A disconnected verified graph reports the lack of a connection. Estimated access points require field confirmation and can be about 43.5 metres from an entrance.
 
+## Phase 4 university processes
+
+In the Live Guide, ask for an overview, documents, eligibility criteria, a form, a deadline, a fee, a submission recipient, or a numbered step. English, Filipino, Hiligaynon, and mixed-language prompts use the same verified records. The answer labels come from the selected language. Source instructions retain their recorded wording. The Live Directory’s Processes tab browses the same catalog through the existing process repository. **View Full Procedure** opens the cited process by ID on the existing detail route. The full detail screen keeps progress on the device and changes it only when a user marks a step.
+
+- The Guide reads summary, preparation, source, document and note kinds, and ordered step titles and instructions. It inspects up to six requirements or notes and eight steps per process and bounds the displayed excerpts. The focused answer, source, and detail link appear together. The detail screen shows the full record.
+- Generic Permit B requests show both versions when both are verified. Type a version or tap a choice. The next turn can refer to that process. Academic scholarship and TES have separate records. An explicitly named new process or campus destination takes priority over a contextual reference.
+- **Next step** follows the last specific step discussed in the current process. If the Guide lacks a step number to anchor the question, it asks for one. The Guide reads the stored position and validates it against the current record.
+- The Guide quotes the recorded conditions and historical dates. Within-campus Permit B has conflicting 10- and 7-working-day values in the source and requires confirmation with OSA. Off-campus Permit B lists 15 working days and also calls for confirmation. The accreditation memo’s September 3, 2026 deadline belongs to AY 2026–2027. TES requires an active CHED-UniFAST call and the school handles TES Portal submission. The Guide cannot determine present availability, current prices, individual eligibility, or application status from the stored procedure.
+- The production snapshot contained ten published verified processes, 34 requirements and notes, and 30 steps. Each step had a null office link. The Guide can name a documented recipient. An explicit verified office link is required for a step-specific map action. A separate request to navigate to the Registrar, OSA, or another campus office uses the same campus navigation contract as Phase 3.
+- The current catalog lacks standalone TOR, enrollment, student ID, and Certificate of Enrollment procedures. The Guide can describe a Certificate of Enrollment when it appears as a conditional TES requirement. Older directory shortcuts and Demo retain their existing behavior.
+- Recognized process turns use deterministic excerpts and skip Gemini. They use the same public API key, verified-only filters, request limits, and source cache. Process guidance provides information and leaves applications, approvals, and official records to the university.
+
+### Optional response fields
+
+`evidenceVersion: 1` and the original `answer`, `citations`, and response `context` shape remain compatible with prior clients.
+
+| Field | Validation and use |
+| --- | --- |
+| `process` | `{ version: 1, id, source, step? }`. The ID must match a cited process and its response context. `source` is plain attribution text. The optional step is a positive position from the verified record. Clients generate their own detail route. |
+| `processChoices` | An optional array of two or three `{ id, label }` choices that agree with citations and ordered context refs. The clients submit a one-based ordinal against those refs. |
+| Request `context.processStep` | Updated clients may send the previous response’s step position alongside its process reference. The server rejoins the process against verified data and checks the supplied position before using it. |
+| `navigation` | The Phase 3 contract applies. For a process-linked destination, the Edge Function checks the explicit step office ID against verified places and the client checks it against its map catalog. |
+
+### Manual acceptance
+
+Use both Live clients against a local or approved staging deployment of this function.
+
+1. Ask “How do I apply for LOA?”, “Does my parent need to sign it?”, “Where do I submit it?”, and “What is the maximum duration?” Verify the signed written petition, University Director of Admission and Records, and historical one-academic-year maximum. Check that submission guidance has no map action unless an explicit link exists.
+2. Ask “Permit B”. Tap Within-Campus and check F01, the conditional F02 consent, and both deadline values. Start a new conversation, type “off campus” after asking “Permit B”, and check F03 and the 15-working-day source deadline. Repeat in Filipino or Hiligaynon.
+3. Ask “First step for INC?” followed by “What comes next?” Open **View Full Procedure** and verify the checklist has not advanced. Mark a step yourself and reopen the detail screen to verify local progress.
+4. Ask where to submit a subject substitution petition, then ask “Take me to the Registrar from Main Gate.” Verify that the normal navigation flow opens. Reopen the Guide and ask “What should I bring?” to check the retained process.
+5. Ask whether TES is open now and about the standalone TOR procedure. Verify that the first answer requires confirmation of an active call and that the second reports the missing verified procedure.
+6. Use a narrow viewport and open a long procedure answer. Scroll the chat while keeping the composer usable. Open Demo and verify its scripted chat and example process detail.
+
+### Implementation checkpoint
+
+The verified projection, deterministic resolver, optional process contract, and both Live handoffs are implemented on `feature/ai-guide-processes`. The process catalog was inspected through a read-only public projection. Phase 4 needs an approved Edge Function deployment and updated Live clients to reach production.
+
+Local verification passed with 400 React and SQL tests, 261 Flutter tests at `--concurrency=1`, and a Deno type check of the Edge Function. Build outputs are in `dist/live`, `dist/demo`, `mobile/build/web-live`, `mobile/build/web-demo`, and `mobile/build/app/outputs/flutter-apk/app-release.apk`.
+
+### Phase 4 changed files
+
+```text
+docs/live-ai-guide.md
+mobile/lib/data/guide_client.dart
+mobile/lib/data/places_repository.dart
+mobile/lib/data/processes_repository.dart
+mobile/lib/screens/processes_screens.dart
+mobile/lib/wf/app.dart
+mobile/lib/wf/directory.dart
+mobile/lib/wf/live/ask_sheet.dart
+mobile/lib/wf/live/services.dart
+mobile/lib/wf/services.dart
+mobile/test/live_guide_test.dart
+src/App.tsx
+src/features/processes/ProcessDetailPage.tsx
+src/lib/data/data.test.ts
+src/lib/data/live.ts
+src/lib/guideClient.ts
+src/lib/types.ts
+src/wf/app.css
+src/wf/live/AskSheet.test.tsx
+src/wf/live/AskSheet.tsx
+src/wf/live/services.ts
+src/wf/screens/Directory.tsx
+src/wf/services.ts
+supabase/functions/ai-guide/handler.ts
+supabase/functions/ai-guide/logic.ts
+supabase/functions/ai-guide/processes.test.ts
+supabase/functions/ai-guide/processes.ts
+supabase/functions/ai-guide/sources.ts
+```
+
 ## Timeouts and diagnostics
 
 Body reads, source retrieval, and Gemini calls have 3, 4.5, and 30 second deadlines respectively. React and Flutter wait up to 45 seconds. A Gemini deadline yields a database-only answer with `fallbackReason: "provider_timeout"`. The intermittent hosted provider latency is still under investigation. [Supabase Edge Function limits](https://supabase.com/docs/guides/functions/limits)
@@ -88,7 +161,7 @@ $probe = [scriptblock]::Create((Get-Content -LiteralPath '.\scripts\probe-gemini
 & $probe -Case Both | Format-List
 ```
 
-The probe retains the original refs-only payload so a new run can reproduce the known-good workstation baseline. It does not exercise the Stage A answer schema. To test that schema on the Edge, use a specific question that takes the Gemini path, such as a verified transcript procedure. Direct PowerShell time measures the whole HTTP response. The Edge log shows which phase used the budget.
+The probe retains the original refs-only payload so a new run can reproduce the known-good workstation baseline. To exercise the Stage A answer schema on the Edge, try a verified directory lookup such as “Registrar”. Direct PowerShell time measures the whole HTTP response. The Edge log shows which phase used the budget.
 
 - If both direct requests are quick and the hosted call stalls in `headers`, repeat the same grounded Edge request in a second supported region via `x-region`. Compare `edge_region` and the `x-sb-edge-region` response header. A pre-header stall can involve DNS, connection establishment, TLS, request upload, or Google processing before it sends headers.
 - If headers arrive but the body stalls, focus on the response stream and its abort behavior. If the body completes and parsing fails, use `gemini_stage` and `finish_reason` to identify the failing layer.
@@ -105,15 +178,15 @@ The probe retains the original refs-only payload so a new run can reproduce the 
    supabase functions deploy ai-guide --project-ref "$env:WAYFINDER_PROJECT_REF" --no-verify-jwt
    ```
 
-3. Smoke-test the function with the target project's **public** key. Try a verified transcript procedure to check the Gemini path and a known exact room or office to check a direct database answer. Confirm `evidenceVersion: 1`, citations, and `answerMode`. For an unknown room, expect `grounded: false` and no citations. Try a mixed-language query with no `lang` and repeat it with an explicit language override. Check the existing timing event for a provider-bound request.
+3. Smoke-test the function with the target project's **public** key. Try a verified directory lookup for the Gemini path, an exact room for a direct database answer, and a verified process for its source and detail action. Confirm `evidenceVersion: 1`, citations, and `answerMode`. For an unknown room, expect `grounded: false` and no citations. Try a mixed-language query with no `lang` and repeat it with an explicit language override. Check the existing timing event for a provider-bound request.
 
    ```powershell
    $env:WAYFINDER_PUBLIC_KEY = '<project-publishable-or-anon-key>'
    Invoke-RestMethod -Method Post -Uri "https://$($env:WAYFINDER_PROJECT_REF).supabase.co/functions/v1/ai-guide" `
      -Headers @{ apikey = $env:WAYFINDER_PUBLIC_KEY } -ContentType 'application/json' `
-     -Body (@{ q = 'Paano ako makapangayo sang transcript?' } | ConvertTo-Json -Compress)
+     -Body (@{ q = 'Ano ang kinahanglanon para sa LOA?' } | ConvertTo-Json -Compress)
    ```
 
-4. Build and release the Live clients after the function smoke test. Verify a cited room link, a location follow-up such as “What floor is it on?”, an unrelated new question, a retry, and New conversation on React and Flutter. Verify the scripted Demo path. Process follow-ups require published verified process records, which may be absent in the target database. [Client build commands](demo-live-modes.md#production-builds)
+4. Build and release the Live clients after the function smoke test. Follow the Phase 4 acceptance steps above and verify a cited room link, a location follow-up such as “What floor is it on?”, a retry, and New conversation on React and Flutter. [Client build commands](demo-live-modes.md#production-builds)
 
 To roll back Stage B, redeploy the saved Stage A function artifact with the same command. Stage B clients still display their in-memory transcript and single-turn answers. Contextual follow-ups resume when the Stage B function is restored.

@@ -23,6 +23,7 @@ const _mapIds = {'main-gate', 'outline-entrancesecondgate', 'outline-entrancebac
 final _campusId = RegExp(r'^[a-zA-Z0-9_-]{1,250}$');
 bool _isCampusId(Object? value) => value is String && _campusId.hasMatch(value);
 bool _isLabel(Object? value) => value is String && value.trim().isNotEmpty && value.length <= 250;
+bool _isStepPosition(Object? value) => value is int && value > 0 && value <= 2147483647;
 
 String displayCampusLabel(String label) => label == label.toUpperCase()
     ? label.replaceAllMapped(RegExp(r'\b[A-Z]{4,}\b'), (match) {
@@ -133,9 +134,45 @@ class GuideClarification {
   }
 }
 
+class GuideProcess {
+  const GuideProcess(this.id, this.source, {this.step});
+  final String id, source;
+  final int? step;
+
+  static GuideProcess? read(Object? value) {
+    if (value is! Map || value['version'] != 1 || !_isCampusId(value['id']) ||
+        !value.keys.every(const {'version', 'id', 'source', 'step'}.contains) ||
+        (value.containsKey('step') && !_isStepPosition(value['step']))) {
+      return null;
+    }
+    final source = value['source'];
+    if (source is! String || source.trim().isEmpty || source.length > 1000) return null;
+    return GuideProcess(value['id'] as String, source, step: value['step'] as int?);
+  }
+}
+
+typedef ProcessChoice = ({String id, String label});
+
+List<ProcessChoice> _readProcessChoices(Object? raw, Object? refs, List<Citation> citations) {
+  if (raw is! List || refs is! List || raw.length != refs.length || raw.length < 2 || raw.length > 3) return const [];
+  final choices = <ProcessChoice>[];
+  for (final (index, item) in raw.indexed) {
+    final ref = refs[index];
+    if (item is! Map || item.length != 2 || !_isCampusId(item['id']) || !_isLabel(item['label']) ||
+        ref is! Map || ref['type'] != 'process' || ref['id'] != item['id'] ||
+        choices.any((choice) => choice.id == item['id']) ||
+        !citations.any((cite) => cite.type == 'process' && cite.id == item['id'] && cite.label == item['label'])) {
+      return const [];
+    }
+    choices.add((id: item['id'] as String, label: item['label'] as String));
+  }
+  return choices;
+}
+
 class GuideAnswer {
   const GuideAnswer(this.answer, this.citations, this.grounded, {
     this.language, this.answerMode, this.fallbackReason, this.retryAfter = 0, this.context, this.navigation, this.clarification,
+    this.process, this.processChoices = const [],
   });
   final String answer;
   final List<Citation> citations;
@@ -146,6 +183,8 @@ class GuideAnswer {
   final Map<String, dynamic>? context;
   final GuideNavigation? navigation;
   final GuideClarification? clarification;
+  final GuideProcess? process;
+  final List<ProcessChoice> processChoices;
 }
 
 class GuideUnavailable implements Exception {
@@ -255,14 +294,22 @@ class GuideClient {
         nextContext['choices'] is bool && refs is List && (refs.isNotEmpty || validNavContext && navRef.kind == CampusRefKind.map || validClarification && mapClarification) && refs.length <= 3 &&
         refs.every((ref) => ref is Map && ref.length == 2 &&
             cites.any((cite) => cite.id == ref['id'] && cite.type == ref['type']));
+    final candidateProcess = GuideProcess.read(j['process']);
+    final process = grounded && validContext && !nextContext['choices'] &&
+        refs.any((ref) => ref['type'] == 'process' && ref['id'] == candidateProcess?.id) ? candidateProcess : null;
+    final processChoices = grounded && validContext && nextContext['choices'] == true ?
+        _readProcessChoices(j['processChoices'], refs, cites) : const <ProcessChoice>[];
     return GuideAnswer(answer, grounded ? cites : const [], grounded,
       language: answerLanguage ?? (lang == Lang.auto ? Lang.en : lang),
       answerMode: mode == 'records' || mode == 'ai' ? mode as String : null,
       fallbackReason: fallback ? reason as String : null,
       retryAfter: fallback && reason == 'rate_limited' ? retryAfter : 0,
-      context: validContext ? {...nextContext, if (answerLanguage != null) 'lang': answerLanguage.name} : null,
+      context: validContext ? {...nextContext, if (answerLanguage != null) 'lang': answerLanguage.name,
+        if (process?.step case final int step) 'processStep': step} : null,
       navigation: navigation,
       clarification: validContext && validClarification ? clarification : null,
+      process: process,
+      processChoices: processChoices,
     );
   }
 }

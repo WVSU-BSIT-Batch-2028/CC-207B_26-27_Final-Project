@@ -3,6 +3,7 @@ import { detectLanguage, isLang, isObject, MAX_QUESTION, readContext, type Evide
 import { retrieveTurn, type Match } from "./retrieval.ts";
 import { sourceLoader } from "./sources.ts";
 import { navigationForLocation, navigationTurn } from "./navigation.ts";
+import { processTurn } from "./processes.ts";
 
 export const MODEL = "gemini-3.1-flash-lite";
 const GEMINI_ENDPOINT = `https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent`;
@@ -314,13 +315,34 @@ export function createGuideHandler(config: Config, fetcher: typeof fetch = fetch
       catch { throw new GuideFailure("sources_unavailable", 503); }
       finally { sourceRetrievalMs = Math.round(performance.now() - sourceStart); }
       const context = previousContext = readContext(body.context);
-      const navAnswer = navigationTurn(records, q, isLang(body.lang) ? body.lang : requestedLang ?? detectLanguage(q, context?.lang), context);
+      const preferredLanguage = isLang(body.lang) ? body.lang : requestedLang;
+      const process = processTurn(records, q, preferredLanguage, context);
+      if (process) {
+        outcome = process.processChoices ? "clarification" : process.grounded ? "answered" : "insufficient_evidence";
+        answerMode = process.answerMode;
+        return answerResponse(process);
+      }
+      const navAnswer = navigationTurn(records, q, preferredLanguage ?? detectLanguage(q, context?.lang), context);
       if (navAnswer) {
         outcome = navAnswer.navigation ? "answered" : "clarification";
         answerMode = navAnswer.answerMode;
+        const activeProcess = !context?.choices && context?.refs.find((ref) => ref.type === "process");
+        const record = activeProcess && records.find((item) => item.type === "process" && item.id === activeProcess.id);
+        if (navAnswer.context && navAnswer.context.refs.length < 3 && record && record.type === "process" && record.details) {
+          const { id, label, details } = record;
+          return answerResponse({
+            ...navAnswer,
+            grounded: true,
+            citations: [...navAnswer.citations, { type: "process", id, label }],
+            context: { ...navAnswer.context, refs: [...navAnswer.context.refs, { type: "process", id }] },
+            process: { version: 1, id, source: details.source,
+              step: details.steps.find((step) => step.position === context?.processStep)?.position },
+          });
+        }
         return answerResponse(navAnswer);
       }
-      match = retrieveTurn(records, q, context);
+      const directoryContext = context?.navigation ? { ...context, refs: context.refs.filter(({ type }) => type !== "process") } : context;
+      match = retrieveTurn(records, q, directoryContext);
       const lang = isLang(body.lang) ? body.lang : requestedLang ?? detectLanguage(q, match.contextual ? context?.lang : undefined);
       if (!match.records.length || match.disposition !== "answer") {
         outcome = !match.records.length ? "insufficient_evidence" : match.disposition === "direct" ? "answered" : "clarification";

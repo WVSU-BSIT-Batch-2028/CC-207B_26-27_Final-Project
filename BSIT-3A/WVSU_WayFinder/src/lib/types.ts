@@ -66,6 +66,7 @@ export interface ProcessGuide {
   name: string;
   summary?: string;
   beforeYouStart?: string;
+  source?: string;
   requirements: ProcessRequirement[];
   steps: ProcessStep[];
   isDemo: boolean;

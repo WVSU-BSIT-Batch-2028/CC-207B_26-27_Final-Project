@@ -107,6 +107,15 @@ h1, h2, h3, p { margin: 0; }
 
 /* ---------- cards & lists ---------- */
 .card { background: var(--paper); border: 1px solid var(--line); border-radius: 20px; padding: 18px; }
+.live-process-detail { overflow-wrap: anywhere; }
+.live-process-detail :is(.process-detail, .process-grid, .process-grid > div, .steps) { display: grid; gap: 12px; }
+.live-process-detail .title-row, .live-process-detail .card-head, .live-process-detail .actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.live-process-detail .step { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: 10px; }
+.live-process-detail .step-dot { padding: 4px; font-weight: 700; }
+.live-process-detail .actions { margin-top: 8px; }
+.live-process-detail .dots { padding-left: 20px; }
+.live-process-detail .bar { height: 8px; padding: 0; background: var(--sand); border-radius: 8px; }
+.live-process-detail .bar > span { display: block; height: 100%; background: var(--navy-2); border-radius: inherit; }
 .card.gold { background: var(--gold-soft); border-color: var(--gold-line); }
 .card.navy { background: var(--navy); border-color: var(--navy); color: #fff; }
 .row { display: flex; align-items: center; gap: 12px; }

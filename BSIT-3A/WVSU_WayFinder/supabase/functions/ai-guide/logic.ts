@@ -11,6 +11,7 @@ export interface ConversationContext {
   lang?: Lang;
   navigation?: NavigationContext;
   clarification?: NavigationClarificationContext;
+  processStep?: number;
 }
 export type FallbackReason = "provider_timeout" | "provider_unavailable" | "invalid_output" | "rate_limited";
 export interface GuideAnswer {
@@ -23,13 +24,22 @@ export interface GuideAnswer {
   context?: ConversationContext;
   navigation?: GuideNavigation;
   clarification?: GuideClarification;
+  process?: GuideProcess;
+  processChoices?: ProcessChoice[];
+}
+export interface ProcessChoice { id: string; label: string }
+export interface GuideProcess { version: 1; id: string; source: string; step?: number }
+export interface ProcessDetails {
+  source: string;
+  requirements: { kind: "document" | "note"; text: string }[];
+  steps: { position: number; title: string; action: string; officeId?: string }[];
 }
 interface Located { parent?: string; parentId?: string; floor?: number; qualifierAliases?: string[] }
 export type Evidence =
   | (Citation & Located & { type: "place"; kind: string; shortName?: string; aliases?: string[];
       roomCode?: string; roomLabel?: string; hasMapLocation?: boolean })
   | (Citation & Located & { type: "faculty"; position?: string; college?: string; office?: string })
-  | (Citation & { type: "process"; summary?: string; before?: string; requirements: string[]; steps: string[] });
+  | (Citation & { type: "process"; summary?: string; before?: string; requirements: string[]; steps: string[]; details?: ProcessDetails });
 
 export const MAX_QUESTION = 500;
 export const isLang = (x: unknown): x is Lang => x === "en" || x === "tl" || x === "hil";
@@ -37,7 +47,7 @@ export const isObject = (value: unknown): value is Record<string, unknown> =>
   Boolean(value && typeof value === "object" && !Array.isArray(value));
 
 export function readContext(value: unknown): ConversationContext | undefined {
-  if (!isObject(value) || !Object.keys(value).every((key) => ["intent", "choices", "refs", "lang", "navigation", "clarification"].includes(key)) ||
+  if (!isObject(value) || !Object.keys(value).every((key) => ["intent", "choices", "refs", "lang", "navigation", "clarification", "processStep"].includes(key)) ||
     (Object.hasOwn(value, "lang") && !isLang(value.lang)) || typeof value.choices !== "boolean" ||
     typeof value.intent !== "string" || !["lookup", "location", "identity", "requirements", "procedure"].includes(value.intent) ||
     !Array.isArray(value.refs) || value.refs.length > 3) return;
@@ -56,7 +66,11 @@ export function readContext(value: unknown): ConversationContext | undefined {
   if (navigation?.destination.kind === "place" && !refs.some((ref) => ref.type === "place" && ref.id === navigation.destination.id)) return;
   const cited = (place: CampusRef) => place.kind === "map" || refs.some((ref) => ref.type === "place" && ref.id === place.id);
   if (clarification && (clarification.target === "origin" ? !cited(clarification.destination) : !clarification.candidates.every(cited))) return;
+  const processStep = value.processStep;
+  if (processStep !== undefined && (!isStepPosition(processStep) || value.choices ||
+    refs.filter((ref) => ref.type === "process").length !== 1)) return;
   return { intent: value.intent as Intent, choices: value.choices, refs, ...(isLang(value.lang) && { lang: value.lang }),
+    ...(processStep !== undefined && { processStep }),
     ...(navigation && { navigation }), ...(clarification && { clarification }) } as ConversationContext;
 }
 
@@ -81,7 +95,7 @@ export function detectLanguage(q: string, previous?: Lang): Lang {
   const words = new Set(normalized.split(" "));
   const score = (markers: string[]) => markers.filter((word) => words.has(word)).length;
   const hil = score(["diin", "sang", "sing", "kag", "ara", "indi", "makadto", "kadto", "pakadto",
-    "subong", "maayo", "sin-o", "sin", "gid", "bala", "makapangayo", "ginatawag", "kinahanglan", "magkadto", "halin", "kalayo"]) +
+    "subong", "maayo", "sin-o", "sin", "gid", "bala", "makapangayo", "ginatawag", "kinahanglan", "kinahanglanon", "tikang", "tagpila", "san-o", "magkadto", "halin", "kalayo"]) +
     Number(words.has("diin")) + Number(words.has("sang"));
   const tl = score(["saan", "nasaan", "sino", "po", "yung", "iyong", "nito", "makikita", "pupunta", "pumunta",
     "magpunta", "hihingi", "humingi", "kailangan", "matatagpuan", "pwede", "puwede"]) + Number(words.has("saan") || words.has("nasaan"));
@@ -121,6 +135,26 @@ export interface GuideNavigation extends NavigationContext {
 const actions: NavigationAction[] = ["details", "choose_start", "directions", "current_location", "floor_plan", "change_start"];
 export const isCampusId = (value: unknown): value is string =>
   typeof value === "string" && /^[a-zA-Z0-9_-]{1,250}$/.test(value);
+const isStepPosition = (value: unknown): value is number =>
+  typeof value === "number" && Number.isSafeInteger(value) && value > 0 && value <= 2147483647;
+
+export function readProcess(value: unknown, citations: Citation[]): GuideProcess | undefined {
+  if (!isObject(value) || value.version !== 1 || !isCampusId(value.id) ||
+    !Object.keys(value).every((key) => ["version", "id", "source", "step"].includes(key)) ||
+    typeof value.source !== "string" || !value.source.trim() || value.source.length > 1000 ||
+    (value.step !== undefined && !isStepPosition(value.step)) ||
+    !citations.some(({ type, id }) => type === "process" && id === value.id)) return;
+  return { version: 1, id: value.id, source: value.source, step: value.step };
+}
+
+export function readProcessChoices(value: unknown, context: ConversationContext | undefined, citations: Citation[]): ProcessChoice[] | undefined {
+  if (!context?.choices || context.refs.length < 2 || !Array.isArray(value) || value.length !== context.refs.length) return;
+  if (!value.every((item, index) => isObject(item) && Object.keys(item).length === 2 &&
+    isCampusId(item.id) && isLabel(item.label) && context.refs[index].type === "process" &&
+    context.refs[index].id === item.id && citations.some(({ type, id, label }) =>
+      type === "process" && id === item.id && label === item.label))) return;
+  return value as ProcessChoice[];
+}
 const isLabel = (value: unknown): value is string =>
   typeof value === "string" && value.trim().length > 0 && value.length <= 250;
 const ref = (value: unknown): value is CampusRef =>

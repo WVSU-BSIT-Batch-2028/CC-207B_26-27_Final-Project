@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { displayCampusLabel, MAX_QUESTION, type Citation, type ConversationContext, type GuideNavigation, type Lang, type LanguageChoice } from "../../../supabase/functions/ai-guide/logic";
+import { displayCampusLabel, isCampusId, MAX_QUESTION, type Citation, type ConversationContext, type GuideNavigation, type Lang, type LanguageChoice } from "../../../supabase/functions/ai-guide/logic";
 import { GuideUnavailable, type GuideResult } from "../../lib/guideClient";
 import { I, W, enc, useWF } from "../core";
 import { BUNDLED_ROOMS } from "../data/roomDirectory";
@@ -8,9 +8,9 @@ import { navigationLinks } from "./navigationActions";
 import "./askChat.css";
 
 const suggestions: Record<Lang, string[]> = {
-  en: ["Where is the Registrar?", "Where is QH 1?", "Where is CICT Building?"],
-  tl: ["Saan ang Registrar?", "Saan ang QH 1?", "Saan ang CICT Building?"],
-  hil: ["Diin ang Registrar?", "Diin ang QH 1?", "Diin ang CICT Building?"],
+  en: ["Where is the Registrar?", "Where is QH 1?", "Where is CICT Building?", "How do I apply for LOA?"],
+  tl: ["Saan ang Registrar?", "Saan ang QH 1?", "Saan ang CICT Building?", "Paano mag-apply ng LOA?"],
+  hil: ["Diin ang Registrar?", "Diin ang QH 1?", "Diin ang CICT Building?", "Ano ang kinahanglanon para sa LOA?"],
 };
 
 function destination(citation: Citation): string | null {
@@ -93,6 +93,12 @@ function SourceCard({ citation, lang }: { citation: Citation; lang: Lang }) {
     ? <Link className="live-chat-source" to={to} aria-labelledby={id} aria-describedby={details ? `${id}-details` : undefined}>{content}</Link>
     : <div className="live-chat-source">{content}</div>;
 }
+
+const processLabels = {
+  en: ["View Full Procedure", "Source"],
+  tl: ["Tingnan ang Buong Proseso", "Pinagmulan"],
+  hil: ["Tan-awa ang Bug-os nga Proseso", "Ginkuhaan"],
+};
 
 function AnswerStatus({ value }: { value: GuideResult }) {
   const status = !value.grounded ? value.navigation?.destination.kind === "map" ? "Campus map location" : "Insufficient evidence" : value.answerMode === "ai" ? "AI-assisted answer" :
@@ -249,7 +255,7 @@ export function LiveAskSheet({ back, open }: { back: string; open: boolean }) {
           <p>Ask about public campus information. Keep personal details out of your question.</p>
           <div className="live-chat-suggestions">{suggestions[lang === "auto" ? "en" : lang].map((q, index) =>
             <button key={q} type="button" onClick={() => { history.current?.focus({ preventScroll: true }); void ask(q); }}>
-              <I n={index === 0 ? "pin" : index === 1 ? "door" : "bldg"} /><span>{q}</span><I n="chev" />
+              <I n={["pin", "door", "bldg", "list"][index]} /><span>{q}</span><I n="chev" />
             </button>
           )}</div>
         </div>}
@@ -259,7 +265,13 @@ export function LiveAskSheet({ back, open }: { back: string; open: boolean }) {
           const links = value?.navigation ? navigationLinks(value.navigation, S.start) : [];
           const source = links.length && value?.navigation?.destination.kind === "place" ?
             value.citations.find(({ type, id }) => type === "place" && id === value.navigation?.destination.id) : undefined;
-          const sources = value?.citations.filter((citation) => citation !== source) ?? [];
+          const process = value?.process && isCampusId(value.process.id) ? value.process : undefined;
+          const processSource = process && value?.citations.find(({ type, id }) => type === "process" && id === process.id);
+          const showProcess = process && processSource && !value?.clarification &&
+            value?.navigation?.destination.kind !== "map" && value?.citations[0] === processSource;
+          const processChoices = value?.processChoices;
+          const sources = value?.citations.filter((citation) => citation !== source && citation !== processSource &&
+            !(citation.type === "process" && processChoices?.some(({ id }) => id === citation.id))) ?? [];
           return <div key={turn.id} className="live-chat-turn">
           <p className="live-chat-question"><span className="live-chat-sr">You: </span>{turn.label ?? question}</p>
           {result.phase === "loading" && <p role="status" className="live-chat-reply live-chat-loading"><span aria-hidden="true" />Checking verified campus records…</p>}
@@ -271,8 +283,21 @@ export function LiveAskSheet({ back, open }: { back: string; open: boolean }) {
               </button>}
           </div>}
           {value && <article className="live-chat-reply" aria-label="WayFinder answer">
-            {(!links.length || !value.grounded || value.fallbackReason) && !value.clarification && <AnswerStatus value={value} />}
-            <p className="live-chat-copy" lang={value.lang === "tl" ? "fil" : value.lang}>{value.clarification ? value.answer.split("\n")[0] : value.answer}</p>
+            {(!links.length || !value.grounded || value.fallbackReason) && !value.clarification && !processChoices && !processSource && <AnswerStatus value={value} />}
+            {showProcess ? <div className="live-chat-nav" lang={value.lang === "tl" ? "fil" : value.lang}>
+              <strong>{processSource.label}</strong>
+              <p className="live-chat-copy">{value.answer}</p>
+              <Link className="btn sm primary live-chat-nav-primary" to={`/directory/process/${enc(process.id)}?verified=1`}>
+                {processLabels[value.lang][0]}
+              </Link>
+              <p className="live-chat-attribution">{processLabels[value.lang][1]} · {process.source}</p>
+            </div> : <p className="live-chat-copy" lang={value.lang === "tl" ? "fil" : value.lang}>
+              {value.clarification || processChoices ? value.answer.split("\n")[0] : value.answer}
+            </p>}
+            {processChoices && <div className="live-chat-choices">
+              {processChoices.map(({ id, label }, index) => <button key={id} className="live-chat-retry" type="button"
+                disabled={latest !== turn || loading || blocked} onClick={() => void ask(String(index + 1), undefined, label)}>{label}</button>)}
+            </div>}
             {value.clarification && <div className="live-chat-choices">
               {value.clarification.options.map(({ ref, label }, index) =>
                 <button className="live-chat-retry" type="button" key={`${ref.kind}:${ref.id}`}
