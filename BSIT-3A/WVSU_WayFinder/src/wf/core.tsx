@@ -10,6 +10,7 @@ import { catalog, mergeMapCatalog, normalize, resolveRoom } from "./data/mapCata
 import { studentStorageKey, type AppMode } from "../config/mode";
 import { appMode } from "../config/runtimeMode";
 import { servicesFor, type WayFinderServices } from "./services";
+import { useStudentAuth } from "./live/studentAuth";
 
 export const W = WF;
 export { CAMPUS };
@@ -153,7 +154,7 @@ export const GoogleG = () => (
 );
 
 /* ---------- store ---------- */
-interface Ctx { S: State; set: (fn: (d: State) => void) => void; reset: () => void; reduced: boolean; demo: boolean; services: WayFinderServices }
+interface Ctx { S: State; set: (fn: (d: State) => void) => void; reset: () => void; reduced: boolean; demo: boolean; services: WayFinderServices; auth: ReturnType<typeof useStudentAuth> }
 const StoreCtx = createContext<Ctx | null>(null);
 function load(mode: AppMode): State {
   try {
@@ -168,6 +169,7 @@ function load(mode: AppMode): State {
 export function StoreProvider({ children, mode = appMode }: { children: ReactNode; mode?: AppMode }) {
   const key = studentStorageKey(mode);
   const [S, setS] = useState<State>(() => load(mode));
+  const auth = useStudentAuth(mode === "live");
   const ref = useRef(S); ref.current = S;
   const set = useCallback((fn: (d: State) => void) => {
     const d = structuredClone(ref.current); fn(d); ref.current = d; setS(d);
@@ -180,7 +182,8 @@ export function StoreProvider({ children, mode = appMode }: { children: ReactNod
     } catch { /* ignore */ }
   }, [key, S]);
   const reduced = useMemo(() => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches, []);
-  return <StoreCtx.Provider value={{ S, set, reset, reduced, demo: mode === "demo", services: servicesFor(mode) }}>{children}</StoreCtx.Provider>;
+  const visibleState = mode === "live" ? { ...S, signed: Boolean(auth.email) } : S;
+  return <StoreCtx.Provider value={{ S: visibleState, set, reset, reduced, demo: mode === "demo", services: servicesFor(mode), auth }}>{children}</StoreCtx.Provider>;
 }
 export function useWF() {
   const c = useContext(StoreCtx); if (!c) throw new Error("useWF outside StoreProvider");
