@@ -31,7 +31,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Parking Availability'), findsOneWidget);
-    expect(find.text('Other Areas'), findsOneWidget);
+    expect(find.text('Other Parking Areas'), findsOneWidget);
     expect(find.text('Assignment'), findsOneWidget);
   });
 }
