@@ -166,15 +166,15 @@ export async function liveGetFaculty(id: string): Promise<Faculty | null> {
 
 // ---- Processes (0004_processes.sql) ------------------------------------------------------
 interface ProcessRow {
-  id: string; name: string; summary: string | null; before_you_start: string | null;
+  id: string; name: string; summary: string | null; before_you_start: string | null; source?: string;
   process_requirements: { position: number; kind: "document" | "note"; text: string }[];
   process_steps: { position: number; office_place_id: string | null; title: string; action: string }[];
 }
 const PROCESS_SELECT =
-  "select=id,name,summary,before_you_start,process_requirements(position,kind,text),process_steps(position,office_place_id,title,action)";
+  "select=id,name,summary,before_you_start,source,process_requirements(position,kind,text),process_steps(position,office_place_id,title,action)";
 
 const toProcess = (r: ProcessRow): ProcessGuide => ({
-  id: r.id, name: r.name, summary: r.summary ?? undefined, beforeYouStart: r.before_you_start ?? undefined,
+  source: r.source, id: r.id, name: r.name, summary: r.summary ?? undefined, beforeYouStart: r.before_you_start ?? undefined,
   requirements: [...(r.process_requirements ?? [])].sort((a, b) => a.position - b.position),
   steps: [...(r.process_steps ?? [])].sort((a, b) => a.position - b.position)
     .map((s) => ({ position: s.position, officePlaceId: s.office_place_id ?? undefined, title: s.title, action: s.action })),

@@ -13,9 +13,9 @@ List<ProcessResource> processResources(ProcessGuide guide) {
   const base = 'https://wvsu.edu.ph/files/pdf/downloads/';
   final result = <ProcessResource>[];
   if (guide.id == 'leave_of_absence') result.add(const ProcessResource('Leave of Absence · REG-SOI-02-F07', '${base}registrar/WVSU-REG-SOI-02-F07.pdf'));
-  if (guide.id == 'within_campus_activity_permit') result.add(const ProcessResource('Within-campus Permit B · OSA-SOI-02-F01', '${base}osa/WVSU-OSA-SOI-02-F01.pdf'));
-  if (guide.id == 'off_campus_activity_permit') result.add(const ProcessResource('Off-campus Permit B · OSA-SOI-02-F03', '${base}osa/WVSU-OSA-SOI-02-F03.pdf'));
-  if (guide.id.contains('campus_activity_permit')) {
+  if ((guide.id == 'within_campus_activity_permit' || guide.id == 'activity')) result.add(const ProcessResource('Within-campus Permit B · OSA-SOI-02-F01', '${base}osa/WVSU-OSA-SOI-02-F01.pdf'));
+  if ((guide.id == 'off_campus_activity_permit' || guide.id == 'activity')) result.add(const ProcessResource('Off-campus Permit B · OSA-SOI-02-F03', '${base}osa/WVSU-OSA-SOI-02-F03.pdf'));
+  if (guide.id.contains('campus_activity_permit') || guide.id == 'activity') {
     result.add(const ProcessResource('Parent / guardian consent · OSA-SOI-02-F02', '${base}osa/WVSU-OSA-SOI-02-F02.pdf'));
     if (guide.id == 'within_campus_activity_permit') result.add(const ProcessResource('Permit to use physical facilities', '${base}admin/WVSU-ADM-SOI-01-F01.pdf'));
   }

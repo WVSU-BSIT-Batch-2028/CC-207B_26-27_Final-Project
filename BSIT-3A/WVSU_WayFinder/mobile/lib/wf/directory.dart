@@ -87,10 +87,7 @@ class _DirState extends State<DirectoryScreen> {
         Container(padding: const EdgeInsets.all(14), color: const Color(0xFFFFF8E8), child: const Row(children: [Icon(Ic.list, color: C.navy2), SizedBox(width: 12), Text('Related process', style: T.h3)])),
         for (final e in procHits) Row2(title: e.value['title'] as String, sub: '${d.offices[e.value['office']]['name']} · ${(e.value['steps'] as List).length} steps', to: '/directory/process/${e.key}')]))); }
     }
-    if (tab == 'processes') {
-      if (!s.demo) { content.add(LiveProcessList(query: processSearch ?? raw)); }
-      else { final list = processes.where((e) => procMatch(e.value as Map)).toList(); content.addAll(list.isEmpty ? [noResults('process')] : [for (final e in list) Padding(padding: const EdgeInsets.only(bottom: 12), child: _ProcCard(e.key, e.value as Map))]); }
-    }
+    if (tab == 'processes') content.add(LiveProcessList(query: processSearch ?? raw));
     if (tab == 'buildings') {
       final rows = d.places.entries.where((e) => q.isEmpty || [e.value['name'], ...(e.value['aka'] as List? ?? [])].join(' ').toLowerCase().contains(q)).toList()
         ..sort((a, b) { final pa = a.value['photo'] != null ? 1 : 0, pb = b.value['photo'] != null ? 1 : 0; if (pa != pb) return pb - pa; final ba = (a.value['blueprints'] as List? ?? []).isNotEmpty ? 1 : 0, bb = (b.value['blueprints'] as List? ?? []).isNotEmpty ? 1 : 0; if (ba != bb) return bb - ba; return (a.value['name'] as String).compareTo(b.value['name'] as String); });

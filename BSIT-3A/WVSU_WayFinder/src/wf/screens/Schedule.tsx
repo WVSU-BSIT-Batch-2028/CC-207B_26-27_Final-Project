@@ -346,14 +346,16 @@ function DayRail({ items, isToday, S, now }: { items: It[]; isToday: boolean; S:
   const y = (m: number) => +((m - s0) * K).toFixed(1);
   const hours: number[] = []; for (let h = s0; h <= s1; h += 60) hours.push(h);
   const next = isToday ? items.find((it) => mins(it.m[1]) > now) : null;
-  const gaps: number[][] = []; for (let i = 1; i < items.length; i++) { const a = mins(items[i - 1].m[2]), b = mins(items[i].m[1]); if (b - a >= 30) gaps.push([a, b]); }
+  const ends:number[]=[],lanes=new Map<It,number>();
+  for(const item of items){let lane=ends.findIndex(t=>t<=mins(item.m[1]));if(lane<0){lane=ends.length;ends.push(0);}ends[lane]=mins(item.m[2]);lanes.set(item,lane);}
+  const gaps: number[][] = []; for (let i = 1; i < items.length; i++) { const a = mins(items[i - 1].m[2]), b = mins(items[i].m[1]); if (ends.length===1 && b - a >= 30) gaps.push([a, b]); }
   return (
     <div className="rail" style={{ height: Math.round((s1 - s0) * K + 8) }}>
       {hours.map((h) => <span key={h} className="rail-h" style={{ top: y(h) }}><span>{fmtShort(h)} {h < 720 ? "AM" : "PM"}</span></span>)}
       {gaps.map(([a, b]) => <div key={a} className="rail-free" style={{ top: y(a), height: +((b - a) * K - 6).toFixed(1) }}><span>Free for {b - a >= 60 ? `${Math.floor((b - a) / 60)} h${(b - a) % 60 ? ` ${(b - a) % 60} min` : ""}` : `${b - a} min`}</span></div>)}
       {items.map((it) => { const a = mins(it.m[1]), b = mins(it.m[2]), isNext = it === next, past = isToday && b <= now, onNow = isToday && a <= now && b > now, mv = movedNote(S, it.x.code, it.mi);
         return (
-          <Link key={`${it.si}-${it.mi}`} className={`rail-b${isNext ? " next" : ""}${onNow ? " on-now" : ""}${past ? " past" : ""}${b - a < 100 ? " short" : ""}`} style={{ top: y(a), height: +((b - a) * K - 6).toFixed(1) }} to={`/class/${enc(it.x.code)}/${it.mi}`}>
+          <Link key={`${it.si}-${it.mi}`} className={`rail-b${isNext ? " next" : ""}${onNow ? " on-now" : ""}${past ? " past" : ""}${b - a < 100 ? " short" : ""}`} style={{ top: y(a), height: Math.max(28,+((b - a) * K - 6).toFixed(1)), left: `calc(52px + (100% - 52px) * ${lanes.get(it)!/ends.length})`, width: `calc((100% - 52px) / ${ends.length} - 4px)`, right:"auto", overflow:"hidden" }} to={`/class/${enc(it.x.code)}/${it.mi}`}>
             <span className="rb-main"><span className="rb-code">{it.x.code}{isNext ? " · next" : onNow ? " · now" : ""}</span>{mv && <span className="rb-moved">Moved from {mv.from} today</span>}<span className="rb-title">{it.x.title}</span><span className="rb-time">{range(it.m[1], it.m[2])}</span></span>
             <span className="rb-room">{it.m[3]}</span></Link>); })}
       {isToday && now >= s0 && now <= s1 && <div className="rail-now" style={{ top: y(now) }}><span>{fmtMin(now)}</span></div>}
@@ -361,7 +363,7 @@ function DayRail({ items, isToday, S, now }: { items: It[]; isToday: boolean; S:
   );
 }
 export function Schedule() {
-  const { S, set, demo, loading, accountError, reloadTimetable, email } = useWF(), [p] = useSearchParams(), nav = useNavigate();
+  const { S, set, demo, loading, accountError, reloadTimetable } = useWF(), [p] = useSearchParams(), nav = useNavigate();
   const { today, now } = useScheduleClock();
   const view = (p.get("view") as "today" | "week") || S.view;
   const requestedDay = Number(p.get("day") || S.weekDay || today);
@@ -380,9 +382,9 @@ export function Schedule() {
         {demo && p.get("saved") && <div className="note ok" role="status"><I n="check" /><span><b>Schedule saved.</b> {s.length} subjects · {total} weekly meetings.</span></div>}
         {loading && <p role="status">Loading your timetable…</p>}
         {accountError && <p role="alert">{accountError} <button onClick={()=>void reloadTimetable()}>Retry</button></p>}
-        {email && <p className="small">{email} · Synced with your account</p>}
+
         <div className="sc-head"><h1 className="h1">My schedule</h1><div className="seg seg-sm" role="tablist"><button role="tab" aria-selected={view === "today"} onClick={() => nav("/schedule?view=today", { replace: true })}>Today</button><button role="tab" aria-selected={view === "week"} onClick={() => nav(`/schedule?view=week&day=${d}`, { replace: true })}>Week</button></div></div>
-        {view === "week" && <div className="wk" role="tablist" aria-label="Week">{[1, 2, 3, 4, 5, 6, 7].map((k) => {
+        {view === "week" && <div className="wk" role="tablist" aria-label="Week">{(d === 7 || s.some(subject=>subject.m.some(m=>m[0]===7)) ? [1,2,3,4,5,6,7] : [1,2,3,4,5,6]).map((k) => {
           const ms: Meeting[] = []; s.forEach((x) => x.m.forEach((m) => { if (m[0] === k) ms.push(m); }));
           return (
             <button key={k} className={`wk-day${k === d ? " on" : ""}${k === today ? " today" : ""}`} role="tab" aria-selected={k === d} aria-label={`${day(k)}, ${ms.length} classes`} onClick={() => nav(`/schedule?view=week&day=${k}`, { replace: true })}>

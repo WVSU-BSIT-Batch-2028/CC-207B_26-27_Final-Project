@@ -99,7 +99,7 @@ describe("redesigned mode isolation", () => {
     ["/map/stops?pid=activity", "This process guide is unavailable."],
   ])("keeps Live %s off simulated data", async (path, message) => {
     await open(path, "live");
-    expect(screen.getByText(message)).toBeInTheDocument();
+    expect(await screen.findByText(message)).toBeInTheDocument();
     expect(screen.queryByText("Sample faculty records")).not.toBeInTheDocument();
   });
 

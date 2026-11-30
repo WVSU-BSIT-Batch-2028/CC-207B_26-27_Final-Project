@@ -1,3 +1,4 @@
+import {ProcessDetails} from "./wf/screens/Processes";
 /* WVSU WayFinder: routes for the redesigned app (design source: ~/Downloads/WayFinder-SVGs). */
 import { needsSetup } from "./wf/live/account";
 import { lazy, Suspense, useEffect, type ReactNode } from "react";
@@ -6,7 +7,7 @@ import { StoreProvider, useWF } from "./wf/core";
 import { Intro, Login, ProfileSetup, SigningIn, Welcome, WrongAccount } from "./wf/screens/Onboarding";
 import { Home, Klass, Lock, Manual, Notifications, PushHost, Reading, Review, Scan, Schedule } from "./wf/screens/Schedule";
 import { Blueprint, FloorView, MapHome, PinPicker, Place, RouteView, StartPicker, Stops } from "./wf/screens/Map";
-import { AskSheet, Directory, Office, Process } from "./wf/screens/Directory";
+import { AskSheet, Directory, Office } from "./wf/screens/Directory";
 import { FacultyProfile } from "./wf/screens/Faculty";
 import { LiveAskSheet } from "./wf/live/AskSheet";
 import type { AppMode } from "./config/mode";
@@ -61,7 +62,7 @@ function screenRoutes(demo: boolean) {
       <Route path="/directory" element={<Directory />} />
       <Route path="/directory/office/:id" element={<Office />} />
       <Route path="/directory/faculty/:id" element={<FacultyProfile />} />
-      <Route path="/directory/process/:id" element={<Process />} />
+      <Route path="/directory/process/:id" element={<ProcessDetails />} />
     </>
   );
 }

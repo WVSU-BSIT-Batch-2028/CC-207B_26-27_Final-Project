@@ -36,7 +36,7 @@ GoRouter buildWFRouter(WFState s, {String? initial}) {
     GoRoute(path: '/home', builder: (c, st) => _signed(c, HomeScreen(returning: q(st)['returning'] != null, first: q(st)['first'] != null))),
     GoRoute(path: '/notifications', builder: (c, __) => notifications(c, const NotificationsScreen())),
     GoRoute(path: '/lock', builder: (c, __) => notifications(c, const LockScreen())),
-    GoRoute(path: '/scan', builder: (c, st) => s.demo ? _signed(c, const ScanScreen()) : LiveTimetableImport(replace: q(st)['replace'] == '1')),
+    GoRoute(path: '/scan', builder: (c, st) => LiveTimetableImport(replace: q(st)['replace'] == '1')),
     GoRoute(path: '/scan/reading', builder: (c, __) => scan(c, const ReadingScreen())),
     GoRoute(path: '/scan/review', builder: (c, __) => scan(c, const ReviewScreen())),
     GoRoute(path: '/manual', builder: (c, __) => _signed(c, const ManualScreen())),
@@ -54,7 +54,7 @@ GoRouter buildWFRouter(WFState s, {String? initial}) {
     GoRoute(path: '/directory/office/:id', builder: (_, st) => OfficeScreen(id: st.pathParameters['id']!)),
     GoRoute(path: '/directory/faculty/:id', builder: (_, st) => FacultyProfileScreen(
       key: ValueKey(st.uri.toString()), id: st.pathParameters['id']!, query: q(st)['q'] ?? '')),
-    GoRoute(path: '/directory/process/:id', builder: (_, st) => s.demo ? ProcessScreen(id: st.pathParameters['id']!, step: int.tryParse(q(st)['step'] ?? '') ?? 0) : LiveProcessScreen(key: ValueKey(st.pathParameters['id']), id: st.pathParameters['id']!)),
+    GoRoute(path: '/directory/process/:id', builder: (_, st) => LiveProcessScreen(key: ValueKey(st.pathParameters['id']), id: st.pathParameters['id']!)),
   ]);
 }
 

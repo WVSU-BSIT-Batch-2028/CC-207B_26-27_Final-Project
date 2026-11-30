@@ -60,7 +60,7 @@ class _LiveProcessListState extends State<LiveProcessList> {
       final visible = matches.where((guide) => category == null || processCategory(guide) == category).toList();
       return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Row(children: [const Expanded(child: Text('Process guides', style: T.h2)), IconBtn(Icons.refresh, label: 'Refresh process guides', onTap: refresh)]),
-        Text('${all.length} published guides · Requirements and steps in one place', style: T.small),
+        Text('${all.length} ${repository!.isDemo ? 'sample' : 'published'} guides · Requirements and steps in one place', style: T.small),
         const SizedBox(height: 14),
         const NoteBox(Text('Choose a guide to check what to prepare and follow the steps. Confirm current deadlines and fees with the responsible office.'), icon: Ic.list),
         const SizedBox(height: 16),
@@ -89,7 +89,7 @@ class _LiveProcessListState extends State<LiveProcessList> {
               ]),
               if (guide.summary?.isNotEmpty == true) ...[const SizedBox(height: 10), Text(guide.summary!, maxLines: 3, overflow: TextOverflow.ellipsis, style: T.small)],
               const SizedBox(height: 12),
-              Wrap(spacing: 8, runSpacing: 8, children: [Tag('${guide.steps.length} steps', icon: Ic.list), Tag('${guide.documents.length} documents', icon: Icons.description_outlined), const Tag('Published', icon: Ic.check)]),
+              Wrap(spacing: 8, runSpacing: 8, children: [Tag('${guide.steps.length} steps', icon: Ic.list), Tag('${guide.documents.length} documents', icon: Icons.description_outlined), Tag(guide.isDemo ? 'Sample guide' : 'Published', icon: Ic.check)]),
             ]),
           )),
           const SizedBox(height: 8),

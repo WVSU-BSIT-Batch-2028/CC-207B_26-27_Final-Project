@@ -508,7 +508,7 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
                   child: const Center(child: Text('No classes scheduled for this day.', style: T.body)),
                 ),
             ],
-            if (!state.demo) ...[
+            ...[
               const SizedBox(height: 24),
               if (account != null && account.userId == null)
                 Row(children: [
@@ -527,7 +527,7 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
               const Center(child: LinkBtn('Add a class by hand', to: '/manual')),
               const SizedBox(height: 16),
             ],
-            if (state.demo) const Center(child: LinkBtn('Scan a new timetable', to: '/scan')),
+
           ],
         )),
       ]))),

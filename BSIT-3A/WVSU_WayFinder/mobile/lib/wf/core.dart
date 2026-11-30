@@ -19,6 +19,7 @@ import '../data/campus.dart' show CampusPaths, shortestPath;
 import '../data/faculty_repository.dart';
 import '../data/processes_repository.dart';
 import 'demo/schedule.dart';
+import 'demo/processes.dart';
 import 'services.dart';
 
 /* ---------- tokens ---------- */
@@ -253,7 +254,7 @@ class WFState extends ChangeNotifier {
     this.notifications = notifications ?? ClassNotifications();
     services = servicesFor(mode);
     faculty = facultyRepository ?? services.faculty;
-    processes = processesRepository ?? services.processes;
+    processes = processesRepository ?? services.processes ?? (demo ? BundledProcessRepository(data.processes) : null);
     now = data.todayMinutes;
     weekDay = todayDay;
     _restore();

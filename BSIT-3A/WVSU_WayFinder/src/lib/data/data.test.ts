@@ -140,7 +140,7 @@ describe("processes and campus paths live queries", () => {
     const { listProcesses } = await load();
     const r = await listProcesses("");
     const url = decodeURIComponent(fetchMock.mock.calls[0][0] as string);
-    expect(url).toContain("/rest/v1/processes?select=id,name,summary,before_you_start,process_requirements(");
+    expect(url).toContain("/rest/v1/processes?select=id,name,summary,before_you_start,source,process_requirements(");
     expect(url).toContain("is_published=eq.true&status=eq.verified");
     expect(r.data[0].requirements.map((x) => x.text)).toEqual(["A", "B"]);
     expect(r.data[0].steps.map((x) => x.title)).toEqual(["Registrar", "Cashier"]);

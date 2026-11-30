@@ -62,6 +62,7 @@ export interface Faculty {
 export interface ProcessRequirement { position: number; kind: "document" | "note"; text: string }
 export interface ProcessStep { position: number; officePlaceId?: string; title: string; action: string }
 export interface ProcessGuide {
+  source?: string;
   id: string;
   name: string;
   summary?: string;

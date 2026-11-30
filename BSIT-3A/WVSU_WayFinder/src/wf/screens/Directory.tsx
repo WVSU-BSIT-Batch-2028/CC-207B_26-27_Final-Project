@@ -1,3 +1,4 @@
+import {ProcessList} from "./Processes";
 /* 26–32: Directory page, office page, process page, Ask WayFinder. */
 import { type FormEvent, type ReactNode } from "react";
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
@@ -71,8 +72,7 @@ export function Directory() {
     </> : noResults("office");
   }
   if (tab === "rooms") content = <RoomsTab rooms={BUNDLED_ROOMS} q={raw.trim()} none={() => noResults("room")} />;
-  if (tab === "processes") { const list = processes.filter(([, pr]) => !q || [pr.title, ...pr.keywords].join(" ").toLowerCase().includes(q));
-    content = <div className="stack gap-12">{list.length ? list.map(([id, pr]) => <ProcCard key={id} id={id} pr={pr} />) : noResults("process")}</div>; }
+  if (tab === "processes") content = <ProcessList query={raw.trim()}/>;
   if (tab === "buildings") {
     const rows = (Object.entries(W.places) as [string, any][]).filter(([, pl]) => !q || [pl.name, ...(pl.aka || [])].join(" ").toLowerCase().includes(q));
     rows.sort((a, b) => (+!!b[1].photo - +!!a[1].photo) || (+((b[1].blueprints || []).length > 0) - +((a[1].blueprints || []).length > 0)) || a[1].name.localeCompare(b[1].name));
