@@ -29,7 +29,7 @@ beforeAll(async () => {
     grant usage on schema storage to authenticated; grant all on storage.objects to authenticated; grant usage, select on all sequences in schema storage to authenticated;
     insert into auth.users values ('${A}'), ('${B}');
   `);
-  for (const f of ["0001_places.sql", "0002_faculty.sql", "0003_schedule.sql", "0004_processes.sql", "0005_campus_paths.sql", "0006_building_features.sql", "0007_rooms_on_blueprints.sql", "0012_student_timetable.sql", "0013_manage_student_timetable.sql"]) await db.exec(sql(f));
+  for (const f of ["0001_places.sql", "0002_faculty.sql", "0003_schedule.sql", "0004_processes.sql", "0005_campus_paths.sql", "0006_building_features.sql", "0007_rooms_on_blueprints.sql", "0012_student_timetable.sql", "0014_manage_student_timetable.sql"]) await db.exec(sql(f));
   await db.exec(`grant select on public.places to anon, authenticated;`);
   await db.exec(`
     insert into places (id, kind, name, status, source, verified_by, verified_at) values ('office-reg', 'office', 'Registrar', 'verified', 's', 'v', now());
@@ -48,14 +48,15 @@ async function as<T>(role: string, uid: string | null, q: string) {
   try { return (await db.query<T>(q)).rows; } finally { await db.exec("reset role"); }
 }
 
-it("keeps canonical migration versions unique and installs the timetable before guarded places", () => {
+it("keeps canonical migration versions unique and orders timetable management after guarded places", () => {
   const files = readdirSync("supabase/migrations").filter(file => file.endsWith(".sql")).sort();
   const versions = files.map(file => file.split("_", 1)[0]);
   expect(new Set(versions).size).toBe(files.length);
-  expect(files.filter(file => /^(0011|0012|0013)_/.test(file))).toEqual([
+  expect(files.filter(file => /^(0011|0012|0013|0014)_/.test(file))).toEqual([
     "0011_wayfinder_faculty_admin.sql",
     "0012_student_timetable.sql",
     "0013_wayfinder_place_admin.sql",
+    "0014_manage_student_timetable.sql",
   ]);
 });
 
@@ -87,6 +88,25 @@ describe("building features (map polygons → places)", () => {
 });
 
 describe("private schedules", () => {
+  it("exposes only the production timetable management signatures to authenticated callers", async () => {
+    const { rows } = await db.query(`
+      select proname, proargnames, oidvectortypes(proargtypes) as arguments, prorettype::regtype::text as returns,
+        pronargdefaults, proconfig, prosecdef,
+        has_function_privilege('anon', oid, 'execute') as anon_execute,
+        has_function_privilege('authenticated', oid, 'execute') as authenticated_execute
+      from pg_proc where pronamespace = 'public'::regnamespace
+        and proname in ('edit_timetable_class', 'replace_student_timetable')
+      order by proname
+    `);
+    const permissions = { proconfig: ['search_path=""'], prosecdef: false, anon_execute: false, authenticated_execute: true };
+    expect(rows).toEqual([
+      { ...permissions, proname: "edit_timetable_class", arguments: "uuid, uuid[], uuid, text, text, text, boolean", returns: "void", pronargdefaults: 2,
+        proargnames: ["expected_user", "meeting_ids", "target_meeting", "new_subject", "new_room", "new_professor", "change_professor"] },
+      { ...permissions, proname: "replace_student_timetable", arguments: "uuid, uuid, text, jsonb", returns: "integer", pronargdefaults: 0,
+        proargnames: ["expected_user", "import_upload", "original_path", "meetings"] },
+    ]);
+  });
+
   it("imports a private PDF timetable once and lets only its owner edit its professor", async () => {
     const upload = "824fd658-f924-4a16-acc1-61751e897141";
     const first = "824fd658-f924-4a16-acc1-61751e897142";
@@ -147,34 +167,89 @@ describe("private schedules", () => {
     const first = "924fd658-f924-4a16-acc1-61751e897142";
     const second = "924fd658-f924-4a16-acc1-61751e897143";
     const replacement = "924fd658-f924-4a16-acc1-61751e897144";
+    const other = "924fd658-f924-4a16-acc1-61751e897145";
+    const upload = "924fd658-f924-4a16-acc1-61751e897146";
     await as("authenticated", A, `
-      insert into class_sessions (id, subject, weekday, start_time, end_time, room_code_raw)
-      values ('${first}', 'IT 102 Networks', 1, '10:00', '11:00', 'ICT 103'),
-             ('${second}', 'IT 102 Networks', 2, '10:00', '11:00', 'ICT 104')
+      insert into class_sessions (id, subject, weekday, start_time, end_time, room_code_raw, room_place_id, professor_name)
+      values ('${first}', 'IT 102 Networks', 1, '10:00', '11:00', 'ICT 103', 'bldg-lib', 'Prof One'),
+             ('${second}', 'IT 102 Networks', 2, '10:00', '11:00', 'ICT 104', 'bldg-lib', 'Prof Two')
     `);
-    const edit = (owner: string) => `select public.edit_timetable_class(
-      '${owner}', array['${first}', '${second}']::uuid[], '${first}', 'IT 102 Network Design', 'ICT 107'
-    )`;
-    await expect(as("authenticated", B, edit(B))).rejects.toThrow(/schedule changed/);
+    await as("authenticated", B, `
+      insert into class_sessions (id, subject, weekday, start_time, end_time, room_code_raw, professor_name)
+      values ('${other}', 'Other timetable', 1, '10:00', '11:00', 'QH 2', 'Prof Other')
+    `);
+    const rows = (owner: string) => as("authenticated", owner, "select * from class_sessions order by id");
+    const before = await rows(A);
+    const otherBefore = await rows(B);
+    const edit = (owner: string, ids = `array['${first}', '${second}']::uuid[]`, target = first, extra = "") =>
+      `select public.edit_timetable_class(expected_user => '${owner}', meeting_ids => ${ids},
+        target_meeting => '${target}', new_subject => ' IT 102 Network Design ', new_room => ' ICT 107 '${extra})`;
+    await expect(as("anon", null, edit(A))).rejects.toThrow(/permission denied/);
+    await expect(as("authenticated", B, edit(A))).rejects.toThrow(/same account/);
+    await expect(as("authenticated", B, edit(B))).rejects.toThrow(/timetable changed/);
+    await expect(as("authenticated", A, edit(A, `array['${first}', '${other}']::uuid[]`, other,
+      ", new_professor => 'Wrong', change_professor => true"))).rejects.toThrow(/timetable changed/);
+    await expect(as("authenticated", A, edit(A, `array['${first}', null]::uuid[]`, second))).rejects.toThrow(/timetable changed/);
+    expect(await rows(A)).toEqual(before);
+    expect(await rows(B)).toEqual(otherBefore);
     await as("authenticated", A, edit(A));
-    const rows = () => as("authenticated", A, `
-      select subject, room_code_raw from class_sessions where id in ('${first}', '${second}') order by id
+    const selectedRows = () => as("authenticated", A, `
+      select subject, room_code_raw, room_place_id, professor_name
+      from class_sessions where id in ('${first}', '${second}') order by id
     `);
     const edited = [
-      { subject: "IT 102 Network Design", room_code_raw: "ICT 107" },
-      { subject: "IT 102 Network Design", room_code_raw: "ICT 104" },
+      { subject: "IT 102 Network Design", room_code_raw: "ICT 107", room_place_id: null, professor_name: "Prof One" },
+      { subject: "IT 102 Network Design", room_code_raw: "ICT 104", room_place_id: "bldg-lib", professor_name: "Prof Two" },
     ];
-    expect(await rows()).toEqual(edited);
-    const replace = (owner: string, meetings: unknown[]) =>
-      `select public.replace_student_timetable('${owner}', null, null, '${JSON.stringify(meetings)}') as added`;
+    expect(await selectedRows()).toEqual(edited);
+    await as("authenticated", A, edit(A, undefined, first, ", new_professor => ' Prof Updated ', change_professor => true"));
+    expect(await selectedRows()).toEqual(edited.map(row => ({ ...row, professor_name: "Prof Updated" })));
+    await as("authenticated", A, edit(A, undefined, first, ", new_professor => null, change_professor => true"));
+    expect(await selectedRows()).toEqual(edited.map(row => ({ ...row, professor_name: null })));
+    const saved = await rows(A);
+    const replace = (owner: string, meetings: unknown, original = false) =>
+      `select public.replace_student_timetable(expected_user => '${owner}', import_upload => ${original ? `'${upload}'` : "null"},
+        original_path => ${original ? `'${owner}/${upload}.pdf'` : "null"}, meetings => '${JSON.stringify(meetings)}') as added`;
     await expect(as("authenticated", A, replace(A, []))).rejects.toThrow(/between 1 and 500/);
-    expect(await rows()).toEqual(edited);
-    const otherBefore = await as("authenticated", B, "select id from class_sessions order by id");
+    await expect(as("authenticated", A, replace(A, { weekday: 4 }))).rejects.toThrow(/between 1 and 500|non-array/);
     const valid = [{ id: replacement, subject: "New class", weekday: 4, start_time: "08:00", end_time: "09:00", room_code_raw: "QH 1" }];
+    await expect(as("authenticated", A, replace(A, [...valid, { ...valid[0], id: upload, end_time: "07:00" }], true)))
+      .rejects.toThrow(/check/);
+    expect(await as("authenticated", A, `select id from schedule_uploads where id = '${upload}'`)).toEqual([]);
+    await expect(as("anon", null, replace(A, valid))).rejects.toThrow(/permission denied/);
     await expect(as("authenticated", B, replace(A, valid))).rejects.toThrow(/same account/);
+    expect(await rows(A)).toEqual(saved);
+    expect(await rows(B)).toEqual(otherBefore);
     expect(await as("authenticated", A, replace(A, valid))).toEqual([{ added: 1 }]);
     expect(await as("authenticated", A, "select id from class_sessions")).toEqual([{ id: replacement }]);
-    expect(await as("authenticated", B, "select id from class_sessions order by id")).toEqual(otherBefore);
+    expect(await rows(B)).toEqual(otherBefore);
+  });
+
+  it("restores the previous timetable when the delegated import returns zero", async () => {
+    await as("authenticated", A, `insert into class_sessions (subject, weekday, start_time, end_time, room_code_raw)
+      values ('Keep this class', 1, '11:00', '12:00', 'QH 1')`);
+    const rows = () => as("authenticated", A, "select * from class_sessions order by id");
+    const previous = await rows();
+    expect(previous.length).toBeGreaterThan(0);
+    const { rows: [saved] } = await db.query<{ definition: string }>(`
+      select pg_get_functiondef('public.import_student_timetable(uuid, uuid, text, jsonb)'::regprocedure) as definition
+    `);
+    // The normal importer inserts at least one valid meeting after deletion. Inject its zero-result path locally.
+    try {
+      await db.exec(`
+        create or replace function public.import_student_timetable(
+          expected_user uuid, import_upload uuid, original_path text, meetings jsonb
+        ) returns integer language sql security invoker set search_path = ''
+        as $$ select case when exists (select 1 from public.class_sessions where user_id = expected_user)
+                          then -1 else 0 end $$;
+      `);
+      await expect(as("authenticated", A, `select public.replace_student_timetable('${A}', null, null,
+        '[{"id":"924fd658-f924-4a16-acc1-61751e897147","subject":"New class","weekday":4,"start_time":"08:00","end_time":"09:00","room_code_raw":"QH 1"}]')`))
+        .rejects.toThrow(/No classes were saved/);
+      expect(await rows()).toEqual(previous);
+    } finally {
+      await db.exec(saved.definition);
+    }
   });
 
   it("0007: room spots are fractions of the image, readable only when verified; prefixes are upper-case letters", async () => {

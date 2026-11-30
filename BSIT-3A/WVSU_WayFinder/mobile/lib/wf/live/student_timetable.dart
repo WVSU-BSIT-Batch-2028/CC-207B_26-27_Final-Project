@@ -92,9 +92,9 @@ class StudentTimetable {
     await _client.rpc<void>('edit_timetable_class', params: {
       'expected_user': owner,
       'meeting_ids': meetingIds,
-      'room_meeting': roomMeeting,
-      'description': subject,
-      'classroom': classroom,
+      'target_meeting': roomMeeting,
+      'new_subject': subject,
+      'new_room': classroom,
     });
   }
 
