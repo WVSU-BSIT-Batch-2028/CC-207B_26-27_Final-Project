@@ -20,13 +20,22 @@ class InMemoryAuthRepository implements AuthRepository {
 
   final VehicleRepository _vehicles;
   final Map<String, SampleAccount> _accounts = {};
+
   AppUser? _current;
 
   @override
   AppUser? get currentUser => _current;
 
   Future<void> _wait() async {
-    if (latency > Duration.zero) await Future<void>.delayed(latency);
+    if (latency > Duration.zero) {
+      await Future<void>.delayed(latency);
+    }
+  }
+
+  @override
+  Future<AppUser?> restoreSession() async {
+    await _wait();
+    return _current;
   }
 
   @override
@@ -35,10 +44,13 @@ class InMemoryAuthRepository implements AuthRepository {
     required String password,
   }) async {
     await _wait();
+
     final account = _accounts[email.trim().toLowerCase()];
+
     if (account == null || account.password != password) {
       throw const AuthException('Incorrect email or password.');
     }
+
     _current = account.user;
     return account.user;
   }
@@ -54,29 +66,43 @@ class InMemoryAuthRepository implements AuthRepository {
     await _wait();
 
     final emailKey = email.trim().toLowerCase();
+
     if (_accounts.containsKey(emailKey)) {
-      throw const AuthException('An account with this email already exists.');
+      throw const AuthException(
+        'An account with this email already exists.',
+      );
     }
 
     final pass = parsePassNumber(passNumber);
+
     if (pass == null) {
       throw const AuthException('Enter a valid pass number.');
     }
 
     final record = await _vehicles.findByPassNumber(pass);
+
     if (record == null) {
-      throw const AuthException('No vehicle was found for that pass number.');
+      throw const AuthException(
+        'No vehicle was found for that pass number.',
+      );
     }
+
     if (normalizePlate(record.vehicle.plateNumber) !=
         normalizePlate(plateNumber)) {
-      throw const AuthException('The plate number does not match that pass.');
+      throw const AuthException(
+        'The plate number does not match that pass.',
+      );
     }
 
     final driverId = record.driver.id;
+
     final alreadyLinked =
         _accounts.values.any((a) => a.user.driverId == driverId);
+
     if (alreadyLinked) {
-      throw const AuthException('This vehicle already has an account.');
+      throw const AuthException(
+        'This vehicle already has an account.',
+      );
     }
 
     final user = AppUser(
@@ -86,8 +112,14 @@ class InMemoryAuthRepository implements AuthRepository {
       role: UserRole.driver,
       driverId: driverId,
     );
-    _accounts[emailKey] = SampleAccount(password: password, user: user);
+
+    _accounts[emailKey] = SampleAccount(
+      password: password,
+      user: user,
+    );
+
     _current = user;
+
     return user;
   }
 

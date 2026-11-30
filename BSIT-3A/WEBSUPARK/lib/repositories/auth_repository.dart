@@ -13,7 +13,15 @@ abstract class AuthRepository {
   /// The signed-in user, or null.
   AppUser? get currentUser;
 
-  Future<AppUser> signIn({required String email, required String password});
+  /// Restores an existing authenticated session.
+  ///
+  /// Returns null when there is no active session.
+  Future<AppUser?> restoreSession();
+
+  Future<AppUser> signIn({
+    required String email,
+    required String password,
+  });
 
   Future<AppUser> signUpDriver({
     required String fullName,

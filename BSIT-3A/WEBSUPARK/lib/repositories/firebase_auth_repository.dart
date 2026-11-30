@@ -1,5 +1,5 @@
-import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:websupark/models/app_user.dart';
 import 'package:websupark/repositories/auth_repository.dart';
 
@@ -18,6 +18,81 @@ class FirebaseAuthRepository implements AuthRepository {
   @override
   AppUser? get currentUser => _current;
 
+  Future<AppUser> _loadUserProfile(
+    User firebaseUser, {
+    String? fallbackEmail,
+  }) async {
+    final profile = await _firestore
+        .collection('users')
+        .doc(firebaseUser.uid)
+        .get();
+
+    if (!profile.exists || profile.data() == null) {
+      throw const AuthException(
+        'Your account profile was not found. Please contact the administrator.',
+      );
+    }
+
+    final data = profile.data()!;
+
+    final role = switch (data['role']) {
+      'driver' => UserRole.driver,
+      'guard' => UserRole.guard,
+      'headSecurity' => UserRole.headSecurity,
+      _ => null,
+    };
+
+    if (role == null) {
+      throw const AuthException(
+        'Your account has an invalid role. Please contact the administrator.',
+      );
+    }
+
+    final user = AppUser(
+      id: firebaseUser.uid,
+      email: firebaseUser.email ??
+          fallbackEmail ??
+          '',
+      fullName: data['fullName'] as String? ?? '',
+      role: role,
+      driverId: data['driverId'] as String?,
+      assignedUnit: data['assignedUnit'] as String?,
+      dutyStart: data['dutyStart'] as String?,
+      dutyEnd: data['dutyEnd'] as String?,
+    );
+
+    _current = user;
+
+    return user;
+  }
+
+  @override
+  Future<AppUser?> restoreSession() async {
+    try {
+      // Wait until Firebase finishes restoring its authentication state.
+      await _auth.authStateChanges().first;
+
+      final firebaseUser = _auth.currentUser;
+
+      if (firebaseUser == null) {
+        _current = null;
+        return null;
+      }
+
+      return await _loadUserProfile(firebaseUser);
+    } on AuthException {
+      rethrow;
+    } on FirebaseException {
+      throw const AuthException(
+        'Unable to restore your account information. Please check your connection and try again.',
+      );
+    } catch (_) {
+      throw const AuthException(
+        'Something went wrong while restoring your session. Please try again.',
+      );
+    }
+  }
+
   @override
   Future<AppUser> signIn({
     required String email,
@@ -32,52 +107,18 @@ class FirebaseAuthRepository implements AuthRepository {
       final firebaseUser = credential.user;
 
       if (firebaseUser == null) {
-        throw const AuthException('Unable to sign in. Please try again.');
-      }
-
-      final profile = await _firestore
-          .collection('users')
-          .doc(firebaseUser.uid)
-          .get();
-
-      if (!profile.exists) {
-        await _auth.signOut();
         throw const AuthException(
-          'Your account profile was not found. Please contact the administrator.',
+          'Unable to sign in. Please try again.',
         );
       }
 
-      final data = profile.data()!;
-      final roleValue = data['role'];
-
-      final role = switch (roleValue) {
-        'driver' => UserRole.driver,
-        'guard' => UserRole.guard,
-        'headSecurity' => UserRole.headSecurity,
-        _ => null,
-      };
-
-      if (role == null) {
-        await _auth.signOut();
-        throw const AuthException(
-          'Your account has an invalid role. Please contact the administrator.',
-        );
-      }
-
-      final user = AppUser(
-        id: firebaseUser.uid,
-        email: firebaseUser.email ?? email.trim(),
-        fullName: data['fullName'] as String? ?? '',
-        role: role,
-        driverId: data['driverId'] as String?,
-        assignedUnit: data['assignedUnit'] as String?,
-        dutyStart: data['dutyStart'] as String?,
-        dutyEnd: data['dutyEnd'] as String?,
+      return await _loadUserProfile(
+        firebaseUser,
+        fallbackEmail: email.trim(),
       );
-
-      _current = user;
-      return user;
     } on AuthException {
+      await _auth.signOut();
+      _current = null;
       rethrow;
     } on FirebaseAuthException catch (e) {
       throw AuthException(switch (e.code) {
@@ -92,11 +133,15 @@ class FirebaseAuthRepository implements AuthRepository {
       });
     } on FirebaseException {
       await _auth.signOut();
+      _current = null;
+
       throw const AuthException(
         'Unable to load your account profile. Please try again later.',
       );
     } catch (_) {
       await _auth.signOut();
+      _current = null;
+
       throw const AuthException(
         'Something went wrong while signing in. Please try again.',
       );

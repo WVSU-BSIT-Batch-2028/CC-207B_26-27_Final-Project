@@ -10,9 +10,27 @@ import 'package:websupark/screens/head_security/head_navigation.dart';
 import 'package:websupark/screens/head_security/head_notifications.dart';
 import 'package:websupark/services/app_services.dart';
 import 'package:websupark/theme/app_colors.dart';
+import 'package:websupark/widgets/websupark_logo.dart';
 
 /// Path of the logo file (declared under `assets:` in pubspec.yaml).
 const String kLogoAsset = 'assets/images/websupark_logo.png';
+const Color _headSidebarColor = Color(0xFF173F5B);
+
+class _HeadTab {
+  const _HeadTab(this.icon, this.label);
+
+  final IconData icon;
+  final String label;
+}
+
+const List<_HeadTab> _headTabs = [
+  _HeadTab(Icons.dashboard_outlined, 'Central Overview'),
+  _HeadTab(Icons.directions_car_outlined, 'Vehicle Lists'),
+  _HeadTab(Icons.map_outlined, 'Parking Monitoring'),
+  _HeadTab(Icons.warning_amber_outlined, 'Violation Management'),
+  _HeadTab(Icons.schedule, 'Yellow Pass Monitoring'),
+  _HeadTab(Icons.local_shipping_outlined, 'Outside Vehicles'),
+];
 
 /// Frame of the head-security interface: a dark sidebar on the left
 /// and the selected page on the right (desktop layout).
@@ -69,7 +87,7 @@ class _HeadShellState extends State<HeadShell> {
     return Scaffold(
       body: LayoutBuilder(
         builder: (context, constraints) {
-          final compact = constraints.maxWidth < 900;
+          final compact = constraints.maxWidth < 720;
           final shortScreen = constraints.maxHeight < 650;
 
           return ListenableBuilder(
@@ -79,70 +97,63 @@ class _HeadShellState extends State<HeadShell> {
 
               return Row(
                 children: [
-                  NavigationRail(
-                    extended: !compact,
-                    minExtendedWidth: 260,
-                    minWidth: compact ? 56 : 72,
-                    backgroundColor: AppColors.sidebar,
-                    indicatorColor: AppColors.action,
-                    indicatorShape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    selectedIndex: _index,
-                    onDestinationSelected: (i) => setState(() => _index = i),
-                    selectedIconTheme: const IconThemeData(color: Colors.white),
-                    unselectedIconTheme: const IconThemeData(
-                      color: Colors.white70,
-                    ),
-                    selectedLabelTextStyle: const TextStyle(
-                      color: Colors.white,
-                      fontWeight: FontWeight.w600,
-                    ),
-                    unselectedLabelTextStyle: const TextStyle(
-                      color: Colors.white70,
-                    ),
-                    leading: compact
-                        ? Padding(
-                            padding: const EdgeInsets.fromLTRB(8, 24, 8, 16),
-                            child: Image.asset(kLogoAsset, width: 40),
-                          )
-                        : shortScreen
-                        ? null
-                        : const _SidebarHeader(),
-                    trailing: compact
-                        ? const _LogoutIconButton()
-                        : _SidebarUser(dense: shortScreen),
-                    trailingAtBottom: true,
-                    destinations: [
-                      NavigationRailDestination(
-                        icon: _icon(Icons.dashboard_outlined),
-                        label: const Text('Central Overview'),
-                      ),
-                      NavigationRailDestination(
-                        icon: _icon(Icons.directions_car_outlined),
-                        label: const Text('Vehicle Lists'),
-                      ),
-                      NavigationRailDestination(
-                        icon: _icon(Icons.map_outlined),
-                        label: const Text('Parking Monitoring'),
-                      ),
-                      NavigationRailDestination(
-                        icon: _icon(
-                          Icons.warning_amber_outlined,
-                          badge: openCount,
-                        ),
-                        label: const Text('Violation Management'),
-                      ),
-                      NavigationRailDestination(
-                        icon: _icon(Icons.schedule),
-                        label: const Text('Yellow Pass Monitoring'),
-                      ),
-                      NavigationRailDestination(
-                        icon: _icon(Icons.local_shipping_outlined),
-                        label: const Text('Outside Vehicles'),
-                      ),
-                    ],
-                  ),
+                  compact
+                      ? NavigationRail(
+                          extended: !compact,
+                          minExtendedWidth: 260,
+                          minWidth: compact ? 56 : 72,
+                          backgroundColor: _headSidebarColor,
+                          indicatorColor: AppColors.action,
+                          indicatorShape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          selectedIndex: _index,
+                          onDestinationSelected: (i) =>
+                              setState(() => _index = i),
+                          selectedIconTheme: const IconThemeData(
+                            color: Colors.white,
+                          ),
+                          unselectedIconTheme: const IconThemeData(
+                            color: Colors.white70,
+                          ),
+                          selectedLabelTextStyle: const TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.w600,
+                          ),
+                          unselectedLabelTextStyle: const TextStyle(
+                            color: Colors.white70,
+                          ),
+                          leading: compact
+                              ? Padding(
+                                  padding: const EdgeInsets.fromLTRB(
+                                    8,
+                                    24,
+                                    8,
+                                    16,
+                                  ),
+                                  child: Image.asset(kLogoAsset, width: 40),
+                                )
+                              : shortScreen
+                              ? null
+                              : const _SidebarHeader(),
+                          trailing: compact
+                              ? const _LogoutIconButton()
+                              : _SidebarUser(dense: shortScreen),
+                          trailingAtBottom: true,
+                          destinations: [
+                            for (final tab in _headTabs)
+                              NavigationRailDestination(
+                                icon: _icon(
+                                  tab.icon,
+                                  badge: tab.label == 'Violation Management'
+                                      ? openCount
+                                      : 0,
+                                ),
+                                label: Text(tab.label),
+                              ),
+                          ],
+                        )
+                      : _buildWideSidebar(openCount, shortScreen),
                   Expanded(
                     child: IndexedStack(index: _index, children: _pages),
                   ),
@@ -151,6 +162,81 @@ class _HeadShellState extends State<HeadShell> {
             },
           );
         },
+      ),
+    );
+  }
+
+  Widget _buildWideSidebar(int openCount, bool shortScreen) {
+    return Container(
+      width: 240,
+      color: _headSidebarColor,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const _SidebarHeader(),
+          const Padding(
+            padding: EdgeInsets.symmetric(horizontal: 20),
+            child: Text(
+              'MENU',
+              style: TextStyle(
+                color: Colors.white60,
+                fontSize: 10,
+                fontWeight: FontWeight.w600,
+                letterSpacing: 1.2,
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
+          for (var i = 0; i < _headTabs.length; i++)
+            _buildDesktopNavItem(i, openCount),
+          const Spacer(),
+          _SidebarUser(dense: shortScreen),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildDesktopNavItem(int index, int openCount) {
+    final tab = _headTabs[index];
+    final selected = _index == index;
+    final badge = index == 3 ? openCount : 0;
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+      child: Material(
+        color: selected ? const Color(0xFF285C7D) : Colors.transparent,
+        borderRadius: BorderRadius.circular(9),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(9),
+          onTap: () => setState(() => _index = index),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            child: Row(
+              children: [
+                IconTheme(
+                  data: IconThemeData(
+                    color: selected ? Colors.white : Colors.white70,
+                  ),
+                  child: _icon(tab.icon, badge: badge),
+                ),
+                const SizedBox(width: 13),
+                Expanded(
+                  child: Text(
+                    tab.label,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: selected ? Colors.white : Colors.white70,
+                      fontSize: 13,
+                      fontWeight: selected
+                          ? FontWeight.w600
+                          : FontWeight.normal,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }
@@ -261,35 +347,38 @@ class _SidebarHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return SizedBox(
-      width: 260,
+      width: 240,
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 24, 16, 8),
+        padding: const EdgeInsets.fromLTRB(20, 20, 16, 28),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // Logo first, then the WEBSUPARK name.
             Row(
               children: [
-                Image.asset(kLogoAsset, height: 38),
-                const SizedBox(width: 10),
-                const Text(
-                  'WEBSUPARK',
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: 15,
-                    fontWeight: FontWeight.bold,
+                const WebsuParkLogo(size: 44),
+                const SizedBox(width: 12),
+                const Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'WebsuPark',
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 17,
+                          fontWeight: FontWeight.bold,
+                          letterSpacing: 0.3,
+                        ),
+                      ),
+                      SizedBox(height: 3),
+                      Text(
+                        'Parking Management',
+                        style: TextStyle(color: Colors.white70, fontSize: 10),
+                      ),
+                    ],
                   ),
                 ),
               ],
-            ),
-            const SizedBox(height: 20),
-            const Text(
-              'OPERATIONS',
-              style: TextStyle(
-                color: Colors.white54,
-                fontSize: 10.5,
-                letterSpacing: 0.8,
-              ),
             ),
           ],
         ),
@@ -317,7 +406,7 @@ class _SidebarUser extends StatelessWidget {
     final name = (fullName == null || fullName.isEmpty) ? 'Alfaro' : fullName;
 
     return SizedBox(
-      width: 260,
+      width: 240,
       child: Padding(
         padding: EdgeInsets.fromLTRB(16, 16, 16, dense ? 12 : 24),
         child: Column(

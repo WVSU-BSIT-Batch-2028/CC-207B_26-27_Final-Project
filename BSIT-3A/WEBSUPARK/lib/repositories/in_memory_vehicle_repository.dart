@@ -19,7 +19,6 @@ class InMemoryVehicleRepository implements VehicleRepository {
           for (final p in passes ?? sampleVehiclePasses) p.passNumber: p,
         };
 
-  /// Artificial delay, so loading states can be seen during development.
   final Duration latency;
 
   final Map<String, Driver> _drivers;
@@ -30,14 +29,85 @@ class InMemoryVehicleRepository implements VehicleRepository {
   Future<VehicleRecord?> findByPassNumber(String passNumber) async {
     if (latency > Duration.zero) await Future<void>.delayed(latency);
 
-    // "s-921", "S 921" and "S921" all find the same pass.
     final pass = _passesByNumber[normalizePassNumber(passNumber)];
     if (pass == null) return null;
+
     final vehicle = _vehicles[pass.vehicleId];
     if (vehicle == null) return null;
+
     final driver = _drivers[vehicle.driverId];
     if (driver == null) return null;
 
     return VehicleRecord(driver: driver, vehicle: vehicle, pass: pass);
   }
+
+  @override
+  Future<VehicleRecord?> findByDriverId(String driverId) async {
+    if (latency > Duration.zero) await Future<void>.delayed(latency);
+
+    final driver = _drivers[driverId];
+    if (driver == null) return null;
+
+    final vehicle = _vehicles.values
+        .where((vehicle) => vehicle.driverId == driverId)
+        .firstOrNull;
+
+    if (vehicle == null) return null;
+
+    final pass = _passesByNumber.values
+        .where((pass) => pass.vehicleId == vehicle.id)
+        .firstOrNull;
+
+    if (pass == null) return null;
+
+    return VehicleRecord(driver: driver, vehicle: vehicle, pass: pass);
+  }
+
+    @override
+  Future<void> updateDriverMobileNumber({
+    required String driverId,
+    required String mobileNumber,
+  }) async {
+    if (latency > Duration.zero) {
+      await Future<void>.delayed(latency);
+    }
+
+    final driver = _drivers[driverId];
+
+    if (driver == null) {
+      throw Exception('Driver record not found.');
+    }
+
+    _drivers[driverId] = Driver(
+      id: driver.id,
+      fullName: driver.fullName,
+      mobileNumber: mobileNumber,
+      isSample: driver.isSample,
+    );
+  }
+
+  @override
+  Future<void> updateVehicleColor({
+    required String vehicleId,
+    required String color,
+  }) async {
+    if (latency > Duration.zero) {
+      await Future<void>.delayed(latency);
+    }
+
+    final vehicle = _vehicles[vehicleId];
+
+    if (vehicle == null) {
+      throw Exception('Vehicle record not found.');
+    }
+
+    _vehicles[vehicleId] = Vehicle(
+      id: vehicle.id,
+      plateNumber: vehicle.plateNumber,
+      makeModel: vehicle.makeModel,
+      color: color,
+      driverId: vehicle.driverId,
+    );
+  }
+
 }
