@@ -22,12 +22,14 @@ class ImportScheduleScreen extends StatefulWidget {
     this.saveClasses,
     this.knowsRoom,
     this.savesToAccount = false,
+    this.replacesTimetable = false,
   });
   final ScheduleDocumentStore? documents;
   final Future<int?> Function(List<ClassSession>, ScheduleDocument?)?
   saveClasses;
   final bool Function(String)? knowsRoom;
   final bool savesToAccount;
+  final bool replacesTimetable;
   final String? uploadId;
 
   /// Supplies extracted rows without opening a native picker in widget tests.
@@ -323,6 +325,20 @@ class _ImportScheduleScreenState extends State<ImportScheduleScreen> {
       );
       return;
     }
+    if (widget.replacesTimetable) {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (dialog) => AlertDialog(
+          title: const Text('Replace your timetable?'),
+          content: const Text('The reviewed classes will replace all classes currently in My Schedule.'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(dialog, false), child: const Text('Cancel')),
+            FilledButton(onPressed: () => Navigator.pop(dialog, true), child: const Text('Replace timetable')),
+          ],
+        ),
+      );
+      if (confirmed != true || !mounted) return;
+    }
     final scope = _usesLiveTimetable ? null : AppScope.of(context);
     setState(() {
       _busy = true;
@@ -461,7 +477,7 @@ class _ImportScheduleScreenState extends State<ImportScheduleScreen> {
                     ),
                   ),
                   Text(
-                    _usesLiveTimetable ? 'Import timetable' : 'Add my Schedule',
+                    widget.replacesTimetable ? 'Replace timetable' : _usesLiveTimetable ? 'Import timetable' : 'Add my Schedule',
                     style: const TextStyle(
                       fontSize: 24,
                       fontWeight: FontWeight.w800,
@@ -540,20 +556,51 @@ class _ImportScheduleScreenState extends State<ImportScheduleScreen> {
                       ),
                     ],
                     const SizedBox(height: 12),
-                    Card(
-                      child: ListTile(
-                        key: const Key('choose-schedule'),
-                        onTap: _busy ? null : _pick,
-                        leading: const Icon(
-                          Icons.file_upload_outlined,
-                          color: navy,
+                    if (_usesLiveTimetable)
+                      DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: blueSoft,
+                          borderRadius: BorderRadius.circular(20),
+                          border: Border.all(color: line),
                         ),
-                        title: const Text('Upload a photo, screenshot or PDF'),
-                        subtitle: const Text(
-                          'PDF, PNG, JPG or WebP · Up to 20 MB',
+                        child: Padding(
+                          padding: const EdgeInsets.all(20),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              const Align(
+                                alignment: Alignment.centerLeft,
+                                child: CircleAvatar(
+                                  backgroundColor: Colors.white,
+                                  foregroundColor: navy,
+                                  child: Icon(Icons.upload_file_outlined),
+                                ),
+                              ),
+                              const SizedBox(height: 14),
+                              const Text('Upload a photo, screenshot or PDF', style: titleStyle),
+                              const SizedBox(height: 6),
+                              const Text('PDF, PNG, JPG or WebP · Up to 20 MB'),
+                              const SizedBox(height: 16),
+                              FilledButton.icon(
+                                key: const Key('choose-schedule'),
+                                onPressed: _busy ? null : _pick,
+                                icon: const Icon(Icons.folder_open_outlined),
+                                label: Text(_busy ? 'Reading timetable…' : 'Choose file'),
+                              ),
+                            ],
+                          ),
+                        ),
+                      )
+                    else
+                      Card(
+                        child: ListTile(
+                          key: const Key('choose-schedule'),
+                          onTap: _busy ? null : _pick,
+                          leading: const Icon(Icons.file_upload_outlined, color: navy),
+                          title: const Text('Upload a photo, screenshot or PDF'),
+                          subtitle: const Text('PDF, PNG, JPG or WebP · Up to 20 MB'),
                         ),
                       ),
-                    ),
                     if (!_usesLiveTimetable) ...[
                       const SizedBox(height: 18),
                       const Text('Or use a sample file', style: titleStyle),

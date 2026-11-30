@@ -39,7 +39,9 @@ GoRouter buildWFRouter(WFState s, {String? initial}) {
     GoRoute(path: '/home', builder: (c, st) => _signed(c, HomeScreen(returning: q(st)['returning'] != null, first: q(st)['first'] != null))),
     GoRoute(path: '/notifications', builder: (c, __) => notifications(c, const NotificationsScreen())),
     GoRoute(path: '/lock', builder: (c, __) => notifications(c, const LockScreen())),
-    GoRoute(path: '/scan', builder: (c, __) => scan(c, const ScanScreen())),
+    GoRoute(path: '/scan', builder: (c, st) => s.demo
+        ? _signed(c, const ScanScreen())
+        : LiveTimetableImport(replace: q(st)['replace'] == '1')),
     GoRoute(path: '/scan/reading', builder: (c, __) => scan(c, const ReadingScreen())),
     GoRoute(path: '/scan/review', builder: (c, __) => scan(c, const ReviewScreen())),
     GoRoute(path: '/manual', builder: (c, __) => _signed(c, const ManualScreen())),

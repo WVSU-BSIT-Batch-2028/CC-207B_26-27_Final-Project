@@ -165,7 +165,7 @@ class Dial extends StatelessWidget {
   const Dial({super.key, required this.value, required this.frac, this.unit = 'min to start', this.size = 104});
   final int value; final double frac; final String unit; final double size;
   @override
-  Widget build(BuildContext context) => Semantics(label: 'Starts in $value minutes', child: TweenAnimationBuilder<double>(tween: Tween(begin: 0, end: frac), duration: const Duration(milliseconds: 1100), curve: Curves.easeOutQuart,
+  Widget build(BuildContext context) => Semantics(excludeSemantics: true, label: '$value $unit', child: TweenAnimationBuilder<double>(tween: Tween(begin: 0, end: frac), duration: const Duration(milliseconds: 1100), curve: Curves.easeOutQuart,
       builder: (_, f, __) => CustomPaint(size: Size.square(size), painter: _DialP(f), child: SizedBox.square(dimension: size, child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
         Text('$value', style: TextStyle(fontFamily: T.display, fontWeight: FontWeight.w700, fontSize: size * .33, height: .95, color: C.navy)),
         Text(unit, style: TextStyle(fontFamily: T.ui, fontSize: size < 100 ? 9.5 : 10.5, fontWeight: FontWeight.w700, color: C.muted)),

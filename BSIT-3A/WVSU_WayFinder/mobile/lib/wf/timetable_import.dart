@@ -7,7 +7,8 @@ import 'live/timetable_account_dialog.dart';
 import 'map_catalog.dart';
 
 class LiveTimetableImport extends StatefulWidget {
-  const LiveTimetableImport({super.key});
+  const LiveTimetableImport({super.key, this.replace = false});
+  final bool replace;
 
   @override
   State<LiveTimetableImport> createState() => _LiveTimetableImportState();
@@ -37,6 +38,7 @@ class _LiveTimetableImportState extends State<LiveTimetableImport> {
       body: SafeArea(
         child: ImportScheduleScreen(
           documents: _documents!,
+          replacesTimetable: widget.replace,
           savesToAccount: state.timetable != null,
           saveClasses: (classes, document) async {
             final account = state.timetable;
@@ -46,7 +48,7 @@ class _LiveTimetableImportState extends State<LiveTimetableImport> {
                 return null;
               }
             }
-            return state.importScheduleClasses(classes, document: document);
+            return state.importScheduleClasses(classes, document: document, replace: widget.replace);
           },
           knowsRoom: (code) =>
               resolveRoom(
