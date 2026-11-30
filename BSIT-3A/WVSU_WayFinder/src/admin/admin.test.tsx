@@ -19,7 +19,9 @@ async function renderApp(path: string, fetchMock: typeof fetch) {
 }
 
 async function signIn() {
-  await userEvent.type(await screen.findByRole("textbox", { name: "Email address" }), user.email);
+  // The first admin render loads a lazy route and its dependencies.
+  const email = await screen.findByRole("textbox", { name: "Email address" }, { timeout: 10_000 });
+  await userEvent.type(email, user.email);
   await userEvent.type(screen.getByLabelText("Password"), "test-password");
   await userEvent.click(screen.getByRole("button", { name: "Sign in to Admin" }));
 }
