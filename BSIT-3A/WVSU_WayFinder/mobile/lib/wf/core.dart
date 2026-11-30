@@ -13,6 +13,7 @@ import '../data/campus.dart' show CampusPaths, shortestPath;
 import '../data/faculty_repository.dart';
 import 'demo/schedule.dart';
 import 'live/student_auth.dart';
+import 'red_walkways.dart';
 import 'services.dart';
 
 /* ---------- tokens ---------- */
@@ -65,6 +66,7 @@ class WFData {
   }
   late final previewGraph = CampusPaths.fromFixture(redWalkways);
   Map get previewAccess => redWalkways['access'] as Map? ?? const {};
+  late final mappedWalkways = RedWalkways(previewGraph, previewAccess);
   final Map<String, dynamic> wf;
   final Map<String, dynamic> campus;
   final MapCatalog catalog;
@@ -257,7 +259,7 @@ class WFState extends ChangeNotifier {
   List<Subject>? saved, draft;
   ({String key, Meeting prev, String label})? lastEdit;
   List<int> openSubj = [];
-  Start? start; Offset? pinPt;
+  Start? start;
   String view = 'today'; late int weekDay; late int now;
   List<String> ask = [];
   Profile? profile;
@@ -268,7 +270,7 @@ class WFState extends ChangeNotifier {
 
   List<Subject> copySchedule() => demo ? sampleSchedule(data) : [];
   void update(void Function() fn) { fn(); _persist(); notifyListeners(); }
-  void reset() { signed = false; firstTime = false; notified = false; saved = null; draft = null; lastEdit = null; openSubj = []; start = null; pinPt = null; ask = []; profile = null; notes = []; moved = null; procDone = {}; toast = null; pushStamp = 0; now = data.todayMinutes; _persist(); notifyListeners(); }
+  void reset() { signed = false; firstTime = false; notified = false; saved = null; draft = null; lastEdit = null; openSubj = []; start = null; ask = []; profile = null; notes = []; moved = null; procDone = {}; toast = null; pushStamp = 0; now = data.todayMinutes; _persist(); notifyListeners(); }
   void showToast(String t) => update(() => toast = t);
 
   List<Item> upcoming() {

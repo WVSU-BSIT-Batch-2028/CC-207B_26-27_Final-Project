@@ -206,6 +206,41 @@ void main() {
     await t.pumpAndSettle();
     expect(find.text('Arrive at Quezon Hall'), findsOneWidget);
   });
+  testWidgets('filters campus starts and keeps the selected classroom', (t) async {
+    await open(t, '/map/start?for=quezon-hall&room=QH%201&places=1', mode: AppMode.live);
+    await t.enterText(find.byType(TextField), 'dentistry');
+    await t.pumpAndSettle();
+    expect(find.text('Library'), findsNothing);
+    await t.tap(find.text('College of Dentistry'));
+    await t.pumpAndSettle();
+    expect(find.text('QH 1'), findsOneWidget);
+    expect(find.text('Walking route along verified walkways'), findsOneWidget);
+  });
+  testWidgets('snaps a dropped pin to a red walkway and preserves the destination room', (t) async {
+    final data = await open(t, '/map/pin?for=quezon-hall&room=QH%201', mode: AppMode.live);
+    final mapFinder = find.byType(CampusMap);
+    final map = t.widget<CampusMap>(mapFinder);
+    final rect = t.getRect(mapFinder), view = map.vb!;
+    final scale = (rect.width / view.width).clamp(0.0, rect.height / view.height);
+    Offset screenPoint(Offset point) => rect.center + (point - view.center) * scale;
+    await t.tapAt(screenPoint(const Offset(14, 170)));
+    await t.pump();
+    expect(find.textContaining('too far from a mapped walkway'), findsOneWidget);
+    final segment = data.mappedWalkways.segments.first;
+    final pin = (segment.a + segment.b) / 2 + const Offset(0, 1);
+    final snap = data.mappedWalkways.snap(pin)!;
+    expect(snap.point, isNot(pin));
+    expect(data.mappedWalkways.routeFromPin(pin, 'quezon-hall')!['pts'].first, [snap.point.dx, snap.point.dy]);
+    await t.tapAt(screenPoint(pin));
+    await t.pumpAndSettle();
+    expect(find.textContaining('highlighted point on the walkway'), findsOneWidget);
+    await t.tap(find.text('Use this point'));
+    await t.pumpAndSettle();
+    expect(find.text('QH 1'), findsOneWidget);
+    await t.tap(find.text('Walking steps'));
+    await t.pumpAndSettle();
+    expect(find.text('Start at Walkway near your pin'), findsOneWidget);
+  });
   testWidgets('Swap keeps walking directions open and building cards ask for a fresh start', (t) async {
     await open(t, '/map/start?for=quezon-hall&places=1', mode: AppMode.live);
     await t.tap(find.text('Main Gate'));

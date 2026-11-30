@@ -60,14 +60,14 @@ export interface Start { kind: "named" | "gps" | "pin"; id?: string; label: stri
 export interface State {
   signed: boolean; firstTime: boolean; saved: Subject[] | null; draft: Subject[] | null;
   lastEdit: { key: string; prev: Meeting; label: string } | null; openSubj: number[];
-  start: Start | null; pinPt: number[] | null; view: "today" | "week"; weekDay: number;
+  start: Start | null; view: "today" | "week"; weekDay: number;
   ask: string[]; profile: Profile | null; pf: Profile | null; pfErr: Record<string, string> | null;
   notes: Note[]; notified: boolean; moved: { code: string; mi: number; from: string; to: string } | null;
   now: number; introPlayed: boolean; procDone: Record<string, number[]>; orgOpen: boolean; toast: string | null; from: string | null;
 }
 export const copySchedule = (): Subject[] => W.schedule.map((s: Subject) => ({ ...s, m: s.m.map((m) => m.slice() as Meeting) }));
 const fresh = (mode: AppMode): State => ({
-  signed: false, firstTime: false, saved: null, draft: null, lastEdit: null, openSubj: [], start: null, pinPt: null,
+  signed: false, firstTime: false, saved: null, draft: null, lastEdit: null, openSubj: [], start: null,
   view: "today", weekDay: mode === "demo" ? W.today.day : new Date().getDay() || 7, ask: [], profile: null, pf: null, pfErr: null, notes: [], notified: false, moved: null,
   now: mode === "demo" ? W.today.minutes : 0, introPlayed: false, procDone: {}, orgOpen: false, toast: null, from: null,
 });
@@ -161,7 +161,8 @@ function load(mode: AppMode): State {
     const raw = localStorage.getItem(studentStorageKey(mode));
     if (raw) {
       const stored = JSON.parse(raw);
-      return { ...fresh(mode), ...stored, start: stored.start?.kind === "named" ? stored.start : null, pinPt: null, toast: null, pfErr: null };
+      delete stored.pinPt;
+      return { ...fresh(mode), ...stored, start: stored.start?.kind === "named" ? stored.start : null, toast: null, pfErr: null };
     }
   } catch { /* ignore */ }
   return fresh(mode);
@@ -177,7 +178,7 @@ export function StoreProvider({ children, mode = appMode }: { children: ReactNod
   const reset = useCallback(() => { ref.current = fresh(mode); setS(ref.current); }, [mode]);
   useEffect(() => {
     try {
-      const { toast: _t, pfErr: _e, start, pinPt: _pin, ...keep } = S;
+      const { toast: _t, pfErr: _e, start, ...keep } = S;
       localStorage.setItem(key, JSON.stringify({ ...keep, start: start?.kind === "named" ? start : null }));
     } catch { /* ignore */ }
   }, [key, S]);
