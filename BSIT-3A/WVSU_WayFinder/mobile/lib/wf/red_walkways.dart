@@ -9,7 +9,7 @@ class RedWalkways {
   RedWalkways(this.graph, this.access);
   final CampusPaths graph;
   final Map access;
-  static const _snapLimit = 24.0; // Campus outline units.
+  static const _snapLimit = 48.0; // Campus outline units.
   static const _pinNode = 'map-pin';
 
   late final List<RedSegment> segments = _segments();

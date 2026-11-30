@@ -15,7 +15,7 @@ export const redSegments = data.edges.flatMap((edge) => {
 });
 
 // Outline units. This keeps a tap outside the mapped network from jumping across campus.
-const PIN_SNAP_LIMIT = 24;
+const PIN_SNAP_LIMIT = 48;
 const PIN_NODE = "map-pin";
 
 export function snapRedWalkway(pin: readonly number[]) {
