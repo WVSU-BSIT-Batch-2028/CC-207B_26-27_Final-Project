@@ -23,7 +23,8 @@ let fbState = {
   revision: 0,
   unsubs: [],
   listeners: new Set(),
-  data: { resources: [], products: [], bookings: [], sales: [], employees: [], jobs: [], applications: [], audit: [], terminalReviews: [] },
+  data: { resources: [], products: [], bookings: [], sales: [], purchaseReceipts: [], employees: [], jobs: [], applications: [], audit: [], terminalReviews: [] },
+  errors: {},
   fromCache: false
 };
 
@@ -67,6 +68,8 @@ function buildSnapshot() {
       .sort((a, b) => a.date.localeCompare(b.date) || a.startHour - b.startHour),
     products: [...d.products].sort((a, b) => a.category.localeCompare(b.category) || a.name.localeCompare(b.name)),
     sales: customer ? [] : [...d.sales].sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || '')),
+    purchaseReceipts: owner ? [...d.purchaseReceipts].sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || '')) : [],
+    purchaseReceiptsError: owner ? fbState.errors.purchaseReceipts || null : null,
     employees: owner ? [...d.employees].sort((a, b) => a.name.localeCompare(b.name)) : [],
     jobs: [...d.jobs].sort((a, b) => a.title.localeCompare(b.title)),
     applications: customer
@@ -89,7 +92,8 @@ function emitSnapshot() {
 function stopRealtime() {
   for (const unsub of fbState.unsubs) { try { unsub(); } catch {} }
   fbState.unsubs = [];
-  fbState.data = { resources: [], products: [], bookings: [], sales: [], employees: [], jobs: [], applications: [], audit: [], terminalReviews: [] };
+  fbState.data = { resources: [], products: [], bookings: [], sales: [], purchaseReceipts: [], employees: [], jobs: [], applications: [], audit: [], terminalReviews: [] };
+  fbState.errors = {};
 }
 
 async function startRealtime(user) {
@@ -107,9 +111,11 @@ async function startRealtime(user) {
         if (doc.metadata.hasPendingWrites) row.pendingSync = true;
         return row;
       });
+      delete fbState.errors[key];
       emitSnapshot();
     }, () => {
       fbState.fromCache = true;
+      fbState.errors[key] = `Could not read Firestore ${key}. Check the deployed Firestore rules and your account role.`;
       emitSnapshot();
     });
     fbState.unsubs.push(unsub);
@@ -130,6 +136,7 @@ async function startRealtime(user) {
     watch('employees', query(collection(db, 'users'), where('role', '==', 'employee')));
     watch('applications', collection(db, 'applications'));
     watch('audit', query(collection(db, 'audit'), orderBy('createdAt', 'desc'), limit(200)));
+    watch('purchaseReceipts', query(collection(db, 'purchaseReceipts'), orderBy('createdAt', 'desc'), limit(200)));
     watch('terminalReviews', query(collection(db, 'terminalReviews'), where('resolved', '==', false)));
   }
 }

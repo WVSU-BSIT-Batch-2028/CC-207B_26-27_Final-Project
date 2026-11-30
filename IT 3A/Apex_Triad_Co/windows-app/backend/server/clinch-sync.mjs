@@ -1,8 +1,9 @@
 // backend/server/clinch-sync.mjs
 // The one runner that keeps the app and the website in step:
-//   sales and exact stock           both ways        (website-sales-sync.mjs)
-//   product creates/edits           app -> website   (product-sync.mjs)
+//   sales, stock and activity log   app -> website   (website-mirror.mjs)
+//   products                        both ways        (product-sync.mjs)
 //   bookings and slot locks         both ways        (booking-sync.mjs)
+//   reviewed purchase receipts      app -> website   (purchase-receipt-sync.mjs)
 // Dry run by default: prints what it WOULD change and writes nothing.
 // Environment:
 //   CLINCH_DB                      path to the SQLite file the server uses
@@ -14,10 +15,10 @@
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { initializeApp, applicationDefault } from 'firebase-admin/app';
-import { getFirestore, FieldPath, FieldValue } from 'firebase-admin/firestore';
+import { getFirestore, FieldValue } from 'firebase-admin/firestore';
 import { openWebsiteSource, mirrorToWebsite } from './website-mirror.mjs';
-import { openProductSource, mirrorProductsToWebsite } from './product-sync.mjs';
-import { importWebsiteSales, syncWebsiteStockToApp } from './website-sales-sync.mjs';
+import { openProductSource, mirrorProductsToWebsite, syncWebsiteProductsToApp } from './product-sync.mjs';
+import { openPurchaseReceiptSource, mirrorPurchaseReceiptsToWebsite } from './purchase-receipt-sync.mjs';
 import { planBookingSync, applyToWeb, applyToApp, SyncConflict } from './booking-sync.mjs';
 
 const dbPath = resolve(process.env.CLINCH_DB ?? 'data/clinch.sqlite');
@@ -48,6 +49,7 @@ db.exec('PRAGMA busy_timeout=5000');
 db.exec('PRAGMA foreign_keys=ON');
 const source = openWebsiteSource(db);
 const productSource = openProductSource(db);
+const purchaseReceiptSource = openPurchaseReceiptSource(db);
 
 // ---- bookings: a local copy of the website's bookings
 const fromWeb = (id, d) => ({
@@ -79,8 +81,6 @@ if (live) {
 
 const reported = new Set();
 const reportOnce = (key, text) => { if (!reported.has(key)) { reported.add(key); console.error(text); } };
-let appSalesSynced = false;
-let appProductsSynced = false;
 
 const describe = a => {
   const b = a.booking;
@@ -90,7 +90,6 @@ const describe = a => {
 
 // ---- one pass of sales, stock and activity log (app -> website)
 async function salesRound() {
-  appSalesSynced = false;
   for (let page = 0; page < 50; page++) {
     const result = await mirrorToWebsite(source, firestore, {
       dryRun: !live,
@@ -103,68 +102,52 @@ async function salesRound() {
         : 'Sales: nothing new to copy.');
       if (result.missing?.length) console.log('  NOT FOUND in Firestore products:', result.missing.join(', '));
       if (result.preview) console.log('  First sale as the website would get it:\n' + JSON.stringify(result.preview, null, 2).replace(/^/gm, '  '));
-      appSalesSynced = true;
       return;
     }
     if (result.sales) console.log(`Sales: copied ${result.sales} sale(s). Stock change: ${JSON.stringify(result.stock)}`);
-    if (!result.more) {
-      appSalesSynced = true;
-      return;
-    }
-  }
-}
-
-// ---- website cash sales -> app history; website stock remains authoritative
-async function websiteSalesRound() {
-  for (let page = 0; page < 50; page++) {
-    const result = await importWebsiteSales(db, firestore, {
-      dryRun: !live,
-      documentId: FieldPath.documentId()
-    });
-    if (!live) {
-      console.log(result.sales
-        ? `Website sales: would import ${result.sales} sale(s).`
-        : 'Website sales: nothing new to import.');
-      if (result.preview) console.log('  First website sale:\n' + JSON.stringify(result.preview, null, 2).replace(/^/gm, '  '));
-      return;
-    }
-    if (result.sales) console.log(`Website sales: imported ${result.sales} sale(s).`);
     if (!result.more) return;
   }
 }
 
-// ---- app product creates/edits -> website
+// ---- product catalog and stock from Firestore; explicit app edits back to Firestore
 async function productsRound() {
-  appProductsSynced = false;
   for (let page = 0; page < 50; page++) {
     const result = await mirrorProductsToWebsite(productSource, firestore, { dryRun: !live });
     if (!live) {
       console.log(result.changes
-        ? `Products: would copy ${result.changes} change(s). First: ${JSON.stringify(result.preview)}`
-        : 'Products: nothing new to copy.');
-      appProductsSynced = true;
-      return;
+        ? `Products: would copy ${result.changes} app change(s). First: ${JSON.stringify(result.preview)}`
+        : 'Products: no pending app changes to copy.');
+      break;
     }
-    if (result.changes) console.log(`Products: copied ${result.changes} change(s).`);
-    if (!result.more) {
-      appProductsSynced = true;
-      return;
-    }
+    if (result.changes) console.log(`Products: copied ${result.changes} app change(s).`);
+    if (!result.more) break;
+  }
+
+  const result = await syncWebsiteProductsToApp(db, firestore, { dryRun: !live });
+  if (!live) {
+    console.log(`Website products: ${result.products} available; would add ${result.added} and update ${result.updated} in the app.`);
+    if (result.preview) console.log(`  First product change: ${JSON.stringify(result.preview)}`);
+  } else if (result.added || result.updated) {
+    console.log(`Website products: added ${result.added} and updated ${result.updated} in the app.`);
   }
 }
 
-// Pull only the website's authoritative stock values, never stale app stock.
-async function stockRound() {
-  if (live && (!appSalesSynced || !appProductsSynced)) {
-    console.log('Stock: skipped because pending app sales or product edits remain.');
-    return;
+// ---- reviewed Windows receipt metadata -> website
+async function purchaseReceiptsRound() {
+  for (let page = 0; page < 50; page++) {
+    const result = await mirrorPurchaseReceiptsToWebsite(purchaseReceiptSource, firestore, {
+      dryRun: !live
+    });
+    if (!live) {
+      console.log(result.receipts
+        ? `Purchase receipts: would copy ${result.receipts} receipt(s).`
+        : 'Purchase receipts: nothing new to copy.');
+      if (result.preview) console.log('  First reviewed receipt:\n' + JSON.stringify(result.preview, null, 2).replace(/^/gm, '  '));
+      return;
+    }
+    if (result.receipts) console.log(`Purchase receipts: copied ${result.receipts} receipt(s).`);
+    if (!result.more) return;
   }
-  const result = await syncWebsiteStockToApp(db, firestore, { dryRun: !live });
-  if (result.updated.length) {
-    const summary = Object.fromEntries(result.updated.map(p => [p.id, p.stock]));
-    console.log(`Stock: ${live ? 'updated' : 'would update'} app counts from website: ${JSON.stringify(summary)}`);
-  } else console.log('Stock: app counts already match the website.');
-  if (result.missing.length) console.log('  Website products not in the app:', result.missing.join(', '));
 }
 
 // ---- one pass of bookings (both ways)
@@ -194,10 +177,9 @@ async function bookingsRound() {
 // A problem in one part never blocks the other.
 async function pass() {
   for (const [name, round] of [
-    ['Website sales', websiteSalesRound],
+    ['Sales', salesRound],
     ['Products', productsRound],
-    ['App sales', salesRound],
-    ['Stock', stockRound],
+    ['Purchase receipts', purchaseReceiptsRound],
     ['Bookings', bookingsRound]
   ]) {
     try { await round(); } catch (e) { reportOnce(`${name}:${e.message}`, `${name} stopped this pass: ${e.message}`); }
@@ -211,7 +193,7 @@ if (!live) {
   process.exit(0);
 }
 
-console.log(`LIVE: ${dbPath} <-> Firestore clinch-demo (sales, products, stock and bookings, every ${seconds}s). Press Ctrl+C to stop.`);
+console.log(`LIVE: ${dbPath} <-> Firestore clinch-demo (sales, products, receipts and bookings, every ${seconds}s). Press Ctrl+C to stop.`);
 let busy = false;
 const run = async () => {
   if (busy) return;

@@ -3,6 +3,8 @@ import '../core/outbox.dart';
 import '../core/money.dart';
 import '../core/pending_sales.dart';
 import '../data/owner_controller.dart';
+import 'receipt_history.dart';
+import 'receipt_scanner.dart';
 import 'terminal_panel.dart';
 
 const gold = Color(0xFFD8B56A);
@@ -179,7 +181,9 @@ class _LoginScreenState extends State<LoginScreen> {
                               const SizedBox(height: 10),
                               Text(
                                   c.pendingCount == 0
-                                      ? 'Sign in online to connect your owner workspace. An encrypted cache keeps the essentials available for up to eight hours.'
+                                      ? c.firebasePrimaryAuth
+                                          ? 'Sign in with your Firebase Owner account. An encrypted cache keeps the essentials available for up to eight hours.'
+                                          : 'Sign in online to connect your owner workspace. An encrypted cache keeps the essentials available for up to eight hours.'
                                       : '${c.pendingCount} queued changes are safe on this device. Sign in online as the same owner to recover and synchronize them.',
                                   style: const TextStyle(
                                       color: Colors.white60, height: 1.5)),
@@ -194,8 +198,10 @@ class _LoginScreenState extends State<LoginScreen> {
                                   autocorrect: false,
                                   enableSuggestions: false,
                                   textInputAction: TextInputAction.next,
-                                  decoration: const InputDecoration(
-                                      labelText: 'Owner email',
+                                  decoration: InputDecoration(
+                                      labelText: c.firebasePrimaryAuth
+                                          ? 'Firebase Owner email'
+                                          : 'Owner email',
                                       prefixIcon: Icon(Icons.person_outline))),
                               const SizedBox(height: 14),
                               TextField(
@@ -576,8 +582,9 @@ class _ReservationsState extends State<Reservations> {
                             const SizedBox(height: 12),
                             Wrap(spacing: 8, runSpacing: 8, children: [
                               Chip(
-                                  label: Text(
-                                      b['status'].toString().replaceAll('_', ' '))),
+                                  label: Text(b['status']
+                                      .toString()
+                                      .replaceAll('_', ' '))),
                               Chip(
                                   label: Text(
                                       b['paid'] == true ? 'Paid' : 'Unpaid')),
@@ -1161,6 +1168,38 @@ class SyncCenter extends StatelessWidget {
 class Workspace extends StatelessWidget {
   const Workspace({super.key, required this.c});
   final OwnerController c;
+
+  Future<void> _connectFirebase(BuildContext context) async {
+    final credentials = await showDialog<Map<String, String>>(
+        context: context, builder: (_) => const FirebaseConnectDialog());
+    if (credentials == null || !context.mounted) return;
+    final success = await c.run(() =>
+        c.connectFirebase(credentials['email']!, credentials['password']!));
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(success
+            ? 'Firebase owner connection verified.'
+            : c.error ?? 'Firebase owner connection failed.')));
+  }
+
+  Future<void> _runFirebaseCheck(BuildContext context) async {
+    final success = await c.run(c.verifyFirebaseConnection);
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(success
+            ? 'Firebase owner connection verified.'
+            : c.error ?? 'Firebase owner verification failed.')));
+  }
+
+  Future<void> _disconnectFirebase(BuildContext context) async {
+    final success = await c.run(c.disconnectFirebase);
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(success
+            ? 'Firebase connection removed from this device.'
+            : c.error ?? 'Could not disconnect Firebase.')));
+  }
+
   @override
   Widget build(BuildContext context) => PageBody(
           title: 'Your workspace',
@@ -1217,6 +1256,92 @@ class Workspace extends StatelessWidget {
                               icon: const Icon(Icons.logout),
                               label: const Text('Sign out')),
                         ]))),
+            const SizedBox(height: 14),
+            Card(
+                child: Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text('Firebase owner connection',
+                              style: TextStyle(
+                                  fontSize: 18, fontWeight: FontWeight.w600)),
+                          const SizedBox(height: 8),
+                          Text(
+                              !c.firebaseConfigured
+                                  ? 'Firebase cloud verification is not configured in this build.'
+                                  : c.firebaseOwnerUid != null
+                                      ? 'Verified owner UID: ${c.firebaseOwnerUid}'
+                                      : c.firebaseSessionSaved
+                                          ? 'A Firebase session is saved on this device. Verify it before using cloud features.'
+                                          : 'Connect your Firebase Owner account separately from this app’s local login.',
+                              style: const TextStyle(
+                                  color: Colors.white54, height: 1.5)),
+                          if (c.firebaseConfigured) ...[
+                            const SizedBox(height: 14),
+                            Wrap(spacing: 10, runSpacing: 10, children: [
+                              OutlinedButton.icon(
+                                  onPressed: c.busy
+                                      ? null
+                                      : c.firebaseSessionSaved
+                                          ? () => _runFirebaseCheck(context)
+                                          : () => _connectFirebase(context),
+                                  icon: Icon(c.firebaseSessionSaved
+                                      ? Icons.verified_user_outlined
+                                      : Icons.link),
+                                  label: Text(c.firebaseSessionSaved
+                                      ? 'Verify saved connection'
+                                      : 'Connect Firebase account')),
+                              if (c.firebaseSessionSaved)
+                                TextButton(
+                                    onPressed: c.busy
+                                        ? null
+                                        : () => _disconnectFirebase(context),
+                                    child: const Text('Disconnect'))
+                            ])
+                          ]
+                        ]))),
+            const SizedBox(height: 14),
+            Card(
+                child: Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text('Supplier receipt scanner',
+                              style: TextStyle(
+                                  fontSize: 18, fontWeight: FontWeight.w600)),
+                          const SizedBox(height: 8),
+                          Text(
+                              !c.receiptScanningConfigured
+                                  ? 'Receipt extraction is not configured in this build.'
+                                  : c.firebaseOwnerUid == null
+                                      ? 'Verify the Firebase Owner connection before scanning.'
+                                      : !c.online
+                                          ? 'Connect to the business API before saving reviewed receipts.'
+                                          : 'Extract receipt details with Gemini, review them, then save them to the business backend.',
+                              style: const TextStyle(
+                                  color: Colors.white54, height: 1.5)),
+                          const SizedBox(height: 12),
+                          FilledButton.icon(
+                              onPressed: !c.receiptScanningConfigured ||
+                                      c.firebaseOwnerUid == null ||
+                                      !c.online ||
+                                      c.busy
+                                  ? null
+                                  : () => showDialog<void>(
+                                      context: context,
+                                      barrierDismissible: false,
+                                      builder: (_) =>
+                                          ReceiptScannerDialog(controller: c)),
+                              icon: const Icon(Icons.document_scanner_outlined),
+                              label: const Text('Scan supplier receipt'))
+                        ]))),
+            const SizedBox(height: 14),
+            SavedReceiptsSection(
+                receipts: c.records('purchaseReceipts'),
+                title: 'Saved supplier receipts',
+                emptyMessage: 'No reviewed receipts saved yet.'),
             const SizedBox(height: 30),
             Row(children: [
               const Expanded(
@@ -1269,6 +1394,62 @@ class Workspace extends StatelessWidget {
                 subtitle: Text(
                     '${entry['createdAt'] ?? ''} · ${entry['actorId'] ?? entry['userId'] ?? ''}'))),
           ]);
+}
+
+class FirebaseConnectDialog extends StatefulWidget {
+  const FirebaseConnectDialog({super.key});
+  @override
+  State<FirebaseConnectDialog> createState() => _FirebaseConnectDialogState();
+}
+
+class _FirebaseConnectDialogState extends State<FirebaseConnectDialog> {
+  final email = TextEditingController();
+  final password = TextEditingController();
+
+  @override
+  void dispose() {
+    email.dispose();
+    password.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+        title: const Text('Connect Firebase Owner account'),
+        content: SizedBox(
+            width: 380,
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              const Text(
+                  'This separate sign-in is used only for secured Firebase cloud features. Your password is not saved.'),
+              const SizedBox(height: 16),
+              TextField(
+                  controller: email,
+                  keyboardType: TextInputType.emailAddress,
+                  autofillHints: const [AutofillHints.username],
+                  decoration:
+                      const InputDecoration(labelText: 'Firebase Owner email')),
+              const SizedBox(height: 12),
+              TextField(
+                  controller: password,
+                  obscureText: true,
+                  autofillHints: const [AutofillHints.password],
+                  onSubmitted: (_) => _submit(),
+                  decoration: const InputDecoration(
+                      labelText: 'Firebase Owner password'))
+            ])),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Cancel')),
+          FilledButton(onPressed: _submit, child: const Text('Connect'))
+        ],
+      );
+
+  void _submit() {
+    final address = email.text.trim();
+    if (address.isEmpty || password.text.isEmpty) return;
+    Navigator.pop(context, {'email': address, 'password': password.text});
+  }
 }
 
 Future<void> employeeDialog(BuildContext context, OwnerController c) async {

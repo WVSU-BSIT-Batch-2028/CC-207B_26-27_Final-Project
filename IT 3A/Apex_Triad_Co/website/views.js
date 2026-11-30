@@ -62,6 +62,7 @@
           ["transactions", "receipt", "Transactions"],
           ...(role === "owner"
             ? [
+                ["purchaseReceipts", "receipt", "Supplier receipts"],
                 ["team", "users", "Team & careers"],
                 ["audit", "shield", "Activity log"],
               ]
@@ -82,6 +83,7 @@
     reservations: ["MAKE EVERY SPACE COUNT", "Reservations."],
     pos: ["A LITTLE PICK-ME-UP", "Point of sale."],
     transactions: ["EVERY DETAIL, ACCOUNTED FOR", "Transactions."],
+    purchaseReceipts: ["PURCHASE RECORDS", "Supplier receipts."],
     team: ["PEOPLE MAKE THE PLACE", "Team & careers."],
     audit: ["A CLEARER PICTURE", "Activity log."],
   };
@@ -118,6 +120,7 @@
           "Welcome walk-ins, manage arrivals, and keep the hub flowing.",
         pos: "Study time and small comforts, all in one checkout.",
         transactions: "Cash receipts and payments recorded at the hub.",
+        purchaseReceipts: "Reviewed supplier receipts saved from the Windows app.",
         team: "Good people. Thoughtful work. A little room to grow.",
         audit: "A record of the actions that keep the hub running.",
         profile: "The details that make this space yours.",
@@ -146,6 +149,7 @@
         reservations: reservationsView,
         pos: posView,
         transactions: transactionsView,
+        purchaseReceipts: purchaseReceiptsView,
         team: teamView,
         audit: auditView,
       }[s.page] || homeView
@@ -349,6 +353,23 @@
         x.source === "local_terminal",
     ).length;
     return `<div class="stats-grid compact">${stat("Total recorded", money(s.snapshot.sales.reduce((t, x) => t + x.total, 0)), pendingCount ? `Includes ${pendingCount} pending sync / local terminal` : "Cash sales in this workspace", "receipt")}${stat("Receipts", String(s.snapshot.sales.length), "Immutable transaction history", "shield")}</div><div class="panel table-wrap"><table><thead><tr><th>Receipt</th><th>Date · PHT</th><th>Method</th><th>Total</th><th>Change</th><th></th></tr></thead><tbody>${s.snapshot.sales.map((x) => `<tr><td><strong>${e(x.reference)}</strong>${saleSyncBadge(x) ? `<small>${saleSyncBadge(x)}</small>` : ""}</td><td>${e(new Date(x.createdAt).toLocaleString("en-PH", { timeZone: "Asia/Manila", dateStyle: "medium", timeStyle: "short" }))}</td><td>Cash</td><td>${money(x.total)}</td><td>${money(x.change)}</td><td>${button("View receipt", "receipt", "text", `data-id="${e(x.id)}"`)}</td></tr>`).join("") || '<tr><td colspan="6" class="table-empty">Your first transaction is a fresh beginning.</td></tr>'}</tbody></table></div>`;
+  }
+  function purchaseReceiptsView(s) {
+    const receipts = s.snapshot.purchaseReceipts || [];
+    const error = s.snapshot.purchaseReceiptsError
+      ? `<div class="error-banner" role="alert">${e(s.snapshot.purchaseReceiptsError)}</div>`
+      : "";
+    if (!receipts.length) {
+      return error || empty("No supplier receipts yet.", "Reviewed receipts saved in the Windows app will appear here.", null);
+    }
+    return `${error}<div class="receipt-history">${receipts.map((receipt) => {
+      const currency = receipt.currency ? `${e(receipt.currency)} ` : "";
+      const date = receipt.date || "Date not provided";
+      const lineItems = (receipt.lineItems || []).map((item) =>
+        `<div class="detail-line"><span>${e(item.description)}${item.quantity ? ` × ${e(item.quantity)}` : ""}</span><strong>${currency}${e(item.amount || item.unitPrice || "—")}</strong></div>`
+      ).join("");
+      return `<article class="panel mini-panel"><div class="section-heading"><div><h2>${e(receipt.merchant)}</h2><p class="small muted">${e(date)} · Saved ${e(new Date(receipt.createdAt).toLocaleString("en-PH", { timeZone: "Asia/Manila" }))}</p></div><strong>${currency}${e(receipt.total)}</strong></div><div class="detail-line"><span>Subtotal</span><strong>${currency}${e(receipt.subtotal || "—")}</strong></div><div class="detail-line"><span>Tax</span><strong>${currency}${e(receipt.tax || "—")}</strong></div>${lineItems ? `<div class="receipt-items">${lineItems}</div>` : '<p class="small muted">No line items recorded.</p>'}</article>`;
+    }).join("")}</div>`;
   }
   function teamView(s) {
     return `<div class="section-heading"><h2>The people behind the place</h2>${button(`${icon("plus")} Add employee`, "add-employee")}</div><div class="team-grid">${s.snapshot.employees.map((u) => `<article class="panel team-card"><span class="avatar">${e(initials(u.name))}</span><div><h3>${e(u.name)}</h3><p>${e(u.email)}</p>${badge(u.active ? "active" : "inactive")}</div>${button(u.active ? "Deactivate" : "Activate", "employee-status", "text", `data-id="${e(u.id)}" data-value="${!u.active}"`)}</article>`).join("") || empty("Build your team.", "Employee accounts can only be created by you.", null)}</div><div class="section-heading"><h2>Careers at Clinch</h2>${button(`${icon("plus")} Post an opening`, "add-job", "secondary")}</div><div class="panel table-wrap"><table><thead><tr><th>Role</th><th>Type</th><th>Status</th></tr></thead><tbody>${s.snapshot.jobs.map((j) => `<tr><td><strong>${e(j.title)}</strong></td><td>${e(j.type)}</td><td>${badge(j.open ? "open" : "closed")}</td></tr>`).join("")}</tbody></table></div><div class="section-heading"><h2>Recruitment applications</h2><span class="muted small">Customer applications · no employee access granted</span></div><div class="applications-list">${s.snapshot.applications.map((a) => `<article class="panel application-card"><div><strong>${e(a.customerName || a.name || a.customerId)}</strong><span class="muted small">${e(s.snapshot.jobs.find((j) => j.id === a.jobId)?.title || a.jobId)}</span></div><p>${e(a.message)}</p>${badge(a.status || "received")}</article>`).join("") || '<div class="notice">Applications to your openings will appear here.</div>'}</div>`;

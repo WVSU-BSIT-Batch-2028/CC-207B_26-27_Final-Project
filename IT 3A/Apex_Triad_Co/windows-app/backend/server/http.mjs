@@ -112,6 +112,7 @@ export function createHttpServer({service,host='127.0.0.1',webRoot=WEB_ROOT,publ
         if(path==='/api/applications'&&mutation)return json(201,service.apply(user,data));
         if(path==='/api/jobs'&&mutation)return json(201,service.createJob(user,data));
         if(path==='/api/sync'&&mutation)return json(200,service.sync(user,data));
+        if(path==='/api/purchase-receipts'&&mutation)return json(201,service.createPurchaseReceipt(user,data));
         error(404,'NOT_FOUND','API route was not found.');
       }
       if(!['GET','HEAD'].includes(req.method))error(405,'METHOD_NOT_ALLOWED','This method is not supported.');

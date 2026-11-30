@@ -35,6 +35,21 @@ export async function firebaseIdentity({projectId,apiKey,emulatorHost}) {
         throw new ApiError(503,'IDENTITY_UNAVAILABLE','The identity service could not provision the account.');
       }
     },
-    async rollback(id) { await admin.deleteUser(id); }
+    async rollback(id) { await admin.deleteUser(id); },
+    async verify(idToken) {
+      try {
+        const decoded = await admin.verifyIdToken(idToken, true);
+        return {
+          uid: decoded.uid,
+          authTime: decoded.auth_time
+        };
+      } catch {
+        throw new ApiError(
+          401,
+          'INVALID_CREDENTIALS',
+          'Email, password, or selected role is incorrect.'
+        );
+      }
+    },
   };
 }

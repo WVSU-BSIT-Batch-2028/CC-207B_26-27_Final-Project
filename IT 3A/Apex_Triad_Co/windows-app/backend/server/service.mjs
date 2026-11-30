@@ -24,6 +24,34 @@ function catalogFields(input) {
   return [text(input.name,'Product name',100),text(input.category,'Category',60),
     int(input.price,'Unit price',1,100000000),int(input.stock,'Stock',0,1000000)];
 }
+function receiptAmount(value,label,{required=false}={}) {
+  if(value==null||value===''){
+    if(required)fail(400,'VALIDATION',`${label} is required.`);
+    return '';
+  }
+  const amount=text(value,label,32);
+  if(!/^\d{1,12}(?:\.\d{1,4})?$/.test(amount))fail(400,'VALIDATION',`${label} must be a decimal amount.`);
+  return amount;
+}
+function receiptDate(value) {
+  if(value==null||value==='')return '';
+  const date=text(value,'Receipt date',10);
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||!Number.isFinite(Date.parse(date+'T00:00:00Z'))||new Date(date+'T00:00:00Z').toISOString().slice(0,10)!==date)
+    fail(400,'VALIDATION','Receipt date must be a valid YYYY-MM-DD date.');
+  return date;
+}
+function receiptLineItems(value) {
+  if(!Array.isArray(value)||value.length>100)fail(400,'VALIDATION','Choose at most 100 receipt line items.');
+  return value.map(line=>{
+    object(line);
+    return {
+      description:text(line.description,'Line item description',200),
+      quantity:receiptAmount(line.quantity,'Line item quantity'),
+      unitPrice:receiptAmount(line.unitPrice,'Line item unit price'),
+      amount:receiptAmount(line.amount,'Line item amount')
+    };
+  });
+}
 const publicUser=u=>({id:u.id,name:u.name,email:u.email,role:u.role});
 const tokenHash=token=>createHash('sha256').update(token).digest('hex');
 const stable=value=>JSON.stringify(value,(_,v)=>v&&typeof v==='object'&&!Array.isArray(v)?Object.fromEntries(Object.entries(v).sort(([a],[b])=>a.localeCompare(b))):v);
@@ -62,9 +90,7 @@ export async function createService({dbPath='data/clinch.sqlite',ownerPassword,o
     CREATE TABLE IF NOT EXISTS bookings(id TEXT PRIMARY KEY,reference TEXT NOT NULL UNIQUE,resourceId TEXT NOT NULL REFERENCES resources(id),customerId TEXT REFERENCES users(id),customerName TEXT NOT NULL,date TEXT NOT NULL,startHour INTEGER NOT NULL,endHour INTEGER NOT NULL,total INTEGER NOT NULL CHECK(total>=0),status TEXT NOT NULL,paid INTEGER NOT NULL DEFAULT 0,version INTEGER NOT NULL DEFAULT 1);
     CREATE INDEX IF NOT EXISTS booking_overlap ON bookings(resourceId,date,startHour,endHour);
     CREATE TABLE IF NOT EXISTS products(id TEXT PRIMARY KEY,name TEXT NOT NULL,category TEXT NOT NULL,price INTEGER NOT NULL CHECK(price>=0),stock INTEGER NOT NULL CHECK(stock>=0),version INTEGER NOT NULL DEFAULT 1);
-
     CREATE TABLE IF NOT EXISTS product_change_journal(seq INTEGER PRIMARY KEY AUTOINCREMENT,productId TEXT NOT NULL,data TEXT NOT NULL);
-
     CREATE TABLE IF NOT EXISTS sales(id TEXT PRIMARY KEY,reference TEXT NOT NULL UNIQUE,total INTEGER NOT NULL CHECK(total>=0),tendered INTEGER NOT NULL,change INTEGER NOT NULL,method TEXT NOT NULL,createdAt TEXT NOT NULL,items TEXT NOT NULL,staffId TEXT NOT NULL REFERENCES users(id));
     CREATE TRIGGER IF NOT EXISTS sales_immutable_update BEFORE UPDATE ON sales BEGIN SELECT RAISE(ABORT,'sales are immutable'); END;
     CREATE TRIGGER IF NOT EXISTS sales_immutable_delete BEFORE DELETE ON sales BEGIN SELECT RAISE(ABORT,'sales are immutable'); END;
@@ -72,6 +98,8 @@ export async function createService({dbPath='data/clinch.sqlite',ownerPassword,o
     CREATE TABLE IF NOT EXISTS applications(id TEXT PRIMARY KEY,jobId TEXT NOT NULL REFERENCES jobs(id),customerId TEXT NOT NULL REFERENCES users(id),customerName TEXT NOT NULL,message TEXT NOT NULL,createdAt TEXT NOT NULL,UNIQUE(jobId,customerId));
     CREATE TABLE IF NOT EXISTS audit(id TEXT PRIMARY KEY,userId TEXT NOT NULL,actor TEXT NOT NULL,action TEXT NOT NULL,detail TEXT NOT NULL,createdAt TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS receipts(id TEXT PRIMARY KEY,userId TEXT NOT NULL,fingerprint TEXT NOT NULL,data TEXT NOT NULL,createdAt TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS purchase_receipts(id TEXT PRIMARY KEY,userId TEXT NOT NULL REFERENCES users(id),merchant TEXT NOT NULL,receiptDate TEXT NOT NULL,currency TEXT NOT NULL,subtotal TEXT NOT NULL,tax TEXT NOT NULL,total TEXT NOT NULL,lineItems TEXT NOT NULL,createdAt TEXT NOT NULL);
+    CREATE INDEX IF NOT EXISTS purchase_receipts_created ON purchase_receipts(createdAt DESC);
   `);
   const get=(sql,...args)=>db.prepare(sql).get(...args);
   const all=(sql,...args)=>db.prepare(sql).all(...args);
@@ -84,9 +112,6 @@ export async function createService({dbPath='data/clinch.sqlite',ownerPassword,o
     catch(error){db.exec(nested?'ROLLBACK TO nested_sale; RELEASE nested_sale':'ROLLBACK');throw error;}
   };
   const audit=(actor,action,detail)=>run('INSERT INTO audit VALUES(?,?,?,?,?,?)',randomUUID(),actor.id,actor.name,action,detail,stamp());
-
-  const recordProductChange=(id,data)=>run('INSERT INTO product_change_journal(productId,data) VALUES(?,?)',id,JSON.stringify(data));
-
   const bump=()=>run("UPDATE meta SET value=CAST(value AS INTEGER)+1 WHERE key='revision'");
   const provider=identity?'firebase':'local';
   const storedProvider=get("SELECT value FROM meta WHERE key='authProvider'")?.value;
@@ -125,6 +150,7 @@ export async function createService({dbPath='data/clinch.sqlite',ownerPassword,o
       run('INSERT INTO receipts VALUES(?,?,?,?,?)',id,actor.id,fingerprint,JSON.stringify(result),stamp());bump();return result;
     });
   };
+
   const service={
     db,close:()=>db.close(),
     async login(input) {
@@ -133,11 +159,49 @@ export async function createService({dbPath='data/clinch.sqlite',ownerPassword,o
       const client=input.client??'browser';if(!['browser','native'].includes(client))fail(400,'VALIDATION','Invalid client.');
       if(client==='native'&&role!=='owner')fail(403,'FORBIDDEN','The continuity app is for Owner accounts only.');
       const loginEmail=email(input.email);
-      if(typeof input.password!=='string'||input.password.length<1||input.password.length>128)fail(400,'VALIDATION','Enter your password.');
-      const pass=input.password;
-      const user=get('SELECT * FROM users WHERE email=?',loginEmail);
-      const remote=identity?await identity.login(loginEmail,pass):null;
-      const valid=identity?remote.uid===user?.id:await verifyPassword(pass,user?.password??dummyHash);
+
+        const user=get(
+          'SELECT * FROM users WHERE email=?',
+          loginEmail
+        );
+
+        let remote = null;
+        let valid = false;
+
+        if (identity) {
+          if (typeof input.idToken === 'string' && input.idToken.length > 0) {
+            remote = await identity.verify(input.idToken);
+            valid = remote.uid === user?.id;
+          } else {
+            if (
+              typeof input.password !== 'string' ||
+              input.password.length < 1 ||
+              input.password.length > 128
+            ) {
+              fail(400,'VALIDATION','Enter your password.');
+            }
+
+            remote = await identity.login(
+              loginEmail,
+              input.password
+            );
+
+            valid = remote.uid === user?.id;
+          }
+        } else {
+          if (
+            typeof input.password !== 'string' ||
+            input.password.length < 1 ||
+            input.password.length > 128
+          ) {
+            fail(400,'VALIDATION','Enter your password.');
+          }
+
+          valid = await verifyPassword(
+            input.password,
+            user?.password ?? dummyHash
+          );
+        }
       if(!user||!user.active||user.role!==role||!valid)fail(401,'INVALID_CREDENTIALS','Email, password, or selected role is incorrect.');
       const token=randomBytes(32).toString('base64url'),csrf=randomBytes(24).toString('base64url'),expires=now()+SESSION_MS;
       run('DELETE FROM sessions WHERE expires<=?',now());
@@ -181,6 +245,7 @@ export async function createService({dbPath='data/clinch.sqlite',ownerPassword,o
         products:all('SELECT * FROM products ORDER BY category,name'),
         sales:isCustomer?[]:all('SELECT s.id,s.reference,s.total,s.tendered,s.change,s.method,s.createdAt,s.items,l.id AS operationId,l.shift AS shiftId,l.occurred AS occurredAt,l.accepted AS acceptedAt FROM sales s LEFT JOIN terminal_ledger l ON l.saleId=s.id ORDER BY s.createdAt DESC').map(s=>({...s,items:JSON.parse(s.items)})),
         terminalReviews:service.terminal.reviews(user),
+        purchaseReceipts:isOwner?all('SELECT id,userId,merchant,receiptDate AS date,currency,subtotal,tax,total,lineItems,createdAt FROM purchase_receipts ORDER BY createdAt DESC').map(row=>({...row,lineItems:JSON.parse(row.lineItems)})):[],
         employees:isOwner?all("SELECT id,name,email,role,active,createdAt FROM users WHERE role='employee' ORDER BY name").map(e=>({...e,active:!!e.active})):[],
         jobs:all('SELECT * FROM jobs ORDER BY title').map(j=>({...j,open:!!j.open})),
         applications:(isCustomer?all('SELECT * FROM applications WHERE customerId=?',user.id):isOwner?all('SELECT * FROM applications ORDER BY createdAt DESC'):[]),
@@ -255,13 +320,10 @@ export async function createService({dbPath='data/clinch.sqlite',ownerPassword,o
       requireRole(user,'owner');
       return receipt(user,'product.create',input,payload=>{
         const id=randomUUID();
-
         const [name,category,price,stock]=catalogFields(payload);
         run('INSERT INTO products(id,name,category,price,stock) VALUES(?,?,?,?,?)',id,name,category,price,stock);
-        recordProductChange(id,{id,name,category,price,stock});
-
-        run('INSERT INTO products(id,name,category,price,stock) VALUES(?,?,?,?,?)',id,...catalogFields(payload));
-
+        run('INSERT INTO product_change_journal(productId,data) VALUES(?,?)',
+          id,JSON.stringify({id,name,category,price,stock}));
         audit(user,'product.create',id);
         return get('SELECT * FROM products WHERE id=?',id);
       });
@@ -269,22 +331,35 @@ export async function createService({dbPath='data/clinch.sqlite',ownerPassword,o
     updateProduct(user,id,input) {
       requireRole(user,'owner');const fields=catalogFields(input),version=int(input.version,'Version',1,Number.MAX_SAFE_INTEGER);
       return transaction(()=>{
-
-        const prior=get('SELECT id,name,category,price,stock FROM products WHERE id=?',id);
-        if(!prior)fail(404,'NOT_FOUND','Product was not found.');
-        const updated=run('UPDATE products SET name=?,category=?,price=?,stock=?,version=version+1 WHERE id=? AND version=?',...fields,id,version);
-        if(!updated.changes)fail(409,'STALE_VERSION','Stock or price changed. Refresh before editing this product.');
-        const data=Object.fromEntries(['name','category','price','stock']
-          .flatMap((key,index)=>prior[key]===fields[index]?[]:[[key,fields[index]]]));
-        if(Object.keys(data).length)recordProductChange(id,data);
-
         const prior=get('SELECT id FROM products WHERE id=?',id);
         if(!prior)fail(404,'NOT_FOUND','Product was not found.');
         const updated=run('UPDATE products SET name=?,category=?,price=?,stock=?,version=version+1 WHERE id=? AND version=?',...fields,id,version);
         if(!updated.changes)fail(409,'STALE_VERSION','Stock or price changed. Refresh before editing this product.');
-
+        run('INSERT INTO product_change_journal(productId,data) VALUES(?,?)',
+          id,JSON.stringify({name:fields[0],category:fields[1],price:fields[2],stock:fields[3]}));
         audit(user,'product.update',id);bump();
         return get('SELECT * FROM products WHERE id=?',id);
+      });
+    },
+    createPurchaseReceipt(user,input) {
+      requireRole(user,'owner');
+      return receipt(user,'purchase_receipt',input,payload=>{
+        const allowed=new Set(['merchant','date','currency','subtotal','tax','total','lineItems']);
+        if(Object.keys(payload).some(key=>!allowed.has(key)))fail(400,'VALIDATION','Only reviewed receipt fields can be saved.');
+        const merchant=text(payload.merchant,'Merchant',160);
+        const date=receiptDate(payload.date);
+        const currency=payload.currency==null||payload.currency==''?'':text(payload.currency,'Currency',3).toUpperCase();
+        if(currency&&!/^[A-Z]{3}$/.test(currency))fail(400,'VALIDATION','Currency must be a three-letter ISO code.');
+        const subtotal=receiptAmount(payload.subtotal,'Subtotal');
+        const tax=receiptAmount(payload.tax,'Tax');
+        const total=receiptAmount(payload.total,'Total',{required:true});
+        const lineItems=receiptLineItems(payload.lineItems);
+        const id=randomUUID(),createdAt=stamp();
+        const result={id,userId:user.id,merchant,date,currency,subtotal,tax,total,lineItems,createdAt};
+        run('INSERT INTO purchase_receipts VALUES(?,?,?,?,?,?,?,?,?,?)',
+          id,user.id,merchant,date,currency,subtotal,tax,total,JSON.stringify(lineItems),createdAt);
+        audit(user,'purchase_receipt.create',id);
+        return result;
       });
     },
     async createEmployee(user,input) {

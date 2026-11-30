@@ -39,6 +39,11 @@ service cloud.firestore {
       allow read, create: if isStaff();
     }
 
+    match /purchaseReceipts/{id} {
+      allow read: if isOwner();
+      allow write: if false;
+    }
+
     match /operations/{id} {
       allow get: if signedIn();
       allow create: if signedIn() && request.resource.data.userId == request.auth.uid;

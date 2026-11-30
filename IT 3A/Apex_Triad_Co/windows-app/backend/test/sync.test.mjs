@@ -1,147 +1,146 @@
-import test from 'node:test';
 import assert from 'node:assert/strict';
+import test from 'node:test';
 import { DatabaseSync } from 'node:sqlite';
-import { createService } from '../server/service.mjs';
-import { openProductSource, mirrorProductsToWebsite } from '../server/product-sync.mjs';
-import { importWebsiteSales, syncWebsiteStockToApp } from '../server/website-sales-sync.mjs';
+import {
+  mirrorProductsToWebsite,
+  openProductSource,
+  syncWebsiteProductsToApp
+} from '../server/product-sync.mjs';
+import {
+  mirrorPurchaseReceiptsToWebsite,
+  openPurchaseReceiptSource
+} from '../server/purchase-receipt-sync.mjs';
 
-function fakeFirestore({ sales = [], products = [], websiteSequence = 0 } = {}) {
-  const productDocs = new Map(products.map(product => [product.id, { ...product.data }]));
-  return {
-    productDocs,
-    collection(name) {
-      if (name === 'products') {
-        return { collectionName: name, get: async () => ({ docs: [...productDocs].map(([id, data]) => ({
-          id, data: () => data
-        })) }) };
-      }
-      const makeQuery = (cursor, size) => ({
-        orderBy() { return this; },
-        limit(value) { return makeQuery(cursor, value); },
-        startAfter(createdAt, id) { return makeQuery({ createdAt, id }, size); },
-        async get() {
-          const ordered = [...sales].sort((a, b) =>
-            a.data.createdAt.localeCompare(b.data.createdAt) || a.id.localeCompare(b.id));
-          const after = cursor ? ordered.filter(sale =>
-            sale.data.createdAt > cursor.createdAt ||
-            (sale.data.createdAt === cursor.createdAt && sale.id > cursor.id)) : ordered;
-          return { docs: after.slice(0, size).map(sale => ({
-            id: sale.id, data: () => sale.data, get: key => sale.data[key]
-          })) };
-        }
-      });
-      return makeQuery(null, 100);
-    },
-    doc(path) {
-      const id = path.split('/').pop();
-      return { id, path };
-    },
-    async runTransaction(work) {
-      return work({
-        get: async ref => {
-          if (ref.collectionName === 'products') {
-            return { docs: [...productDocs].map(([id, data]) => ({ id, data: () => data })) };
-          }
-          if (ref.path === 'clinchPos/website') {
-            return { data: () => ({ seq: websiteSequence }) };
-          }
-          return {
-            exists: productDocs.has(ref.id),
-            data: () => productDocs.get(ref.id)
-          };
-        },
-        create: (ref, data) => productDocs.set(ref.id, { ...data }),
-        update: (ref, data) => productDocs.set(ref.id, {
-          ...productDocs.get(ref.id), ...data
-        })
-      });
-    }
-  };
-}
-
-test('app product journal mirrors creates and only explicitly edited fields', async () => {
+function createDb() {
   const db = new DatabaseSync(':memory:');
   db.exec(`CREATE TABLE meta(key TEXT PRIMARY KEY,value TEXT NOT NULL);
-    CREATE TABLE product_change_journal(seq INTEGER PRIMARY KEY AUTOINCREMENT,productId TEXT,data TEXT);
-    INSERT INTO product_change_journal(productId,data)
-    VALUES('p1','{"id":"p1","name":"Tea","category":"Drinks","price":150,"stock":8}'),
-          ('p1','{"price":175}');`);
-  const source = openProductSource(db);
-  const firestore = fakeFirestore();
-  const result = await mirrorProductsToWebsite(source, firestore, { dryRun: false });
-  assert.equal(result.changes, 2);
-  assert.deepEqual(firestore.productDocs.get('p1'), {
-    id: 'p1', name: 'Tea', category: 'Drinks', price: 175, stock: 8
+    CREATE TABLE products(id TEXT PRIMARY KEY,name TEXT NOT NULL,category TEXT NOT NULL,
+      price INTEGER NOT NULL,stock INTEGER NOT NULL,version INTEGER NOT NULL DEFAULT 1);
+    CREATE TABLE purchase_receipts(id TEXT PRIMARY KEY,userId TEXT NOT NULL,merchant TEXT NOT NULL,
+      receiptDate TEXT NOT NULL,currency TEXT NOT NULL,subtotal TEXT NOT NULL,tax TEXT NOT NULL,
+      total TEXT NOT NULL,lineItems TEXT NOT NULL,createdAt TEXT NOT NULL);
+    INSERT INTO meta VALUES('revision','0');`);
+  return db;
+}
+
+function createFirestore(initial = {}) {
+  const documents = new Map(Object.entries(initial));
+  const firestore = {
+    doc: path => ({ path }),
+    collection(name) {
+      return {
+        async get() {
+          const prefix = `${name}/`;
+          return {
+            docs: [...documents.entries()]
+              .filter(([path]) => path.startsWith(prefix))
+              .map(([path, value]) => ({
+                id: path.slice(prefix.length),
+                data: () => structuredClone(value)
+              }))
+          };
+        }
+      };
+    },
+    async runTransaction(work) {
+      const writes = [];
+      const tx = {
+        async get(ref) {
+          const value = documents.get(ref.path);
+          return { exists: value !== undefined, data: () => structuredClone(value) };
+        },
+        create(ref, value) { writes.push({ type: 'create', path: ref.path, value }); },
+        update(ref, value) { writes.push({ type: 'update', path: ref.path, value }); }
+      };
+      const result = await work(tx);
+      for (const write of writes) {
+        if (write.type === 'create' && documents.has(write.path)) {
+          throw new Error(`Document ${write.path} already exists.`);
+        }
+        documents.set(write.path, write.type === 'update'
+          ? { ...documents.get(write.path), ...write.value }
+          : structuredClone(write.value));
+      }
+      return result;
+    }
+  };
+  return { firestore, documents };
+}
+
+test('Firestore products are imported and refreshed in the app database', async () => {
+  const db = createDb();
+  const { firestore } = createFirestore({
+    'products/existing': { name: 'Updated coffee', category: 'Drinks', price: 250, stock: 7 },
+    'products/new-item': { name: 'Notebook', category: 'Supplies', price: 500, stock: 4 }
   });
+  db.prepare('INSERT INTO products(id,name,category,price,stock) VALUES(?,?,?,?,?)')
+    .run('existing', 'Old coffee', 'Drinks', 200, 1);
+
+  const result = await syncWebsiteProductsToApp(db, firestore, { dryRun: false });
+
+  assert.deepEqual(result, { products: 2, added: 1, updated: 1, preview: null });
+  assert.deepEqual(
+    db.prepare('SELECT id,name,category,price,stock FROM products ORDER BY id').all().map(row => ({ ...row })),
+    [
+      { id: 'existing', name: 'Updated coffee', category: 'Drinks', price: 250, stock: 7 },
+      { id: 'new-item', name: 'Notebook', category: 'Supplies', price: 500, stock: 4 }
+    ]
+  );
+  assert.equal(db.prepare("SELECT value FROM meta WHERE key='revision'").get().value, '1');
+  db.close();
+});
+
+test('app product edits mirror to Firestore and acknowledge only successful writes', async () => {
+  const db = createDb();
+  const { firestore, documents } = createFirestore();
+  const source = openProductSource(db);
+  db.prepare('INSERT INTO product_change_journal(productId,data) VALUES(?,?)')
+    .run('new-item', JSON.stringify({
+      id: 'new-item', name: 'Notebook', category: 'Supplies', price: 500, stock: 4
+    }));
+
+  const result = await mirrorProductsToWebsite(source, firestore, { dryRun: false });
+
+  assert.equal(result.changes, 1);
+  assert.equal(documents.get('products/new-item').price, 500);
   assert.equal(source.read().changes.length, 0);
   db.close();
 });
 
-test('product create and update operations record only intentional fields', async () => {
-  const service = await createService({
-    dbPath: ':memory:',
-    ownerEmail: 'owner@example.test',
-    ownerPassword: 'a-valid-test-password'
-  });
-  const owner = { id: 'owner', name: 'Owner', role: 'owner' };
-  const product = service.createProduct(owner, {
-    operationId: 'product-create-operation',
-    name: 'Tea', category: 'Drinks', price: 150, stock: 8
-  });
-  service.updateProduct(owner, product.id, {
-    name: 'Tea', category: 'Drinks', price: 175, stock: 8, version: product.version
-  });
-  const changes = service.db.prepare(
-    'SELECT data FROM product_change_journal ORDER BY seq').all().map(row => JSON.parse(row.data));
-  assert.deepEqual(changes[0], {
-    id: product.id, name: 'Tea', category: 'Drinks', price: 150, stock: 8
-  });
-  assert.deepEqual(changes[1], { price: 175 });
-  service.close();
+test('reviewed receipts mirror without image data and advance the cursor', async () => {
+  const db = createDb();
+  const { firestore, documents } = createFirestore();
+  db.prepare('INSERT INTO purchase_receipts VALUES(?,?,?,?,?,?,?,?,?,?)').run(
+    'receipt-1', 'owner-1', 'Market', '2026-11-29', 'PHP', '100.00', '12.00',
+    '112.00', JSON.stringify([{ description: 'Paper', quantity: '2', unitPrice: '50.00', amount: '100.00' }]),
+    '2026-11-29T10:00:00.000Z'
+  );
+  const source = openPurchaseReceiptSource(db);
+
+  const result = await mirrorPurchaseReceiptsToWebsite(source, firestore, { dryRun: false });
+
+  assert.equal(result.receipts, 1);
+  assert.equal(documents.get('purchaseReceipts/receipt-1').total, '112.00');
+  assert.equal(Object.hasOwn(documents.get('purchaseReceipts/receipt-1'), 'imageBase64'), false);
+  assert.equal(source.read().receipts.length, 0);
+  db.close();
 });
 
-test('website sales are imported once and website stock replaces stale app counts', async () => {
-  const db = new DatabaseSync(':memory:');
-  db.exec(`CREATE TABLE meta(key TEXT PRIMARY KEY,value TEXT NOT NULL);
-    INSERT INTO meta VALUES('revision','1');
-    INSERT INTO meta VALUES('websiteStockBaseline','0');
-    CREATE TABLE users(id TEXT PRIMARY KEY,role TEXT);
-    INSERT INTO users VALUES('owner','owner');
-    CREATE TABLE products(id TEXT PRIMARY KEY,stock INTEGER,version INTEGER);
-    INSERT INTO products VALUES('p1',9,1);
-    CREATE TABLE sales(id TEXT PRIMARY KEY,reference TEXT UNIQUE,total INTEGER,tendered INTEGER,change INTEGER,method TEXT,createdAt TEXT,items TEXT,staffId TEXT);
-    CREATE TABLE firestore_journal(seq INTEGER PRIMARY KEY,operationId TEXT,saleId TEXT);
-    CREATE TABLE product_change_journal(seq INTEGER PRIMARY KEY AUTOINCREMENT,productId TEXT,data TEXT);
-    CREATE TABLE audit(id TEXT PRIMARY KEY,userId TEXT,actor TEXT,action TEXT,detail TEXT,createdAt TEXT);`);
-  const sale = {
-    source: 'web', method: 'cash', reference: 'TX-WEB1', total: 300,
-    tendered: 500, change: 200, createdAt: '2026-11-25T10:00:00.000Z',
-    items: [{ productId: 'p1', productName: 'Tea', unitPrice: 150, quantity: 2, total: 300 }]
-  };
-  const firestore = fakeFirestore({
-    sales: [{ id: 'web-sale-1', data: sale }],
-    products: [{ id: 'p1', data: { stock: 7 } }]
+test('receipt conflicts do not advance the sync cursor', async () => {
+  const db = createDb();
+  const { firestore } = createFirestore({
+    'purchaseReceipts/receipt-1': { id: 'receipt-1', merchant: 'Different receipt' }
   });
-  const imported = await importWebsiteSales(db, firestore, {
-    dryRun: false, documentId: '__name__'
-  });
-  assert.equal(imported.sales, 1);
-  assert.equal((await importWebsiteSales(db, firestore, {
-    dryRun: false, documentId: '__name__'
-  })).sales, 0);
-  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM sales').get().n, 1);
-  db.prepare('INSERT INTO sales VALUES(?,?,?,?,?,?,?,?,?)').run(
-    'local-sale', 'TX-LOCAL', 150, 200, 50, 'cash', '2026-11-25T10:01:00.000Z',
-    JSON.stringify([{ productId: 'p1', quantity: 1 }]), 'owner');
-  db.prepare('INSERT INTO firestore_journal VALUES(1,?,?)').run('local-operation', 'local-sale');
-  assert.deepEqual((await syncWebsiteStockToApp(db, firestore, { dryRun: false })).updated, [
-    { id: 'p1', stock: 6 }
-  ]);
-  assert.equal(db.prepare('SELECT stock FROM products WHERE id=?').get('p1').stock, 6);
-  db.prepare('UPDATE products SET stock=4 WHERE id=?').run('p1');
-  db.prepare('INSERT INTO product_change_journal(productId,data) VALUES(?,?)')
-    .run('p1', '{"stock":4}');
-  assert.deepEqual((await syncWebsiteStockToApp(db, firestore, { dryRun: false })).updated, []);
-  assert.equal(db.prepare('SELECT stock FROM products WHERE id=?').get('p1').stock, 4);
+  db.prepare('INSERT INTO purchase_receipts VALUES(?,?,?,?,?,?,?,?,?,?)').run(
+    'receipt-1', 'owner-1', 'Market', '2026-11-29', 'PHP', '100.00', '12.00',
+    '112.00', '[]', '2026-11-29T10:00:00.000Z'
+  );
+  const source = openPurchaseReceiptSource(db);
+
+  await assert.rejects(
+    mirrorPurchaseReceiptsToWebsite(source, firestore, { dryRun: false }),
+    /already exists on the website with different data/
+  );
+  assert.equal(source.read().receipts.length, 1);
   db.close();
 });
