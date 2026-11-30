@@ -59,7 +59,8 @@ GoRouter buildWFRouter(WFState s, {String? initial}) {
     GoRoute(path: '/directory/office/:id', builder: (_, st) => OfficeScreen(id: st.pathParameters['id']!)),
     GoRoute(path: '/directory/faculty/:id', builder: (_, st) => FacultyProfileScreen(
       key: ValueKey(st.uri.toString()), id: st.pathParameters['id']!, query: q(st)['q'] ?? '')),
-    GoRoute(path: '/directory/process/:id', builder: (_, st) => ProcessScreen(id: st.pathParameters['id']!, step: int.tryParse(q(st)['step'] ?? '') ?? 0)),
+    GoRoute(path: '/directory/process/:id', builder: (_, st) => DirectoryProcessScreen(
+      id: st.pathParameters['id']!, verified: q(st)['verified'] == '1', step: int.tryParse(q(st)['step'] ?? '') ?? 0)),
   ]);
 }
 

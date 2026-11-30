@@ -1,4 +1,4 @@
-import { isObject, type Evidence } from "./logic.ts";
+import { isCampusId, isObject, type Evidence, type ProcessDetails } from "./logic.ts";
 
 const PAGE_SIZE = 250;
 const CACHE_MS = 30_000;
@@ -43,7 +43,7 @@ function buildEvidence(places: Row[], faculty: Row[], processes: Row[]): Evidenc
     };
   });
   const processRecords: Evidence[] = processes
-    .filter((p) => p.status === "verified" && p.is_published === true && text(p.id) && text(p.name))
+    .filter((p) => p.status === "verified" && p.is_published === true && isCampusId(p.id) && text(p.name))
     .map((p) => {
       const requirements = ordered(p.process_requirements).map((r) => text(r.text, 400)).filter(Boolean);
       const steps = ordered(p.process_steps).flatMap((s) => {
@@ -51,10 +51,27 @@ function buildEvidence(places: Row[], faculty: Row[], processes: Row[]): Evidenc
         const action = text(s.action, 400);
         return title && action ? [`${s.position}. ${title} — ${action}`] : [];
       });
+      const source = text(p.source, 1000);
+      const details: ProcessDetails | undefined = source ? {
+        source,
+        requirements: ordered(p.process_requirements).flatMap<ProcessDetails["requirements"][number]>((r) => {
+          const entry = text(r.text, 1600);
+          return entry && (r.kind === "document" || r.kind === "note") ? [{ kind: r.kind, text: entry }] : [];
+        }).slice(0, 6),
+        steps: ordered(p.process_steps).flatMap((s) => {
+          const title = text(s.title), action = text(s.action, 1600), position = Number(s.position);
+          const officeId = text(s.office_place_id);
+          return title && action && position > 0 && position <= 2147483647 ? [{
+            position, title, action,
+            officeId: placeRecords.some((place) => place.type === "place" && place.id === officeId &&
+              (place.kind === "office" || place.kind === "room")) ? officeId : undefined,
+          }] : [];
+        }).slice(0, 8),
+      } : undefined;
       return {
         type: "process", id: text(p.id), label: text(p.name),
-        summary: text(p.summary, 400), before: text(p.before_you_start, 400),
-        requirements: requirements.slice(0, 6), steps: steps.slice(0, 8),
+        summary: text(p.summary, details ? 1200 : 400), before: text(p.before_you_start, details ? 1600 : 400),
+        requirements: requirements.slice(0, 6), steps: steps.slice(0, 8), details,
       };
     });
   return [...placeRecords, ...facultyRecords, ...processRecords];
@@ -82,7 +99,7 @@ export function sourceLoader(base: string, key: string, fetcher: typeof fetch, n
     const [places, faculty, processes] = await Promise.all([
       read("places?select=id,kind,name,short_name,aka,room_code,room_label,floor,parent_id,lat,lng,status&status=eq.verified", 2000),
       read("faculty_directory?select=id,full_name,position_title,college_id,office_id,status&status=eq.verified", 2000),
-      read("processes?select=id,name,summary,before_you_start,status,is_published,process_requirements(position,text),process_steps(position,title,action)&status=eq.verified&is_published=eq.true", 250),
+      read("processes?select=id,name,summary,before_you_start,source,status,is_published,process_requirements(position,kind,text),process_steps(position,title,action,office_place_id)&status=eq.verified&is_published=eq.true", 250),
     ]);
     return buildEvidence(places, faculty, processes);
   }

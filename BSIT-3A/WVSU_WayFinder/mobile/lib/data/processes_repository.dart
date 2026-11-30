@@ -15,9 +15,9 @@ class ProcessStep {
 }
 
 class ProcessGuide {
-  const ProcessGuide({required this.id, required this.name, this.summary, this.beforeYouStart, required this.documents, required this.notes, required this.steps, required this.isDemo});
+  const ProcessGuide({required this.id, required this.name, this.summary, this.beforeYouStart, this.source, required this.documents, required this.notes, required this.steps, required this.isDemo});
   final String id, name;
-  final String? summary, beforeYouStart;
+  final String? summary, beforeYouStart, source;
   final List<String> documents, notes;
   final List<ProcessStep> steps;
   final bool isDemo;
@@ -39,6 +39,7 @@ ProcessGuide _parse(Map<String, dynamic> j, {required bool demo}) {
     name: j['name'] as String,
     summary: j['summary'] as String?,
     beforeYouStart: (demo ? j['beforeYouStart'] : j['before_you_start']) as String?,
+    source: j['source'] as String?,
     documents: [for (final r in reqs) if (r['kind'] == 'document') r['text'] as String],
     notes: [for (final r in reqs) if (r['kind'] == 'note') r['text'] as String],
     steps: [for (final s in steps) ProcessStep(s['position'] as int, (demo ? s['officePlaceId'] : s['office_place_id']) as String?, s['title'] as String, s['action'] as String)],
@@ -50,7 +51,7 @@ class LiveProcessesRepository implements ProcessesRepository {
   LiveProcessesRepository(this.config, {http.Client? client}) : _client = client ?? http.Client();
   final AppConfig config;
   final http.Client _client;
-  static const _select = 'select=id,name,summary,before_you_start,process_requirements(position,kind,text),process_steps(position,office_place_id,title,action)';
+  static const _select = 'select=id,name,summary,before_you_start,source,process_requirements(position,kind,text),process_steps(position,office_place_id,title,action)';
   @override
   bool get isDemo => false;
 

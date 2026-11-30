@@ -8,6 +8,11 @@ import { BUNDLED_ROOMS, TYPE_LABEL, matchRoom, type RoomEntry } from "../data/ro
 import { answerFor, Q1 } from "../demo/ask";
 import { FacultyList } from "./Faculty";
 import { Unavailable } from "../ui/Unavailable";
+import ProcessDetailPage from "../../features/processes/ProcessDetailPage";
+import LoadError from "../../components/LoadError";
+import { useAsync } from "../../lib/usePlaces";
+import { isCampusId } from "../../../supabase/functions/ai-guide/logic";
+import { navigationLinks } from "../live/navigationActions";
 
 /* ---------- process helpers ---------- */
 /** The buildings a process sends you to, in walking order (consecutive steps in one building share a stop). */
@@ -41,6 +46,55 @@ function ProcCard({ id, pr }: { id: string; pr: any }) {
   );
 }
 const officeMatch = (o: any, q: string) => !q || [o.name, W.places[o.place].name, ...(W.places[o.place].aka || []), ...(o.keywords || [])].join(" ").toLowerCase().includes(q);
+const processTab = "/directory?tab=processes";
+function LiveProcessList({ query }: { query: string }) {
+  const { services: { processes } } = useWF();
+  const list = useAsync(query, () => processes!.search(query), !!processes);
+  if (!processes) return <p className="small">Connect to Live Mode to browse verified processes.</p>;
+  if (list.state === "loading") return <p role="status">Loading process guides…</p>;
+  if (list.state === "error") return <LoadError what="process guides" onRetry={list.reload} />;
+  const guides = list.result.data.filter(({ id }) => isCampusId(id));
+  return guides.length ? <div className="stack gap-12">{guides.map((guide) =>
+    <Link key={guide.id} className="proc-card" to={`/directory/process/${enc(guide.id)}?verified=1`}>
+      <span className="proc-ic"><I n="list" /></span>
+      <span className="grow"><span className="h3">{guide.name}</span><span className="small">{guide.steps.length} steps</span></span>
+      <I n="chev" cls="ico chev" />
+    </Link>)}</div> : <p className="small">No verified process guides found.</p>;
+}
+
+export function DirectoryProcess() {
+  const { id = "" } = useParams();
+  const [params] = useSearchParams();
+  const { demo, S, services: { processes } } = useWF();
+  const verified = params.get("verified") === "1";
+  if (demo && !verified || !verified && processForMode(id, false)) return <Process />;
+  if (!demo && processes && isCampusId(id)) {
+    const load: typeof processes.get = async (processId) => {
+      const result = await processes.get(processId);
+      const guide = result.data;
+      if (!guide || guide.isDemo || guide.id !== processId) return { data: null, mode: "live" };
+      return result;
+    };
+    return <section className={`view${S.signed ? " has-tabs" : ""}`}>
+      <Bar title="Process" back={processTab} backLabel="Processes" />
+      <div className="scroll" style={{ top: 60 }}><div className="pad live-process-detail">
+        <ProcessDetailPage key={id} id={id} load={load} back={processTab} officeRoute={async (officeId) => {
+          if (!isCampusId(officeId)) return null;
+          const view = await processes.place(officeId);
+          if (!view || view.place.id !== officeId || view.place.status !== "verified" || view.parent?.status !== "verified") return null;
+          const { kind, name } = view.place;
+          if (kind !== "office" && kind !== "room") return null;
+          return navigationLinks({
+            version: 1, destination: { kind: "place", id: officeId }, destinationLabel: name,
+            buildingId: view.parent.id, indoorKind: kind, actions: ["details"],
+          }, null)[0]?.to ?? null;
+        }} />
+      </div></div>
+      {S.signed && <Tabs on="Directory" />}
+    </section>;
+  }
+  return <Unavailable title="University process" message="This process guide is unavailable." back={processTab} />;
+}
 
 /* ---------- 26–26C, 29–30 Directory ---------- */
 export function Directory() {
@@ -72,7 +126,8 @@ export function Directory() {
   }
   if (tab === "rooms") content = <RoomsTab rooms={BUNDLED_ROOMS} q={raw.trim()} none={() => noResults("room")} />;
   if (tab === "processes") { const list = processes.filter(([, pr]) => !q || [pr.title, ...pr.keywords].join(" ").toLowerCase().includes(q));
-    content = <div className="stack gap-12">{list.length ? list.map(([id, pr]) => <ProcCard key={id} id={id} pr={pr} />) : noResults("process")}</div>; }
+    content = demo ? <div className="stack gap-12">{list.length ? list.map(([id, pr]) => <ProcCard key={id} id={id} pr={pr} />) : noResults("process")}</div>
+      : <LiveProcessList key={q} query={q} />; }
   if (tab === "buildings") {
     const rows = (Object.entries(W.places) as [string, any][]).filter(([, pl]) => !q || [pl.name, ...(pl.aka || [])].join(" ").toLowerCase().includes(q));
     rows.sort((a, b) => (+!!b[1].photo - +!!a[1].photo) || (+((b[1].blueprints || []).length > 0) - +((a[1].blueprints || []).length > 0)) || a[1].name.localeCompare(b[1].name));
@@ -101,7 +156,7 @@ export function Directory() {
       <div className="scroll" style={{ top: 60 }}><div className="pad stack gap-16" style={{ paddingBottom: 28 }}>
         <h1 className="h1">Directory</h1>
         <form className="field" role="search" onSubmit={submit}><I n="search" /><input name="q" key={raw} defaultValue={raw}
-          placeholder={tab === "faculty" ? "Search by name, title or email" : tab === "rooms" ? "Try “NAB 201”, “ICT 302” or “Dean’s Office”" : "Try “Registrar” or “transcript”"}
+          placeholder={tab === "faculty" ? "Search by name, title or email" : tab === "rooms" ? "Try “NAB 201”, “ICT 302” or “Dean’s Office”" : tab === "processes" && !demo ? "Search verified processes" : "Try “Registrar” or “transcript”"}
           aria-label={tab === "faculty" ? "Search faculty" : "Search offices, processes and buildings"} /></form>
         <div className="chips" role="tablist" aria-label="Directory sections">{chips.map(([k, l]) => <button key={k} role="tab" className="chip" aria-selected={k === tab} onClick={() => nav(`/directory?tab=${k}${q ? `&q=${enc(q)}` : ""}`, { replace: true })}>{l}</button>)}</div>
         {content}

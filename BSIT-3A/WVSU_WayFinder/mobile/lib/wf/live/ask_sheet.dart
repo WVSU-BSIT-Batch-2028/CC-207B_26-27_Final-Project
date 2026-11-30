@@ -12,13 +12,20 @@ const _suggestions = {
     'Where is the Registrar?',
     'Where is QH 1?',
     'Where is CICT Building?',
+    'How do I apply for LOA?',
   ],
-  Lang.tl: ['Saan ang Registrar?', 'Saan ang QH 1?', 'Saan ang CICT Building?'],
+  Lang.tl: ['Saan ang Registrar?', 'Saan ang QH 1?', 'Saan ang CICT Building?', 'Paano mag-apply ng LOA?'],
   Lang.hil: [
     'Diin ang Registrar?',
     'Diin ang QH 1?',
     'Diin ang CICT Building?',
+    'Ano ang kinahanglanon para sa LOA?',
   ],
+};
+const _processLabels = {
+  Lang.en: ('View Full Procedure', 'Source'),
+  Lang.tl: ('Tingnan ang Buong Proseso', 'Pinagmulan'),
+  Lang.hil: ('Tan-awa ang Bug-os nga Proseso', 'Ginkuhaan'),
 };
 
 String? guideDestination(Citation citation, WFData data) {
@@ -367,7 +374,7 @@ class _LiveAskSheetState extends State<LiveAskSheet> {
   Widget _emptyConversation() {
     final suggestions =
         _suggestions[_language == Lang.auto ? Lang.en : _language]!;
-    const icons = [Ic.pin, Ic.map, Ic.bldg];
+    const icons = [Ic.pin, Ic.map, Ic.bldg, Ic.list];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -440,13 +447,20 @@ class _LiveAskSheetState extends State<LiveAskSheet> {
     final error = turn.error;
     final navigation = answer?.navigation;
     final clarification = answer?.clarification;
+    final process = answer?.process;
+    final processChoices = answer?.processChoices ?? const <ProcessChoice>[];
+    final processSource = process == null ? null : answer?.citations
+        .where((citation) => citation.type == 'process' && citation.id == process.id).firstOrNull;
+    final showProcess = processSource != null && clarification == null &&
+        navigation?.destination.kind != CampusRefKind.map && answer?.citations.firstOrNull == processSource;
     final links = navigation == null ? null : navigationLinks(navigation, widget.data, widget.selectedStart);
     final showCard = links != null && links.isNotEmpty;
     final destinationRef = navigation?.destination;
     final source = showCard && destinationRef?.kind == CampusRefKind.place
         ? answer?.citations.where((citation) => citation.type == 'place' && citation.id == destinationRef?.id).firstOrNull
         : null;
-    final sources = answer?.citations.where((citation) => citation != source).toList() ?? const <Citation>[];
+    final sources = answer?.citations.where((citation) => citation != source && citation != processSource &&
+      !(citation.type == 'process' && processChoices.any((choice) => choice.id == citation.id))).toList() ?? const <Citation>[];
     return [
       const SizedBox(height: 12),
       Align(
@@ -525,15 +539,24 @@ class _LiveAskSheetState extends State<LiveAskSheet> {
         ], warning: true),
       if (answer != null)
         _reply([
-          if ((!showCard || !answer.grounded || answer.fallbackReason != null) && clarification == null) ...[
+          if ((!showCard || !answer.grounded || answer.fallbackReason != null) && clarification == null && processSource == null && processChoices.isEmpty) ...[
             _answerState(answer),
             const SizedBox(height: 8),
           ],
-          Semantics(
+          if (showProcess && process != null)
+            _processCard(process, processSource, answer)
+          else Semantics(
             liveRegion: true,
-            child: Text(clarification == null ? answer.answer : answer.answer.split('\n').first, style: T.body),
+            child: Text(clarification == null && processChoices.isEmpty ? answer.answer : answer.answer.split('\n').first, style: T.body),
           ),
           const SizedBox(height: 12),
+          if (processChoices.isNotEmpty)
+            Wrap(spacing: 6, runSpacing: 4, children: [
+              for (final (index, option) in processChoices.indexed)
+                Btn(option.label, kind: BK.outline, small: true,
+                  onTap: loading || waiting || turn != _turns.lastOrNull ? null
+                      : () => _ask('${index + 1}', label: option.label)),
+            ]),
           if (clarification != null)
             Wrap(spacing: 6, runSpacing: 4, children: [
               for (final (index, option) in clarification.options.indexed)
@@ -626,6 +649,24 @@ class _LiveAskSheetState extends State<LiveAskSheet> {
           ),
         ],
       ),
+    );
+  }
+
+  Widget _processCard(GuideProcess process, Citation citation, GuideAnswer answer) {
+    final labels = _processLabels[answer.language] ?? _processLabels[Lang.en]!;
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(color: C.blueSoft, borderRadius: BorderRadius.circular(14)),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(citation.label, style: T.h3),
+        const SizedBox(height: 6),
+        Semantics(liveRegion: true, child: Text(answer.answer, style: T.body)),
+        const SizedBox(height: 10),
+        Btn(labels.$1, small: true, onTap: () => widget.openPage('/directory/process/${enc(process.id)}?verified=1')),
+        const SizedBox(height: 8),
+        Text('${labels.$2} · ${process.source}', style: T.small),
+      ]),
     );
   }
 

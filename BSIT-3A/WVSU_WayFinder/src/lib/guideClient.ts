@@ -1,4 +1,4 @@
-import { clarificationContext, isLang, isObject, readClarification, readContext, readNavigation, type Citation, type ConversationContext, type GuideAnswer, type LanguageChoice } from "../../supabase/functions/ai-guide/logic";
+import { clarificationContext, isLang, isObject, readClarification, readContext, readNavigation, readProcess, readProcessChoices, type Citation, type ConversationContext, type GuideAnswer, type LanguageChoice } from "../../supabase/functions/ai-guide/logic";
 import { functionsUrl, isLiveConfigured, publishableKey } from "./data/live";
 
 export type GuideResult = GuideAnswer & { retryAfter?: number };
@@ -56,6 +56,7 @@ export async function requestGuide(q: string, lang: LanguageChoice, {
     const safeNavigation = navigation && (navigation.destination.kind === "map" ||
       grounded && citations.some(({ type, id }) => type === "place" && id === navigation.destination.id)) ? navigation : undefined;
     const clarification = readClarification(body.clarification);
+    const candidateProcess = grounded ? readProcess(body.process, citations) : undefined;
     const nextContext = readContext(isObject(body.context) ? {
       ...body.context,
       ...(safeNavigation && { navigation: { destination: safeNavigation.destination, origin: safeNavigation.origin } }),
@@ -63,6 +64,9 @@ export async function requestGuide(q: string, lang: LanguageChoice, {
     } : body.context);
     const safeContext = nextContext && nextContext.refs.every((ref) =>
       citations.some(({ type, id }) => type === ref.type && id === ref.id)) ? nextContext : undefined;
+    const process = !safeContext?.choices && safeContext?.refs.some(({ type, id }) =>
+      type === "process" && id === candidateProcess?.id) ? candidateProcess : undefined;
+    const processChoices = grounded ? readProcessChoices(body.processChoices, safeContext, citations) : undefined;
     const fallbackReason = answerMode === "records" && (reason === "provider_timeout" || reason === "provider_unavailable"
       || reason === "invalid_output" || reason === "rate_limited") ? reason : undefined;
     return {
@@ -70,7 +74,8 @@ export async function requestGuide(q: string, lang: LanguageChoice, {
       citations: grounded ? citations : [], grounded,
       ...(safeNavigation && { navigation: safeNavigation }),
       ...(safeContext?.clarification && { clarification }),
-      ...(safeContext && { context: { ...safeContext, ...(isLang(body.lang) && { lang: body.lang }) } }),
+      ...(process && { process }), ...(processChoices && { processChoices }),
+      ...(safeContext && { context: { ...safeContext, processStep: process?.step, ...(isLang(body.lang) && { lang: body.lang }) } }),
       ...(answerMode && { answerMode }), ...(fallbackReason && { fallbackReason }),
       ...(fallbackReason === "rate_limited" && { retryAfter: cooldownSeconds(res) }),
     };

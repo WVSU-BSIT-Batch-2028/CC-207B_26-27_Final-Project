@@ -36,8 +36,8 @@ class LivePlacesRepository implements PlacesRepository {
   // `parent:places!parent_id(*)` form makes PostgREST return the row's CHILDREN as a list instead.
   static const _select = 'select=*,parent:parent_id(*)';
 
-  Future<List<PlaceView>> _fetch(String filter) async {
-    final uri = Uri.parse('${config.restBase}/places?$_select&status=eq.verified&$filter');
+  Future<List<PlaceView>> _fetch(String filter, {String select = _select}) async {
+    final uri = Uri.parse('${config.restBase}/places?$select&status=eq.verified&$filter');
     final http.Response res;
     try {
       res = await _client.get(uri, headers: {
@@ -75,6 +75,13 @@ class LivePlacesRepository implements PlacesRepository {
   Future<PlaceView?> getPlace(String id) async {
     final rows = await _fetch('id=eq.${Uri.encodeQueryComponent(id)}&limit=1');
     return rows.isEmpty ? null : rows.first;
+  }
+
+  Future<PlaceView?> getProcessOffice(String id) async {
+    const fields = 'id,kind,name,status';
+    final rows = await _fetch('kind=in.(office,room)&id=eq.${Uri.encodeQueryComponent(id)}&limit=1',
+      select: 'select=$fields,parent:parent_id($fields)');
+    return rows.firstOrNull;
   }
 
   @override

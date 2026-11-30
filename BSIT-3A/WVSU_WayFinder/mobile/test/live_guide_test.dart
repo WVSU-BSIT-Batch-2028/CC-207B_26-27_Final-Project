@@ -6,10 +6,13 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:wvsu_wayfinder/core/config.dart';
 import 'package:wvsu_wayfinder/core/mode.dart';
 import 'package:wvsu_wayfinder/data/campus.dart' as campus;
 import 'package:wvsu_wayfinder/data/guide_client.dart';
+import 'package:wvsu_wayfinder/data/places_repository.dart';
+import 'package:wvsu_wayfinder/data/processes_repository.dart';
 import 'package:wvsu_wayfinder/wf/app.dart';
 import 'package:wvsu_wayfinder/wf/core.dart';
 import 'package:wvsu_wayfinder/wf/live/ask_sheet.dart';
@@ -29,6 +32,95 @@ void main() {
   late WFData data;
   TestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(() async { data = await WFData.load(); });
+
+  const permitId = 'within_campus_activity_permit';
+  const permitName = 'Within-Campus Activity Permit (Permit B)';
+  const permitCitation = {'type': 'process', 'id': permitId, 'label': permitName};
+  const outside = {'id': 'off_campus_activity_permit', 'label': 'Off-Campus Activity Permit (Permit B)'};
+  const choices = [outside, {'id': permitId, 'label': permitName}];
+  const headers = {'content-type': 'application/json; charset=utf-8'};
+
+  testWidgets('taps a process choice, retains the discussed step and opens the exact Live guide', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    await tester.binding.setSurfaceSize(const Size(390, 740));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final client = GuideClient(_config, requireEvidence: true, client: MockClient((request) async {
+      final body = jsonDecode(request.body) as Map;
+      final question = body['q'];
+      final first = question == 'Permit B';
+      final choice = question == '2';
+      if (choice) expect(body['context']['choices'], isTrue);
+      if (!first && !choice) expect(body['context']['processStep'], 1);
+      return http.Response(jsonEncode({
+        'evidenceVersion': 1, 'lang': 'en', 'grounded': true,
+        'citations': [if (first) {'type': 'process', ...outside}, permitCitation],
+        'context': {'intent': 'procedure', 'choices': first, 'refs': [
+          if (first) {'type': 'process', 'id': outside['id']},
+          {'type': 'process', 'id': permitId},
+        ]},
+        'answer': first ? 'Which procedure do you mean?\n1. Off campus\n2. Within campus' :
+          choice ? '1. Prepare Form F01' : '2. Submit the application',
+        if (first) 'processChoices': choices,
+        if (!first) 'process': {'version': 1, 'id': permitId, 'source': 'OSA source poster', 'step': choice ? 1 : 2},
+      }), 200, headers: headers);
+    }));
+    final repo = LiveProcessesRepository(_config, client: MockClient((request) async {
+      expect(request.url.queryParameters['id'], 'eq.$permitId');
+      expect(request.url.queryParameters['status'], 'eq.verified');
+      return http.Response(jsonEncode([{
+        'id': permitId, 'name': permitName, 'summary': 'Live-only procedure details.',
+        'process_steps': [{'position': 1, 'title': 'Prepare Form F01', 'action': 'Read the application.', 'office_place_id': _room.id}],
+      }]), 200, headers: headers);
+    }));
+    final places = LivePlacesRepository(_config, client: MockClient((request) async {
+      expect(request.url.queryParameters['select'], 'id,kind,name,status,parent:parent_id(id,kind,name,status)');
+      expect(request.url.queryParameters['status'], 'eq.verified');
+      return http.Response(jsonEncode([{
+        'id': _room.id, 'kind': 'room', 'name': _room.label, 'status': 'verified',
+        'parent': {'id': 'bldg-quezon-hall', 'kind': 'building', 'name': 'Quezon Hall', 'status': 'verified'},
+      }]), 200, headers: headers);
+    }));
+    final state = WFState(data, mode: AppMode.live, liveServices: WayFinderServices(
+      askGuide: client.ask, processes: repo, processOffice: places.getProcessOffice,
+    ));
+    await tester.pumpWidget(WFApp(state: state, initial: '/directory?q=missing-office'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Ask WayFinder').first);
+    await tester.pumpAndSettle();
+    final field = find.byType(TextField).hitTestable().last;
+    await tester.enterText(field, 'Permit B');
+    await tester.testTextInput.receiveAction(TextInputAction.send);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(permitName));
+    await tester.pumpAndSettle();
+    expect(find.text('Source · OSA source poster'), findsOneWidget);
+    await tester.enterText(field, 'Next step');
+    await tester.testTextInput.receiveAction(TextInputAction.send);
+    await tester.pumpAndSettle();
+    expect(find.text('2. Submit the application'), findsOneWidget);
+    final action = find.text('View Full Procedure').last;
+    await tester.ensureVisible(action);
+    await tester.tap(action);
+    await tester.pumpAndSettle();
+    expect(find.text('Live-only procedure details.'), findsOneWidget);
+    expect(find.text('0 of 1 steps completed'), findsOneWidget);
+    expect(find.text('Show office on map'), findsOneWidget);
+    expect(await ProgressStore().get(permitId), isEmpty);
+  });
+
+  test('drops malformed process metadata while preserving the answer', () async {
+    final client = GuideClient(_config, requireEvidence: true, client: MockClient((_) async =>
+      http.Response(jsonEncode({
+        'evidenceVersion': 1, 'lang': 'en', 'grounded': true, 'citations': [permitCitation],
+        'answer': 'Prepare Form F01.',
+        'context': {'intent': 'procedure', 'choices': false, 'refs': [{'type': 'process', 'id': permitId}]},
+        'process': {'version': 1, 'id': permitId, 'source': 'OSA', 'step': 0, 'route': '/admin'},
+      }), 200, headers: headers)));
+    final answer = await client.ask('Permit B', Lang.en);
+    expect(answer.answer, 'Prepare Form F01.');
+    expect(answer.process, isNull);
+    expect(answer.context, isNot(contains('processStep')));
+  });
 
   test('decodes navigation actions and rejects arbitrary URLs and map IDs', () {
     expect(GuideNavigation.read(_navigation)?.actions, contains(NavigationAction.directions));

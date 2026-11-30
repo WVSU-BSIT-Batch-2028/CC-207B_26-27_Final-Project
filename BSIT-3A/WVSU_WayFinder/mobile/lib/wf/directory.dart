@@ -3,13 +3,82 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:flutter/services.dart';
 
+import '../data/guide_client.dart' show CampusRef, CampusRefKind, GuideNavigation, NavigationAction;
+import '../data/models.dart' show DataStatus;
+import '../data/processes_repository.dart';
+import '../screens/processes_screens.dart' show ProcessDetailScreen;
+import '../widgets/common.dart' show Loader;
 import 'core.dart';
 import 'demo/ask.dart';
 import 'live/ask_sheet.dart';
+import 'live/navigation_actions.dart';
 import 'unavailable.dart';
 import 'faculty.dart';
 import 'map_catalog.dart';
 import 'ui.dart';
+
+const _processTab = '/directory?tab=processes';
+final _processId = RegExp(r'^[a-zA-Z0-9_-]{1,250}$');
+
+class DirectoryProcessScreen extends StatelessWidget {
+  const DirectoryProcessScreen({super.key, required this.id, required this.verified, required this.step});
+  final String id;
+  final bool verified;
+  final int step;
+
+  @override
+  Widget build(BuildContext context) {
+    final state = context.wf;
+    if (!verified && (state.demo || state.processFor(id) != null)) {
+      return ProcessScreen(id: id, step: step);
+    }
+    final repo = state.services.processes;
+    if (state.demo || repo == null || !_processId.hasMatch(id)) {
+      return const UnavailableScreen('University process', 'This process guide is unavailable.', back: _processTab);
+    }
+    return Screen(tab: state.signed ? Tab4.directory : null, fab: false, child: Column(children: [
+      const TopBar(title: 'Process', backLabel: 'Processes', back: _processTab),
+      Expanded(child: ProcessDetailScreen(key: ValueKey(id), processId: id, processes: repo, officeRoute: (officeId) async {
+        if (!_processId.hasMatch(officeId)) return null;
+        final view = await state.services.processOffice?.call(officeId);
+        final place = view?.place;
+        final parent = view?.parent;
+        if (place == null || place.id != officeId || place.status != DataStatus.verified || parent?.status != DataStatus.verified ||
+            !const {'office', 'room'}.contains(place.kind)) {
+          return null;
+        }
+        final navigation = GuideNavigation(
+          destination: CampusRef(CampusRefKind.place, officeId),
+          destinationLabel: place.name, buildingId: parent!.id, indoorKind: place.kind,
+          actions: const [NavigationAction.details],
+        );
+        return navigationLinks(navigation, state.data, state.start).firstOrNull?.to;
+      })),
+    ]));
+  }
+}
+
+class _LiveProcessList extends StatelessWidget {
+  const _LiveProcessList(this.query);
+  final String query;
+
+  @override
+  Widget build(BuildContext context) {
+    final repo = context.wf.services.processes;
+    if (repo == null) return const Text('Connect to Live Mode to browse verified processes.', style: T.small);
+    return Loader<List<ProcessGuide>>(
+      loadKey: query, what: 'process guides', load: () => repo.list(query),
+      builder: (context, items) {
+        final guides = items.where((guide) => !guide.isDemo && _processId.hasMatch(guide.id)).toList();
+        return guides.isEmpty ? const Text('No verified process guides found.', style: T.small) : Column(children: [
+          for (final guide in guides)
+            CardBox(child: Row2(title: guide.name, sub: '${guide.steps.length} steps',
+              to: '/directory/process/${enc(guide.id)}?verified=1')),
+        ]);
+      },
+    );
+  }
+}
 
 /* ---------- process helpers ---------- */
 /// The buildings a process sends you to, in walking order (consecutive steps in one building share a stop).
@@ -85,7 +154,14 @@ class _DirState extends State<DirectoryScreen> {
         Container(padding: const EdgeInsets.all(14), color: const Color(0xFFFFF8E8), child: const Row(children: [Icon(Ic.list, color: C.navy2), SizedBox(width: 12), Text('Related process', style: T.h3)])),
         for (final e in procHits) Row2(title: e.value['title'] as String, sub: '${d.offices[e.value['office']]['name']} · ${(e.value['steps'] as List).length} steps', to: '/directory/process/${e.key}')]))); }
     }
-    if (tab == 'processes') { final list = processes.where((e) => procMatch(e.value as Map)).toList(); content.addAll(list.isEmpty ? [noResults('process')] : [for (final e in list) Padding(padding: const EdgeInsets.only(bottom: 12), child: _ProcCard(e.key, e.value as Map))]); }
+    if (tab == 'processes') {
+      if (s.demo) {
+        final list = processes.where((e) => procMatch(e.value as Map)).toList();
+        content.addAll(list.isEmpty ? [noResults('process')] : [for (final e in list) Padding(padding: const EdgeInsets.only(bottom: 12), child: _ProcCard(e.key, e.value as Map))]);
+      } else {
+        content.add(_LiveProcessList(raw.trim()));
+      }
+    }
     if (tab == 'buildings') {
       final rows = d.places.entries.where((e) => q.isEmpty || [e.value['name'], ...(e.value['aka'] as List? ?? [])].join(' ').toLowerCase().contains(q)).toList()
         ..sort((a, b) { final pa = a.value['photo'] != null ? 1 : 0, pb = b.value['photo'] != null ? 1 : 0; if (pa != pb) return pb - pa; final ba = (a.value['blueprints'] as List? ?? []).isNotEmpty ? 1 : 0, bb = (b.value['blueprints'] as List? ?? []).isNotEmpty ? 1 : 0; if (ba != bb) return bb - ba; return (a.value['name'] as String).compareTo(b.value['name'] as String); });
@@ -139,7 +215,7 @@ class _DirState extends State<DirectoryScreen> {
       Expanded(child: ListView(padding: const EdgeInsets.fromLTRB(20, 0, 20, 110), children: [
         Text('Directory', style: T.h1()), const SizedBox(height: 16),
         TextField(controller: tc, textInputAction: TextInputAction.search, onSubmitted: (v) => context.replace('/directory?tab=$tab&q=${enc(v)}'),
-          decoration: fieldDeco(tab == 'faculty' ? 'Search by name, title or email' : 'Try “Registrar” or “transcript”', prefix: const Icon(Ic.search, color: C.navy2))),
+          decoration: fieldDeco(tab == 'faculty' ? 'Search by name, title or email' : tab == 'processes' && !s.demo ? 'Search verified processes' : 'Try “Registrar” or “transcript”', prefix: const Icon(Ic.search, color: C.navy2))),
         const SizedBox(height: 16),
         SingleChildScrollView(scrollDirection: Axis.horizontal, child: Row(children: [for (final c in chips) Padding(padding: const EdgeInsets.only(right: 8), child: Semantics(selected: c.$1 == tab, button: true, child: Material(color: c.$1 == tab ? C.navy2 : Colors.white, shape: StadiumBorder(side: c.$1 == tab ? BorderSide.none : const BorderSide(color: C.line2)),
           child: InkWell(customBorder: const StadiumBorder(), onTap: () => context.replace('/directory?tab=${c.$1}${q.isNotEmpty ? '&q=${enc(q)}' : ''}'), child: Container(height: 40, padding: const EdgeInsets.symmetric(horizontal: 16), alignment: Alignment.center,

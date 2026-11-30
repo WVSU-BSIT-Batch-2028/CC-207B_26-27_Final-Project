@@ -7,27 +7,44 @@ import { getProcess } from "../../lib/data";
 import { progressStore, useProgress } from "../../lib/progress";
 import { useAsync } from "../../lib/usePlaces";
 
-export default function ProcessDetailPage() {
+export default function ProcessDetailPage({ id, load = getProcess, back = "/processes", officeRoute }: {
+  id?: string; load?: typeof getProcess; back?: string; officeRoute?: (id: string) => Promise<string | null>;
+} = {}) {
   const { processId = "" } = useParams();
-  const res = useAsync(processId, () => getProcess(processId));
-  const done = useProgress(processId);
+  const key = id ?? processId;
+  const res = useAsync(key, () => load(key));
+  const progress = useProgress(key);
+  const guide = res.state === "done" ? res.result.data : null;
+  const officeIds = [...new Set(guide?.steps.flatMap(({ officePlaceId }) => officePlaceId ? [officePlaceId] : []))];
+  const officeLinks = useAsync(JSON.stringify(officeIds), async () => ({
+    data: new Map(await Promise.all(officeIds.map(async (officeId) =>
+      [officeId, await officeRoute!(officeId).catch(() => null)] as const))),
+    mode: "live",
+  }), !!officeRoute && officeIds.length > 0);
 
   if (res.state === "loading") return <p className="muted" role="status">Loading…</p>;
-  if (res.state === "error") return <section><Link to="/processes" className="back">← Processes</Link><LoadError what="this guide" onRetry={res.reload} /></section>;
+  if (res.state === "error") return <section>{id === undefined && <Link to={back} className="back">← Processes</Link>}<LoadError what="this guide" onRetry={res.reload} /></section>;
   const p = res.result.data;
-  if (!p) return <section><Link to="/processes" className="back">← Processes</Link><div className="card empty"><h2>Guide not available</h2><p className="muted">It may not be published yet.</p></div></section>;
+  if (!p) return <section><Link to={back} className="back">← Processes</Link><div className="card empty"><h2>Guide not available</h2><p className="muted">It may not be published yet.</p></div></section>;
 
   const docs = p.requirements.filter((r) => r.kind === "document");
   const notes = p.requirements.filter((r) => r.kind === "note");
+  const done = progress.filter((position) => p.steps.some((step) => step.position === position));
   const current = p.steps.find((s) => !done.includes(s.position));
   const pct = p.steps.length ? Math.round((done.length / p.steps.length) * 100) : 0;
+  const officeLink = (officeId?: string) => {
+    if (!officeId) return;
+    if (!officeRoute) return `/map?to=${encodeURIComponent(officeId)}`;
+    if (officeLinks.state === "done") return officeLinks.result.data.get(officeId) ?? undefined;
+  };
 
   return (
     <section className="process-detail">
-      <Link to="/processes" className="back">← Processes</Link>
+      {id === undefined && <Link to={back} className="back">← Processes</Link>}
       <p className="eyebrow">STUDENT PROCESS</p>
       <div className="title-row"><h1 className="page-title">{p.name}</h1><DataBadge status={p.isDemo ? "demo" : "verified"} /></div>
       {p.summary && <p className="muted">{p.summary}</p>}
+      {p.source && <p className="small">Source · {p.source}</p>}
       {res.result.notice && <Notice>{res.result.notice}</Notice>}
 
       <div className="process-grid">
@@ -36,7 +53,7 @@ export default function ProcessDetailPage() {
             <div className="card-head"><span className="kind"><DocIcon /> Before you start</span></div>
             {p.beforeYouStart && <p>{p.beforeYouStart}</p>}
             {notes.map((n) => <p key={n.position}>{n.text}</p>)}
-            <h3 className="sub-label">Required documents</h3>
+            <h3 className="sub-label">{p.isDemo ? "Required documents" : "Document checklist"}</h3>
             {docs.length ? <ul className="dots">{docs.map((d) => <li key={d.position}>{d.text}</li>)}</ul> : <p className="muted small">No documents listed.</p>}
           </article>
         </div>
@@ -49,6 +66,7 @@ export default function ProcessDetailPage() {
             {p.steps.map((s) => {
               const isDone = done.includes(s.position);
               const isCurrent = current?.position === s.position;
+              const to = officeLink(s.officePlaceId);
               return (
                 <li key={s.position} className={`step${isDone ? " done" : ""}${isCurrent ? " current" : ""}`}>
                   <span className="step-dot">{isDone ? <CheckIcon /> : s.position}</span>
@@ -61,8 +79,8 @@ export default function ProcessDetailPage() {
                     <strong className="place-name">{s.title}</strong>
                     <p className="muted">{s.action}</p>
                     <div className="actions">
-                      {s.officePlaceId ? (
-                        <Link className={isCurrent ? "btn primary" : "btn ghost"} to={`/map?to=${encodeURIComponent(s.officePlaceId)}`}><PinIcon /> Show office on map</Link>
+                      {to ? (
+                        <Link className={isCurrent ? "btn primary" : "btn ghost"} to={to}><PinIcon /> Show office on map</Link>
                       ) : (
                         <span className="tbc small-tbc">Office location unconfirmed</span>
                       )}
@@ -79,7 +97,7 @@ export default function ProcessDetailPage() {
         </div>
       </div>
 
-      {current ? (
+      {id === undefined && (current ? (
         <div className="next-step-bar" role="region" aria-label="Next step">
           <div>
             <span className="eyebrow">NEXT STEP</span>
@@ -87,13 +105,13 @@ export default function ProcessDetailPage() {
             <span className="muted small">{current.action}</span>
           </div>
           <div className="next-step-actions">
-            {current.officePlaceId && <Link className="btn gold" to={`/map?to=${encodeURIComponent(current.officePlaceId)}`}>Take me there</Link>}
+            {officeLink(current.officePlaceId) && <Link className="btn gold" to={officeLink(current.officePlaceId)!}>Take me there</Link>}
             <button className="btn ghost" onClick={() => progressStore.toggle(p.id, current.position)}><CheckIcon /> Mark step complete</button>
           </div>
         </div>
       ) : (
         <Notice tone="info">All steps completed. 🎉</Notice>
-      )}
+      ))}
     </section>
   );
 }

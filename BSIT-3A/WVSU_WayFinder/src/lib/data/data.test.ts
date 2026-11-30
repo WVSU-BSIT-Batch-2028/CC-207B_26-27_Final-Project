@@ -132,7 +132,7 @@ describe("processes and campus paths live queries", () => {
   it("processes: published + verified only, steps and requirements ordered by position", async () => {
     env();
     const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: async () => [{
-      id: "proc-x", name: "Enrollment", summary: null, before_you_start: null,
+      id: "proc-x", name: "Enrollment", summary: null, before_you_start: null, source: "Published handbook",
       process_requirements: [{ position: 2, kind: "document", text: "B" }, { position: 1, kind: "document", text: "A" }],
       process_steps: [{ position: 2, office_place_id: null, title: "Cashier", action: "Pay" }, { position: 1, office_place_id: "office-reg", title: "Registrar", action: "Submit" }],
     }] });
@@ -140,9 +140,10 @@ describe("processes and campus paths live queries", () => {
     const { listProcesses } = await load();
     const r = await listProcesses("");
     const url = decodeURIComponent(fetchMock.mock.calls[0][0] as string);
-    expect(url).toContain("/rest/v1/processes?select=id,name,summary,before_you_start,process_requirements(");
+    expect(url).toContain("/rest/v1/processes?select=id,name,summary,before_you_start,source,process_requirements(");
     expect(url).toContain("is_published=eq.true&status=eq.verified");
     expect(r.data[0].requirements.map((x) => x.text)).toEqual(["A", "B"]);
+    expect(r.data[0].source).toBe("Published handbook");
     expect(r.data[0].steps.map((x) => x.title)).toEqual(["Registrar", "Cashier"]);
     expect(r.data[0].steps[1].officePlaceId).toBeUndefined();
   });
