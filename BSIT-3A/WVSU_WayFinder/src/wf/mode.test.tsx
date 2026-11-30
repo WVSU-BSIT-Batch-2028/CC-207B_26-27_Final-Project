@@ -90,7 +90,7 @@ describe("redesigned mode isolation", () => {
 
   it.each([
     ["/signing-in", "Student sign-in is not available yet."],
-    ["/profile", "Student profiles are not available yet."],
+    ["/profile", "Go to sign-in"],
     ["/scan/review", /Photo and PDF import are not available yet/],
     ["/lock", "Class reminders are not available yet."],
     ["/ask/answer", "The AI Guide requires a Supabase connection."],

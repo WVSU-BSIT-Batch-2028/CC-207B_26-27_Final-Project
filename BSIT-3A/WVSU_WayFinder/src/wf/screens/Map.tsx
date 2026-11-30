@@ -2,11 +2,11 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { CAMPUS, I, Needle, W, asset, enc, processForMode, useWF, useWide, type State } from "../core";
-import { Bar, Tabs, Toast, toastHtml } from "../ui/chrome";
+import { Bar, Tabs, Toast } from "../ui/chrome";
 import { Unavailable } from "../ui/Unavailable";
 import { CAT_LABEL, SHAPE_META, isGate, metaOf, placeLabels, type MapCat } from "./mapLabels";
 import { procDone, procStops, nextOf, stopState, shortOf, ProgressBar } from "./Directory";
-import { previewAccess, redLineRoute } from "../data/redWalkways";
+import { previewAccess, redLineRoute, redLineRouteFromPin, redSegments, snapRedWalkway } from "../data/redWalkways";
 import { bundledPaths, campusPoint, floorLabel, matchCatalogRoom, normalize, resolveRoom, roomTitle } from "../data/mapCatalog";
 import { routeBetween, walkingInstructions } from "../../lib/routing/graph";
 import type { CampusPaths } from "../../lib/types";
@@ -21,9 +21,10 @@ export const routeFor = (from?: string | null, to?: string | null) => from && to
 
 const destinationQuery = (room?: string | null, office?: string | null) => `${room ? `&room=${enc(room)}` : ""}${office ? `&office=${enc(office)}` : ""}`;
 const routeHref = (from: string, to: string, room?: string | null, office?: string | null) => `/map/route?from=${enc(from)}&to=${enc(to)}${destinationQuery(room, office)}`;
+const routePlaceId = (id: string) => id === "main-gate" ? "outline-entrancemaingate" : id;
+const chooseStartLabel = "Choose a starting point";
 const routeCamera = (p: URLSearchParams) => ["camX", "camY"].filter((key) => p.has(key)).map((key) => `&${key}=${enc(p.get(key)!)}`).join("");
 const routeOrigin = (p: URLSearchParams) => p.get("from") === "route" ? `&from=route${p.get("routeStart") ? `&routeStart=${enc(p.get("routeStart")!)}` : ""}${p.get("preview") === "1" ? "&preview=1" : ""}${routeCamera(p)}` : "";
-const startText = (S: State) => S.start?.label ?? "Choose a starting point";
 const startPt = (S: State) => { if (!S.start) return null; if (S.start.pt) return S.start.pt; const s = S.start.shape && shapeBy(S.start.shape); return s ? [s.cx, s.cy] : null; };
 
 /** A building's real outline from the campus map, drawn small: the signpost for each group. */
@@ -299,13 +300,12 @@ export function Place() {
   const process = processForMode(p.get("pid") || "", demo);
   const fromRoute = from === "route", fromProcess = from === "process" && process, fromOffice = from === "office" && office, fromStops = from === "stops" && process;
   const fromClass = from === "class";
-  const start = S.start?.kind === "named" ? S.start.id : null;
-  const route = start && start !== id ? routeHref(start, id, room, oid) : null;
-  const backRoute = p.get("routeStart") ?? start;
+  const backRoute = p.get("routeStart");
+  const startPicker = `/map/start?for=${enc(id)}${destinationQuery(room, oid)}`;
   const backTo = fromStops ? `/map/stops?pid=${p.get("pid")}` : fromProcess ? `/directory/process/${p.get("pid")}?step=${p.get("step") || 0}` : fromOffice ? `/directory/office/${oid}` : fromRoute && backRoute ? `${routeHref(backRoute, id, room, oid)}&walk=done${p.get("preview") === "1" ? "&preview=1" : ""}${routeCamera(p)}` : from === "ask" || (S.from === "/ask/answer" && from !== "map" && !fromRoute) ? "/ask/answer" : fromClass ? null : "/map";
   const backLabel = fromStops ? "All stops" : fromProcess ? `Back to ${process.short} steps` : fromOffice ? W.offices[oid!].name : fromRoute ? "Route" : fromClass ? "Class" : backTo === "/ask/answer" ? "Answer" : "Map";
   const opening = !p.get("floor") && !p.get("settled");
-  const mapEl = <CampusMap pad={wide ? PANEL_PAD : undefined} reserve={wide ? [PANEL_KEEP] : [{ x: 0, y: 0, w: 220, h: 70 }]} focus={pl.shape} sel={pl.shape} start={S.start ? { pt: startPt(S) } : null} startShape={S.start?.shape} onTapShape={tap} />;
+  const mapEl = <CampusMap pad={wide ? PANEL_PAD : undefined} reserve={wide ? [PANEL_KEEP] : [{ x: 0, y: 0, w: 220, h: 70 }]} focus={pl.shape} sel={pl.shape} onTapShape={tap} />;
   const topBar = <div className="map-top"><div className="row"><BackPill to={backTo} label={backLabel} /></div></div>;
 
   /* 20 · compact building card */
@@ -325,11 +325,9 @@ export function Place() {
             <p className="small clamp2">{pl.about || (offices.length ? `${offices.length} offices` : pl.note || "No details recorded yet.")}</p>
             {pl.dbId && <p className="small">{Object.keys(pl.rooms).length} room records · {Object.keys(pl.plans).length} floor plans{pl.shape ? "" : " · campus position not recorded"}</p>}</div>
             <span className="pill gold"><Needle size={16} /> Selected</span></div>
-          {route && <Link className="routechip" to={route}>Check walking directions from {startText(S)}</Link>}
-          {S.start && S.start.kind !== "named" && <p className="small">We couldn’t verify a walkable connection from this point. Choose a campus place.</p>}
-          <div className="two-btn">
-            <Link className="btn primary" to={`/map/start?for=${id}`}><I n="route" /> Directions</Link>
-            {planHref ? <Link className="btn outline" to={planHref}>{planLabel}</Link> : <span className="btn outline is-off" aria-disabled="true">No floor plan yet</span>}
+          <div className="stack gap-8">
+            <Link className="btn primary wide" to={startPicker}><I n="route" /> {chooseStartLabel}</Link>
+            {planHref ? <Link className="btn outline wide" to={planHref}>{planLabel}</Link> : <p className="small">No floor plan yet</p>}
           </div></div>
         {!guest && <Tabs on="Map" />}<Toast />
       </section>
@@ -356,11 +354,7 @@ export function Place() {
             : (pl.blueprints || []).length ? <Link className="bp-card" to={`/map/blueprint/${id}?${office ? `office=${oid}` : ""}`}><img src={asset(pl.blueprints[0].src)} alt="" /><span className="grow"><span className="h3">Building blueprint</span><span className="small">{office ? `${office.name}: ${office.floor ? `Floor ${office.floor}` : "floor not confirmed"}. ` : ""}{pl.blueprints.length} sheet{pl.blueprints.length > 1 ? "s" : ""}</span></span><I n="chev" cls="ico chev" /></Link>
             : pl.floors.length ? <div className="card dashed" style={{ padding: 14 }}><p className="h3">Floor plan not published yet</p><p className="small" style={{ marginTop: 4 }}>{office ? (office.floor ? `${office.name} is on Floor ${office.floor}.` : `${office.name} is in ${pl.name}. Its floor isn’t confirmed yet.`) : "Rooms will appear here once the plan is checked."}</p></div> : null}
           {office && <div className="list">{Object.entries(W.offices).filter(([, o]: [string, any]) => o.place === id && (o.floor === floor || !o.floor)).map(([k, o]: [string, any]) => <Link key={k} className="item" to={`/directory/office/${k}`} style={{ minHeight: 52 }}><span className="grow"><span className="h3" style={{ fontSize: 15 }}>{o.name}</span></span>{k === oid && <span className="pill gold">Here</span>}</Link>)}</div>}
-          {!fromRoute && (
-            <div className="card" style={{ padding: 14 }}><div className="row"><span style={{ color: "var(--blue)" }}><I n="target" /></span><div className="stack" style={{ flex: 1, gap: 2 }}><p className="label">STARTING FROM</p><p className="h3">{startText(S)}</p></div>
-              <Link className="btn sm outline" to={`/map/start?for=${id}${room ? `&room=${enc(room)}` : ""}${office ? `&office=${oid}` : ""}`}>{S.start ? "Change" : "Choose"}</Link></div>
-              {start === id ? <p className="small">You’re already at {pl.name}.</p> : route ? <Link className="btn primary wide" to={route}>Check walking directions from {startText(S)}</Link>
-                : S.start ? <p className="small">We couldn’t verify a walkable connection from this point. Choose a campus place.</p> : null}</div>)}
+          {!fromRoute && <Link className="btn primary wide" to={startPicker}><I n="route" /> {chooseStartLabel}</Link>}
         </div></div>
       {!guest && <Tabs on="Map" />}<Toast />
     </section>
@@ -454,18 +448,19 @@ function Outline({ id, back }: { id: string; back: string }) {
 
 /* ---------- 23 start picker: the destination stays visible while the start changes ---------- */
 export function StartPicker() {
-  const [p] = useSearchParams(), { S, set } = useWF(), nav = useNavigate();
+  const [p] = useSearchParams(), { set } = useWF(), nav = useNavigate();
   const forId = p.get("for") || "quezon-hall", pl = W.places[forId];
   const room = p.get("room"), office = p.get("office"), dest = destinationQuery(room, office);
   const ret = `/map/place/${forId}?settled=1${dest}`;
-  const [open, setOpen] = useState(p.get("places") === "1" || S.start?.kind === "named");
+  const [open, setOpen] = useState(p.get("places") === "1");
+  const [placeSearch, setPlaceSearch] = useState("");
   const [location, setLocation] = useState("");
   const pending = useRef(0);
   useEffect(() => () => { pending.current++; }, []);
   if (!pl) return <MapHome />;
   const record = resolveRoom(pl, room);
   const destName = room ? `${record ? roomTitle(record) : room} · ${pl.name}` : pl.name;
-  const pick = (start: State["start"]) => { pending.current++; set((d) => { d.start = start; }); nav(start && (start.id ?? start.kind) !== forId ? routeHref(start.id ?? start.kind, forId, room, office) : ret, { replace: true }); };
+  const pick = (start: NonNullable<State["start"]>) => { pending.current++; set((d) => { d.start = start; }); nav(routeHref(start.id ?? start.kind, forId, room, office), { replace: true }); };
   async function locate() {
     const request = ++pending.current;
     setLocation("Finding your location…");
@@ -477,20 +472,28 @@ export function StartPicker() {
     pick({ kind: "gps", label: `Your location · ±${Math.round(result.fix.accuracy)} m`, pt });
   }
   const starts = [...W.starts, ...Object.entries(W.places).filter(([id]: [string, any]) => !W.starts.some((s: any) => s.id === id)).map(([id, b]: [string, any]) => ({ id, label: b.name, shape: b.shape }))];
+  const needle = normalize(placeSearch);
+  const matchingStarts = starts.filter((place) => [place.label, place.shape, ...(W.places[place.id]?.aka ?? [])]
+    .some((label) => typeof label === "string" && normalize(label).includes(needle)));
   return (
     <section className="view has-tabs">
-      <div className="map-wrap"><CampusMap focus={pl.shape} sel={pl.shape} start={S.start ? { pt: startPt(S) } : null} startShape={S.start?.shape} /></div>
+      <div className="map-wrap"><CampusMap focus={pl.shape} sel={pl.shape} /></div>
       <Link className="scrim" to={ret} replace aria-label="Close" />
       <div className="sheet start-sheet" role="dialog" aria-modal="true" aria-label="Choose a starting point"><div className="grab" />
-        <div className="row" style={{ marginBottom: 10 }}><h2 className="h2" style={{ flex: 1 }}>Directions</h2><Link className="icon-btn" to={ret} replace aria-label="Close"><I n="x" /></Link></div>
+        <div className="row" style={{ marginBottom: 10 }}><h2 className="h2" style={{ flex: 1 }}>{chooseStartLabel}</h2><Link className="icon-btn" to={ret} replace aria-label="Close"><I n="x" /></Link></div>
         <div className="destrow"><span className="needle"><Needle size={18} /></span><span className="grow"><span className="label">TO</span><span className="h3">{destName}</span></span><span className="pill gold">Destination</span></div>
-        <p className="label" style={{ margin: "14px 0 8px" }}>WHERE ARE YOU STARTING?</p>
-        <div className="list">
+        <div className="list" style={{ marginTop: 14 }}>
           <button className="item" onClick={locate}><span style={{ color: "var(--blue)" }}><I n="gps" /></span><span className="grow"><span className="h3">Use my location</span><span className="small">Uses your device location once</span></span></button>
           {location && <p className="small" role="status">{location}</p>}
-          <button className="item" aria-expanded={open} aria-controls="placelist" onClick={() => setOpen(!open)}><span style={{ color: "var(--navy-2)" }}><I n="flag" /></span><span className="grow"><span className="h3">Choose a campus place</span><span className="small">{S.start?.kind === "named" ? `Now: ${S.start.label}` : "CICT Building, Main Gate, Library…"}</span></span><I n="caret" cls="ico caret" /></button>
-          <div className="placelist" id="placelist" hidden={!open}>{starts.map((st: any) => (
-            <button key={st.id} className="item sub" onClick={() => pick({ kind: "named", id: st.id, label: st.label, shape: st.shape })}><span className="grow"><span className="h3" style={{ fontSize: 15.5 }}>{st.label}</span></span>{S.start?.id === st.id ? <span className="pill ok"><I n="check" /> Current</span> : <I n="chev" cls="ico chev" />}</button>))}</div>
+          <button className="item" aria-expanded={open} aria-controls="placelist" onClick={() => setOpen(!open)}><span style={{ color: "var(--navy-2)" }}><I n="flag" /></span><span className="grow"><span className="h3">Choose a campus place</span><span className="small">CICT Building, Main Gate, Library…</span></span><I n="caret" cls="ico caret" /></button>
+          <div id="placelist" hidden={!open}>
+            <label className="field" style={{ margin: 8 }}><I n="search" /><input aria-label="Search campus places" placeholder="Search campus places" type="search" value={placeSearch} onChange={(e) => setPlaceSearch(e.target.value)} /></label>
+            <div className="placelist">
+              {!matchingStarts.length && <p className="item small" role="status">No campus places match that search.</p>}
+              {matchingStarts.map((st: any) => (
+                <button key={st.id} className="item sub" onClick={() => pick({ kind: "named", id: st.id, label: st.label, shape: st.shape })}><span className="grow"><span className="h3" style={{ fontSize: 15.5 }}>{st.label}</span></span><I n="chev" cls="ico chev" /></button>))}
+            </div>
+          </div>
           <Link className="item" to={`/map/pin?for=${forId}${dest}`}><span style={{ color: "var(--navy-2)" }}><I n="pin" /></span><span className="grow"><span className="h3">Pick start on map</span><span className="small">Drop a pin where you are</span></span><I n="chev" cls="ico chev" /></Link>
         </div></div>
     </section>
@@ -499,17 +502,35 @@ export function StartPicker() {
 
 /* ---------- 24 pick a point ---------- */
 export function PinPicker() {
-  const [p] = useSearchParams(), { S, set } = useWF(), nav = useNavigate();
-  const forId = p.get("for") || "quezon-hall", ret = `/map/place/${forId}?settled=1${destinationQuery(p.get("room"), p.get("office"))}`;
+  const [p] = useSearchParams(), { set } = useWF(), nav = useNavigate();
+  const [pin, setPin] = useState<number[] | null>(null);
+  const forId = p.get("for") || "quezon-hall", room = p.get("room"), office = p.get("office");
+  const ret = `/map/start?for=${enc(forId)}${destinationQuery(room, office)}`;
   if (!W.places[forId]) return <MapHome />;
+  const snap = pin && snapRedWalkway(pin);
+  const route = pin && redLineRouteFromPin(pin, forId);
+  const status = !pin ? "Tap near a red walkway to set your start." : !snap ? "That pin is too far from a mapped walkway. Tap closer to a red line."
+    : !route ? "This walkway doesn’t connect to the selected entrance. Try another point." : "Your route starts at the highlighted point on the walkway.";
   return (
     <section className="view">
-      <div className="map-wrap"><CampusMap pin={S.pinPt} sel={W.places[forId].shape} noNeedle onTapMap={(pt) => set((d) => { d.pinPt = pt; })} /></div>
+      <div className="map-wrap"><CampusMap overview={-38} fit pin={pin} sel={W.places[forId].shape} noNeedle onTapMap={setPin} inner={
+        <g pointerEvents="none">
+          {redSegments.map(({ edge, a, b }) => <line key={edge.id} x1={a[0]} y1={a[1]} x2={b[0]} y2={b[1]} stroke="#A72E35" strokeWidth={2} vectorEffect="non-scaling-stroke" />)}
+          {pin && snap && <>
+            <line x1={pin[0]} y1={pin[1]} x2={snap.point[0]} y2={snap.point[1]} stroke="var(--navy)" strokeDasharray="3 3" vectorEffect="non-scaling-stroke" />
+            <g transform={`translate(${snap.point.join(" ")})`}><circle r={3} fill="#fff" stroke="var(--navy)" strokeWidth={2} vectorEffect="non-scaling-stroke" /></g>
+          </>}
+        </g>
+      } /></div>
       <div className="map-top"><div className="row"><Link className="btn sm" to={ret} style={{ background: "var(--cream)", color: "var(--navy-2)", boxShadow: "0 6px 18px rgba(60,40,0,.14)" }}><I n="back" /> Cancel</Link></div></div>
       <div className="map-sheet" style={{ maxHeight: "none" }}><div className="grab" />
-        <p className="h2">{S.pinPt ? "Is this where you are?" : "Tap where you are"}</p>
-        <p className="small" style={{ marginTop: 4 }}>{S.pinPt ? "Tap again to move the pin." : "Tap the map to drop a pin."}</p>
-        <button className="btn primary wide" disabled={!S.pinPt} style={{ marginTop: 14, opacity: S.pinPt ? 1 : 0.45 }} onClick={() => { set((d) => { d.start = { kind: "pin", label: "Point on the map", pt: d.pinPt || undefined }; d.toast = toastHtml("Starting from your pin"); }); nav(routeHref("pin", forId, p.get("room"), p.get("office")), { replace: true }); }}>Use this point</button></div>
+        <p className="h2">Pick start on map</p>
+        <p className="small" role="status" style={{ marginTop: 4 }}>{status}</p>
+        <button className="btn primary wide" disabled={!route} style={{ marginTop: 14, opacity: route ? 1 : 0.45 }} onClick={() => {
+          if (!pin || !route) return;
+          set((d) => { d.start = { kind: "pin", label: "Walkway near your pin", pt: pin }; });
+          nav(routeHref("pin", forId, room, office), { replace: true });
+        }}>Use this point</button></div>
     </section>
   );
 }
@@ -558,32 +579,35 @@ export function RouteView() {
   const [attempt, retry] = useState(0);
   const preview = p.get("preview") === "1", from = p.get("from") || "", to = p.get("to") || "";
   useEffect(() => {
-    if (preview || !walkingGraph) return;
+    if (preview || from === "pin" || !walkingGraph) return;
     let current = true;
     walkingGraph().then((graph) => {
       if (current) setPaths(graph.edges.length ? graph : bundledPaths);
     }, () => { if (current) setFailed(true); });
     return () => { current = false; };
-  }, [preview, attempt, walkingGraph]);
+  }, [preview, from, attempt, walkingGraph]);
   const dest = W.places[to], start = W.places[from];
   const graph = !preview && paths && dest?.dbId && (start?.dbId || from === "main-gate") && from !== to
     ? routeBetween(paths, { buildingId: start?.dbId ?? "landmark-entrance-main-gate" }, dest.dbId) : null;
+  const pinRoute = from === "pin" && S.start?.kind === "pin" && S.start.pt ? redLineRouteFromPin(S.start.pt, to) : null;
   const sketch = routeFor(from, to);
-  const r = preview ? sketch : graph && graph.route.coords.length >= 2 ? {
+  const r = pinRoute || (preview ? sketch : graph && graph.route.coords.length >= 2 ? {
     from, to, fromLabel: start?.name ?? "Main Gate", toLabel: graph.entrance.name, toShort: graph.entrance.name,
     pts: graph.route.coords.map(campusPoint), verified: true, instructions: walkingInstructions(graph.route),
-  } : paths && !graph ? sketch : null;
+  } : paths && !graph ? sketch : null);
   if (r && r.pts.length > 1) return <RouteWalk key={`${preview}:${r.verified}:${from}:${to}`} r={r} />;
   if (!dest) return <MapHome />;
   const query = destinationQuery(p.get("room"), p.get("office"));
   const missingAccess = [from, to].filter((id) => id && !previewAccess[id]?.nodeId).map((id) => id === "main-gate" ? "Main Gate" : W.places[id]?.name ?? id);
   const previewMessage = sketch?.pts.length === 1 ? "Both places share the same estimated walkway access." : `Route preview unavailable. Entrance connection needs a field check${missingAccess.length ? ` for ${missingAccess.join(" and ")}` : ""}.`;
-  const message = preview && from !== to ? previewMessage : graph?.route.coords.length === 1 ? `Arrive at the shared entrance. ${graph.entrance.name}` : r?.pts.length === 1 ? previewMessage : from === "gps" || from === "pin" ? "Walking route unavailable. A walkable connection from this point could not be established. Choose a campus place." : from === to ? "You’re already at this building." : failed ? "Couldn’t load verified walkways." : walkingGraph && !paths ? "Loading verified walkways…" : "Walking route unavailable. No mapped walkway links this start and entrance.";
+  const message = from === "pin" ? pinRoute?.pts.length === 1 ? "Your pin is already at the mapped entrance." : "Pick a new start close to a mapped walkway that connects to this destination."
+    : preview && from !== to ? previewMessage : graph?.route.coords.length === 1 ? `Arrive at the shared entrance. ${graph.entrance.name}` : r?.pts.length === 1 ? previewMessage : from === "gps" ? "Walking route unavailable. A walkable connection from this point could not be established. Choose a campus place." : from === to ? "You’re already at this building." : failed ? "Couldn’t load verified walkways." : walkingGraph && !paths ? "Loading verified walkways…" : "Walking route unavailable. No mapped walkway links this start and entrance.";
   return <section className={`view${S.signed ? " has-tabs" : ""}`}>
     <div className="map-wrap"><CampusMap focus={dest.shape} sel={dest.shape} start={from === "gps" || from === "pin" ? { pt: startPt(S) } : undefined} /></div>
     <div className="map-top"><BackPill to={`/map/place/${to}?settled=1${query}`} label={dest.name} /></div>
     <div className="map-sheet stack gap-12"><div className="grab" /><h1 className="h2">{preview ? "Route preview" : "Walking directions"}</h1><p role="status">{message}</p>
       {failed && <button className="btn outline" onClick={() => { setFailed(false); retry((n) => n + 1); }}>Retry</button>}
+      {from === "pin" && <Link className="btn outline" to={`/map/pin?for=${enc(to)}${query}`}>Pick start on map</Link>}
       <RouteChoices from={from} to={to} query={query} preview={preview} />
       {!preview && sketch && <Link className="btn outline" to={`${routeHref(from, to, p.get("room"), p.get("office"))}&preview=1`}>Open route preview</Link>}
       <Link className="btn primary" to={`/map/place/${to}?settled=1${query || (dest.floors.length ? `&floor=${dest.floors[0]}` : "")}`}>{query ? "View destination details" : "View building"}</Link>
@@ -591,10 +615,11 @@ export function RouteView() {
 }
 
 function RouteChoices({ from, to, query, preview }: { from: string; to: string; query: string; preview: boolean }) {
+  const start = routePlaceId(from), destination = routePlaceId(to);
   return <div className="route-actions">
     <Link className="btn outline" to={`/map/start?for=${to}${query}`}>Change start</Link>
     <Link className="btn outline" to={`/map?focus=1&routeFrom=${enc(from)}${preview ? "&preview=1" : ""}`}>Change destination</Link>
-    {W.places[from] && from !== to && <Link className="btn outline" to={`${routeHref(to, from)}${preview ? "&preview=1" : ""}`}>Swap</Link>}
+    {W.places[start] && W.places[destination] && start !== destination && <Link className="btn outline" replace to={`${routeHref(destination, start)}${preview ? "&preview=1" : ""}`}>Swap</Link>}
   </div>;
 }
 function RouteWalk({ r }: { r: any }) {
@@ -615,7 +640,7 @@ function RouteWalk({ r }: { r: any }) {
   const wrap = useRef<HTMLDivElement>(null), top = useRef<HTMLDivElement>(null), sheet = useRef<HTMLDivElement>(null);
   const currentParams = useRef(p);
   currentParams.current = p;
-  useEffect(() => { if (st0) set((d) => { d.start = { kind: "named", ...st0 }; }); }, [r.from]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (r.from !== "pin" && r.from !== "gps") set((d) => { d.start = { kind: "named", ...st0 }; }); }, [r.from]); // eslint-disable-line react-hooks/exhaustive-deps
   // Fit the whole route between the top bar and the sheet.
   const fit = (reset = false) => {
     const w = wrap.current, tb = top.current, sh = sheet.current; if (!w || !tb || !sh) return;

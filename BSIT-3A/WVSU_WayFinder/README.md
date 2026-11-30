@@ -54,6 +54,10 @@ This sequence is for a new, empty project or a local test database. For the manu
    - `0011` faculty admin view, save RPC and verified-only public endpoint
 2. Follow the [AI Guide deployment instructions](docs/live-ai-guide.md) to configure the server-side Gemini key and deploy the Edge Function.
 
+### Google sign-in on React
+
+In Live mode, **Continue with Google** uses Supabase Auth and accepts confirmed `@wvsu.edu.ph` Google accounts. Enable the Google provider in Supabase and allow each React origin's `/login` URL in **Authentication → URL Configuration**. For the local Live demo, use `http://127.0.0.1:5174/login`. Keep the OAuth client secret in Supabase.
+
 ### Admin dashboard and faculty directory
 
 On the React web app, open `/admin` and sign in with a Supabase Auth email and password. An authorized database operator provisions the Auth user's UUID in `public.wayfinder_admins` with `is_active = true`. The browser uses the same publishable key as the student app. The user's access token and the database membership check authorize admin actions.

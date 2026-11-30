@@ -17,6 +17,8 @@ import 'live/student_timetable.dart';
 import '../data/campus.dart' show CampusPaths, shortestPath;
 import '../data/faculty_repository.dart';
 import 'demo/schedule.dart';
+import 'live/student_auth.dart';
+import 'red_walkways.dart';
 import 'services.dart';
 
 /* ---------- tokens ---------- */
@@ -55,10 +57,21 @@ ThemeData wfTheme() => ThemeData(
 
 /* ---------- data ---------- */
 class WFData {
-  WFData(this.wf, this.campus, [Map? mapCatalog, this.redWalkways = const {}]) : catalog = MapCatalog(mapCatalog ?? {});
+  WFData(this.wf, this.campus, [Map? mapCatalog, this.redWalkways = const {}, this.mapLabels = const {}]) : catalog = MapCatalog(mapCatalog ?? {});
   final Map<String, dynamic> redWalkways;
+  final Map<String, dynamic> mapLabels;
+  ({String full, String short, String category, int rank}) mapLabelFor(String name) {
+    final label = mapLabels[name] as Map?;
+    return (
+      full: label?['full'] as String? ?? name,
+      short: label?['short'] as String? ?? name,
+      category: label?['cat'] as String? ?? 'service',
+      rank: label?['rank'] as int? ?? 1,
+    );
+  }
   late final previewGraph = CampusPaths.fromFixture(redWalkways);
   Map get previewAccess => redWalkways['access'] as Map? ?? const {};
+  late final mappedWalkways = RedWalkways(previewGraph, previewAccess);
   final Map<String, dynamic> wf;
   final Map<String, dynamic> campus;
   final MapCatalog catalog;
@@ -103,6 +116,7 @@ class WFData {
     final j = jsonDecode(await source.loadString('assets/wf/wayfinder.json')) as Map<String, dynamic>;
     final red = jsonDecode(await source.loadString('assets/wf/red-walkways.json')) as Map<String, dynamic>;
     final catalog = jsonDecode(await source.loadString('assets/wf/map-catalog.json')) as Map;
+    final labels = jsonDecode(await source.loadString('assets/wf/map-labels.json')) as Map<String, dynamic>;
     final wf = j['WF'] as Map<String, dynamic>, places = wf['places'] as Map<String, dynamic>;
     // Same merge as the prototype: building photos and blueprints, then checked floor plans and their rooms.
     for (final b in j['BUILDINGS'] as List) {
@@ -137,7 +151,7 @@ class WFData {
       final o = wf['offices'][oid], pl = o == null ? null : places[o['place']] as Map?, r = resolveRoom(pl, key as String);
       if (r != null) { o['room'] = r['id']; o['floor'] = r['floor']; }
     });
-    return WFData(wf, j['CAMPUS'] as Map<String, dynamic>, catalog, red);
+    return WFData(wf, j['CAMPUS'] as Map<String, dynamic>, catalog, red, labels);
   }
 }
 
@@ -220,13 +234,17 @@ class Start { Start(this.kind, this.label, {this.id, this.shape, this.pt}); fina
 
 /* ---------- app state (persisted on the device) ---------- */
 class WFState extends ChangeNotifier {
-  WFState(this.data, {this.mode = appMode, SharedPreferences? prefs, FacultyRepository? facultyRepository, this.timetable})
+  WFState(this.data, {this.mode = appMode, SharedPreferences? prefs, FacultyRepository? facultyRepository, this.timetable, this.studentAuth})
       : _prefs = prefs {
     services = servicesFor(mode);
     faculty = facultyRepository ?? services.faculty;
     now = data.todayMinutes;
     weekDay = todayDay;
     _restore();
+    if (!demo) {
+      signed = studentAuth?.email != null;
+      studentAuth?.addListener(_studentAuthChanged);
+    }
   }
   final WFData data; final SharedPreferences? _prefs;
   final AppMode mode;
@@ -284,6 +302,18 @@ class WFState extends ChangeNotifier {
     }
   }
 
+  final StudentAuth? studentAuth;
+  void _studentAuthChanged() {
+    signed = studentAuth?.email != null;
+    notifyListeners();
+  }
+  @override
+  void dispose() {
+    stopScheduleSync();
+    studentAuth?.removeListener(_studentAuthChanged);
+    studentAuth?.dispose();
+    super.dispose();
+  }
   bool get demo => mode == AppMode.demo;
   late final WayFinderServices services;
   late final FacultyRepository? faculty;
@@ -301,7 +331,7 @@ class WFState extends ChangeNotifier {
   List<Subject>? saved, draft;
   ({String key, Meeting prev, String label})? lastEdit;
   List<int> openSubj = [];
-  Start? start; Offset? pinPt;
+  Start? start;
   String view = 'today'; late int weekDay; late int now;
   List<String> ask = [];
   Profile? profile;
@@ -392,7 +422,7 @@ class WFState extends ChangeNotifier {
     return added;
   }
 
-  void reset() { signed = false; firstTime = false; notified = false; saved = null; draft = null; lastEdit = null; openSubj = []; start = null; pinPt = null; ask = []; profile = null; notes = []; moved = null; procDone = {}; toast = null; pushStamp = 0; now = data.todayMinutes; _persist(); notifyListeners(); }
+  void reset() { signed = false; firstTime = false; notified = false; saved = null; draft = null; lastEdit = null; openSubj = []; start = null; ask = []; profile = null; notes = []; moved = null; procDone = {}; toast = null; pushStamp = 0; now = data.todayMinutes; _persist(); notifyListeners(); }
   void showToast(String t) => update(() => toast = t);
 
   List<Item> upcoming() {
@@ -422,7 +452,7 @@ class WFState extends ChangeNotifier {
     p.setString(_key, _encodedState(saved));
   }
   String _encodedState(List<Subject>? timetable) => jsonEncode({
-      'signed': signed, 'firstTime': firstTime, 'notified': notified, 'introPlayed': introPlayed, 'orgOpen': orgOpen,
+      'signed': demo && signed, 'firstTime': firstTime, 'notified': notified, 'introPlayed': introPlayed, 'orgOpen': orgOpen,
       'saved': this.timetable == null ? timetable?.map((s) => s.toJson()).toList() : null, 'start': start?.kind == 'named' ? start?.toJson() : null, 'view': view, 'weekDay': weekDay, 'now': now,
       'profile': profile?.toJson(), 'notes': [for (final n in notes) n.toJson()], 'procDone': procDone,
       'moved': moved == null ? null : {'code': moved!.code, 'mi': moved!.mi, 'from': moved!.from, 'to': moved!.to},

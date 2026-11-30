@@ -1,4 +1,4 @@
-/* 00A–04: splash → three intro slides → sign-in → profile setup. Sign-in is simulated (see HANDOFF.md in the prototype). */
+/* Splash, intro, Google sign-in, and profile screens. */
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { CAMPUS, GoogleG, I, Needle, ROLES, W, YEARS, college, initials, pfBlank, pfLine, pfName, pfSample, useWF, type Profile } from "../core";
@@ -148,20 +148,25 @@ function Hero({ play }: { play: boolean }) {
   );
 }
 export function Login({ google = false }: { google?: boolean }) {
-  const [p] = useSearchParams(), nav = useNavigate(), { S, set, demo } = useWF();
+  const [p] = useSearchParams(), nav = useNavigate(), { S, set, demo, auth } = useWF();
   const [play] = useState(() => !S.introPlayed || !!p.get("replay"));
   useEffect(() => { if (!S.introPlayed) set((d) => { d.introPlayed = true; }); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (!google) return; const t = setTimeout(() => nav("/signing-in", { replace: true }), 1600); return () => clearTimeout(t); }, [google, nav]);
+  useEffect(() => { if (!demo && auth.email && !auth.pending) nav("/home", { replace: true }); }, [demo, auth.email, auth.pending, nav]);
   return (
     <section className="view login2">
       <Hero play={play && !google} />
       <div className="lg-sheet">
-        {demo && p.get("out") && <p className="lg-out" role="status"><I n="check" /><span>You’re logged out.</span></p>}
+        {p.get("out") && <p className="lg-out" role="status"><I n="check" /><span>You’re logged out.</span></p>}
         <h2 className="lg-title">Find your next class.</h2>
-        <p className="lg-body">{demo ? <>Use your <b>@wvsu.edu.ph</b> account to see your schedule and find your room.</> : "Student sign-in is not available yet."}</p>
+        <p className="lg-body">{demo || auth.enabled ? <>Sign in with your <b>@wvsu.edu.ph</b> Google account.</> : "Google sign-in requires a Supabase connection."}</p>
         <div className="lg-actions">
           {demo ? <button className="btn google wide" type="button" onClick={() => nav("/google")}><span className="g"><GoogleG /></span><span className="lbl">Continue with Google</span><span className="btn-spin" aria-hidden="true" /></button>
-            : <Link className="btn primary wide" to="/home">Continue as guest</Link>}
+            : <>
+              {auth.enabled && <button className="btn google wide" type="button" disabled={auth.pending} onClick={() => void auth.signIn()}><span className="g"><GoogleG /></span><span className="lbl">{auth.pending ? "Connecting to Google…" : "Continue with Google"}</span></button>}
+              <Link className="btn primary wide" to="/home">Continue as guest</Link>
+              {auth.error && <p className="lg-err" role="alert">{auth.error}</p>}
+            </>}
           {demo && p.get("state") === "cancelled" && <p className="lg-err" role="alert"><I n="alert" /><span>Sign-in cancelled. Nothing changed. You can try again.</span></p>}
           <div className="lg-or" aria-hidden="true"><span>or</span></div>
           <Link className="btn outline wide" to="/map?guest=1"><I n="map" /> Explore campus map</Link>
@@ -181,6 +186,25 @@ export function Login({ google = false }: { google?: boolean }) {
       </>}
     </section>
   );
+}
+export function LiveAccount() {
+  const { auth } = useWF();
+  const navigate = useNavigate();
+  if (!auth.email) return <section className="view login2"><Hero play={false} /><div className="lg-sheet">
+    <h2 className="lg-title">Your account</h2>
+    <Link className="btn primary wide" to="/login">Go to sign-in</Link>
+    <Link className="btn outline wide" to="/home">Back to home</Link>
+  </div></section>;
+  async function signOut() {
+    if (await auth.signOut()) navigate("/login?out=1", { replace: true });
+  }
+  return <section className="view login2"><Hero play={false} /><div className="lg-sheet">
+    <h2 className="lg-title">Your account</h2>
+    <p className="lg-body">Signed in as {auth.email}</p>
+    <button className="btn wide pf-logout" type="button" onClick={() => void signOut()}>Log out</button>
+    {auth.error && <p className="lg-err" role="alert">{auth.error}</p>}
+    <Link className="btn outline wide" to="/home">Back to home</Link>
+  </div></section>;
 }
 export function WrongAccount() {
   return (

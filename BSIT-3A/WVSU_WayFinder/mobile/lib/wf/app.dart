@@ -4,11 +4,13 @@ import 'package:go_router/go_router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../core/mode.dart';
+import '../core/config.dart';
 import 'core.dart';
 import 'directory.dart';
 import 'faculty.dart';
 import 'live/student_timetable.dart';
 import 'map.dart';
+import 'live/student_auth.dart';
 import 'onboarding.dart';
 import 'schedule.dart';
 import 'timetable_import.dart';
@@ -27,12 +29,13 @@ GoRouter buildWFRouter(WFState s, {String? initial}) {
     GoRoute(path: '/welcome', builder: (_, __) => const SplashScreen()),
     GoRoute(path: '/intro', builder: (_, __) => const IntroScreen()),
     GoRoute(path: '/login', builder: (_, st) => LoginScreen(state: q(st)['state'])),
-    GoRoute(path: '/google', builder: (_, __) => signIn(const LoginScreen(google: true))),
+    GoRoute(path: '/google', redirect: (_, __) => s.demo ? null : '/login',
+      builder: (_, __) => const LoginScreen(google: true)),
     GoRoute(path: '/signing-in', builder: (_, __) => signIn(const SplashScreen(signing: true))),
     GoRoute(path: '/wrong-account', builder: (_, __) => signIn(const LoginScreen(wrong: true))),
     GoRoute(path: '/profile', builder: (c, st) => s.demo
         ? _signed(c, ProfileScreen(key: ValueKey(st.uri.toString()), step: (int.tryParse(q(st)['step'] ?? '1') ?? 1).clamp(1, 3), edit: q(st)['edit'] != null, logout: q(st)['logout'] != null))
-        : const UnavailableScreen('Profile', 'Student profiles are not available yet.')),
+        : const LiveAccountScreen()),
     GoRoute(path: '/home', builder: (c, st) => _signed(c, HomeScreen(returning: q(st)['returning'] != null, first: q(st)['first'] != null))),
     GoRoute(path: '/notifications', builder: (c, __) => notifications(c, const NotificationsScreen())),
     GoRoute(path: '/lock', builder: (c, __) => notifications(c, const LockScreen())),
@@ -65,7 +68,14 @@ class WFApp extends StatefulWidget {
   static Future<Widget> boot({String? initial, bool persist = true, bool localPreview = false, AppMode mode = appMode, StudentTimetable? timetable}) async {
     final data = await WFData.load();
     final prefs = persist ? await SharedPreferences.getInstance() : null;
-    return WFApp(state: WFState(data, prefs: prefs, mode: mode, timetable: mode == AppMode.live ? timetable : null), initial: initial, localPreview: localPreview);
+    StudentAuth? auth;
+    try {
+      auth = await StudentAuth.open(AppConfig.fromEnvironment(mode: mode));
+    } on Exception {
+      // The map and guest tools remain available when auth cannot initialize.
+    }
+    final account = mode == AppMode.live ? timetable ?? (auth == null ? null : StudentTimetable(auth.client)) : null;
+    return WFApp(state: WFState(data, prefs: prefs, mode: mode, studentAuth: auth, timetable: account), initial: initial, localPreview: localPreview);
   }
   @override State<WFApp> createState() => _WFAppState();
 }

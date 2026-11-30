@@ -1,11 +1,11 @@
 import fieldReport from "../../docs/campus-walking-evidence.md?raw";
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import App from "../CampusPreview";
 import { W } from "./core";
 import { routeBetween } from "../lib/routing/graph";
-import { previewAccess } from "./data/redWalkways";
+import { previewAccess, redLineRouteFromPin, redSegments } from "./data/redWalkways";
 import { routeFor } from "./screens/Map";
 import { bundledPaths, campusPoint, catalog, normalize } from "./data/mapCatalog";
 import synthetic from "../../mobile/test/fixtures/wf_cict_route.json";
@@ -66,6 +66,50 @@ describe("redesigned WayFinder app", () => {
     at("/map/route?from=cict-building&to=quezon-hall&preview=1");
     expect(await screen.findByRole("button", { name: /Preview walk/ })).toBeInTheDocument();
     expect(screen.getByText("Estimated access")).toBeInTheDocument();
+  });
+
+  it("filters campus starts and keeps the selected classroom", async () => {
+    at("/map/start?for=quezon-hall&room=QH%201&places=1");
+    const picker = within(screen.getByRole("dialog"));
+    await userEvent.type(picker.getByRole("searchbox", { name: "Search campus places" }), "dentistry");
+    expect(picker.queryByRole("button", { name: "Library" })).not.toBeInTheDocument();
+    await userEvent.click(picker.getByRole("button", { name: "College of Dentistry" }));
+    expect(await screen.findByText("QH 1", { selector: ".destchip b" })).toBeVisible();
+  });
+
+  it("snaps a dropped pin to a walkway before opening walking steps", async () => {
+    at("/map/pin?for=quezon-hall&room=QH%201");
+    const map = screen.getByRole("img", { name: "WVSU Main Campus map" });
+    Object.defineProperties(map, {
+      getScreenCTM: { value: () => ({ inverse: () => ({}) }) },
+      createSVGPoint: { value: () => ({ x: 0, y: 0, matrixTransform() { return this; } }) },
+    });
+    const usePin = screen.getByRole("button", { name: "Use this point" });
+    fireEvent.click(map, { clientX: 14, clientY: 170 });
+    expect(usePin).toBeDisabled();
+    const { a, b } = redSegments[0];
+    const pin = [+(0.5 * (a[0] + b[0])).toFixed(1), +(0.5 * (a[1] + b[1]) + 1).toFixed(1)];
+    const expected = redLineRouteFromPin(pin, "quezon-hall")!;
+    expect(expected.pts[0]).not.toEqual(pin);
+    fireEvent.click(map, { clientX: pin[0], clientY: pin[1] });
+    expect(usePin).toBeEnabled();
+    await userEvent.click(usePin);
+    expect(document.querySelector("#Route path")).toHaveAttribute("d", "M" + expected.pts.map((pt) => pt.join(" ")).join(" L"));
+    expect(screen.getByText("QH 1", { selector: ".destchip b" })).toBeVisible();
+  });
+
+  it("keeps the swapped Main Gate route open and asks for a new start on the building card", async () => {
+    at("/map/route?from=main-gate&to=quezon-hall");
+    await userEvent.click(await screen.findByRole("link", { name: "Swap" }));
+    const route = routeFor("quezon-hall", "outline-entrancemaingate")!;
+    expect(document.querySelector("#Route path")).toHaveAttribute("d", "M" + route.pts.map((p) => p.join(" ")).join(" L"));
+    await userEvent.click(screen.getByRole("link", { name: "Swap" }));
+    await userEvent.click(screen.getByRole("link", { name: "Quezon Hall" }));
+    expect(screen.queryByText(/Check walking directions from/)).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("link", { name: "Choose a starting point" }));
+    const picker = within(screen.getByRole("dialog"));
+    expect(picker.getByText("Quezon Hall", { selector: ".destrow .h3" })).toBeVisible();
+    expect(picker.getByRole("button", { name: /Choose a campus place/ })).toHaveAttribute("aria-expanded", "false");
   });
 
   it("keeps both CICT bends, reverses the sketch, and lets students change destination", async () => {

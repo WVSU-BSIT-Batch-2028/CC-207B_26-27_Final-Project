@@ -1,3 +1,5 @@
+import mapLabels from "../../../mobile/assets/wf/map-labels.json";
+
 /* Campus map labels: what every outline is called, what kind of place it is, and where its name can go
    without colliding. Names are placed greedily in priority order in screen space, so zooming in reveals
    more of them and swaps short names for full ones. */
@@ -6,54 +8,7 @@ export type MapCat = "academic" | "service" | "green" | "parking" | "gate";
 export interface ShapeMeta { full: string; short: string; cat: MapCat; rank?: number }
 
 /** Every outline in the MapTiler dataset. `full` is what people call it; `short` fits a small footprint. */
-export const SHAPE_META: Record<string, ShapeMeta> = {
-  "Quezon Hall": { full: "Quezon Hall", short: "Quezon", cat: "academic", rank: 10 },
-  "CICT Building": { full: "CICT Building", short: "CICT", cat: "academic", rank: 10 },
-  Administration: { full: "Administration Building", short: "Admin", cat: "service", rank: 10 },
-  Library: { full: "Library", short: "Library", cat: "academic", rank: 9 },
-  Hometel: { full: "Student’s Center", short: "Hometel", cat: "service", rank: 9 },
-  "Rizal Hall": { full: "Rizal Hall", short: "Rizal", cat: "academic", rank: 9 },
-  "New Academic Building": { full: "New Academic Building", short: "NAB", cat: "academic", rank: 8 },
-  "College of Education": { full: "College of Education", short: "COE", cat: "academic", rank: 6 },
-  "College of Dentistry": { full: "College of Dentistry", short: "Dentistry", cat: "academic", rank: 7 },
-  "College of Business and Management": { full: "Business & Management", short: "CBM", cat: "academic", rank: 7 },
-  "College of Nursing": { full: "College of Nursing", short: "Nursing", cat: "academic", rank: 7 },
-  "College of Communication": { full: "College of Communication", short: "COC", cat: "academic", rank: 7 },
-  "Center for Foreign Languages": { full: "Foreign Languages", short: "CFL", cat: "academic", rank: 6 },
-  "College of Medicine (Roxas Hall)": { full: "Roxas Hall · Medicine", short: "Roxas", cat: "academic", rank: 7 },
-  "PSFW Building / College of Medicine (Annex 1)": { full: "COM Annex 1", short: "Annex 1", cat: "academic", rank: 6 },
-  "College of Medicine - Annex 3": { full: "COM Annex 3", short: "Annex 3", cat: "academic", rank: 6 },
-  "COP Building": { full: "COP Building · PESCAR", short: "COP", cat: "academic", rank: 7 },
-  CTE: { full: "CTE", short: "CTE", cat: "academic", rank: 5 },
-  "Research Building 1": { full: "Research Bldg 1", short: "RB 1", cat: "academic", rank: 5 },
-  "Research Building 2": { full: "Research Bldg 2", short: "RB 2", cat: "academic", rank: 5 },
-  "Audio Visual Hall": { full: "Audio Visual Hall", short: "AV Hall", cat: "academic", rank: 5 },
-  "Coop Building": { full: "Coop · Canteen", short: "Coop", cat: "service", rank: 7 },
-  "Cultural Center": { full: "Cultural Center", short: "Cultural", cat: "service", rank: 6 },
-  "COM Gymnasium": { full: "COM Gymnasium", short: "Gym", cat: "service", rank: 5 },
-  "Women's Dormitory": { full: "Women’s Dormitory", short: "Dorm", cat: "service", rank: 5 },
-  "Supply Office": { full: "Supply Office", short: "Supply", cat: "service", rank: 4 },
-  "GSO Office": { full: "GSO Office", short: "GSO", cat: "service", rank: 4 },
-  Motorpool: { full: "Motorpool", short: "Motorpool", cat: "service", rank: 3 },
-  "Manufacturing Office": { full: "Manufacturing Office", short: "Mfg", cat: "service", rank: 3 },
-  "Recovery Facility": { full: "Recovery Facility", short: "Recovery", cat: "service", rank: 3 },
-  BINHI: { full: "BINHI", short: "BINHI", cat: "service", rank: 4 },
-  "ROTC Office & Alumni Building": { full: "ROTC & Alumni", short: "ROTC", cat: "service", rank: 4 },
-  "Commercial Building / URGP / Printing Press": { full: "Commercial Bldg · Printing", short: "Commercial", cat: "service", rank: 4 },
-  "Grand Stand": { full: "Grand Stand", short: "Stand", cat: "green", rank: 3 },
-  "Scintilla Shed": { full: "Scintilla Shed", short: "Shed", cat: "service", rank: 2 },
-  "Football Field": { full: "Football Field", short: "Field", cat: "green", rank: 6 },
-  "Wellness Park": { full: "Wellness Park", short: "Park", cat: "green", rank: 5 },
-  "Mini Forest": { full: "Mini Forest", short: "Forest", cat: "green", rank: 4 },
-  "Parking Lot": { full: "Parking", short: "P", cat: "parking", rank: 2 },
-  "Parking Lot 2": { full: "Parking", short: "P", cat: "parking", rank: 2 },
-  "Entrance (Main Gate)": { full: "Main Gate", short: "Main Gate", cat: "gate", rank: 9 },
-  "Entrance (Second Gate)": { full: "Second Gate", short: "Gate 2", cat: "gate", rank: 7 },
-  "Entrance (Back Gate)": { full: "Back Gate", short: "Back Gate", cat: "gate", rank: 6 },
-  "Exit (Main Gate)": { full: "Main Gate", short: "Main Gate", cat: "gate", rank: -1 },
-  "Exit (Second Gate)": { full: "Second Gate", short: "Gate 2", cat: "gate", rank: -1 },
-  "Exit (Back Gate)": { full: "Back Gate", short: "Back Gate", cat: "gate", rank: -1 },
-};
+export const SHAPE_META = mapLabels as Record<string, ShapeMeta>;
 
 export const metaOf = (name: string): ShapeMeta => SHAPE_META[name] || { full: name, short: name, cat: "service", rank: 1 };
 export const isGate = (name: string) => metaOf(name).cat === "gate";
