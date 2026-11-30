@@ -22,6 +22,8 @@ const _overview = AdminOverview(
   activeMedicines: 15,
   openRequests: 4,
   ltoExpiringSoon: 1,
+  pendingLtoRenewals: 2,
+  pendingPrcRenewals: 1,
   todo: [
     TodoItem(
       kind: 'application',

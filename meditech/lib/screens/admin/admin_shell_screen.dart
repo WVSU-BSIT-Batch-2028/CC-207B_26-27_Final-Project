@@ -43,10 +43,11 @@ class AdminShellScreen extends ConsumerWidget {
 
   void _openFromOverview(BuildContext context, WidgetRef ref, String kind, [String? id]) {
     switch (kind) {
-      case 'application' || 'active_pharmacies' || 'lto_expiring':
+      case 'application' || 'active_pharmacies' || 'lto_expiring' || 'lto_renewal' || 'prc_renewal':
         final chip = switch (kind) {
           'application' => 'pending_approval',
-          'active_pharmacies' => 'active',
+          'active_pharmacies' || 'prc_renewal' => 'active',
+          'lto_renewal' => 'inactive',
           _ => 'lto_expiring',
         };
         ref.read(pharmacyListFilterProvider.notifier).set(chip);

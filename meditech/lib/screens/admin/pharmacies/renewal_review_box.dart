@@ -60,6 +60,9 @@ class _RenewalReviewBoxState extends ConsumerState<RenewalReviewBox> {
 
   // Run a review, then refresh
   Future<void> _review(LtoRenewal r, bool accept, [String? reason]) async {
+    final wasOffline = accept &&
+        ref.read(applicationDetailsProvider(widget.branchId)).value?.status ==
+            'inactive';
     setState(() => _busy = true);
     try {
       await ref.read(ltoRenewalServiceProvider).review(r.id, accept: accept, reason: reason);
@@ -69,8 +72,9 @@ class _RenewalReviewBoxState extends ConsumerState<RenewalReviewBox> {
         await showSuccessModal(
           context,
           title: 'LTO renewal accepted',
-          message: 'LTO ${r.ltoNumber} is now on file. Record a "Matched and valid" FDA check, '
-              'then activate the pharmacy.',
+          message: wasOffline
+              ? 'LTO ${r.ltoNumber} is on file and the pharmacy is active again.'
+              : 'LTO ${r.ltoNumber} is now on file.',
         );
       } else {
         await showSuccessModal(

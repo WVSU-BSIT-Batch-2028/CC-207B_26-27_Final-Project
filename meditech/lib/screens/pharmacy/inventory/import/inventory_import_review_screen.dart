@@ -6,6 +6,7 @@ import '../../../../models/inventory_item.dart';
 import '../../../../providers/inventory_providers.dart';
 import '../../../../providers/stock_alerts_providers.dart';
 import '../../../../services/inventory_import_service.dart';
+import '../../../../widgets/dialogs/success_modal.dart';
 import '../../../../widgets/tablet/tablet_dialogs.dart';
 import '../../../../widgets/theme/app_colors.dart';
 import '../../../../widgets/theme/app_spacing.dart';
@@ -207,7 +208,14 @@ class _InventoryImportReviewScreenState
       ref.invalidate(inventoryProvider);
       ref.invalidate(stockAlertsProvider);
       if (!mounted) return;
-      _snack('Inventory import published successfully.');
+      setState(() => _working = false);
+      await showSuccessModal(
+        context,
+        title: 'Import published',
+        message:
+            '$_validRows records were applied to this branch\'s live inventory.',
+      );
+      if (!mounted) return;
       Navigator.of(context).maybePop();
     } catch (error) {
       if (mounted) {

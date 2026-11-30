@@ -143,7 +143,7 @@ class _Content extends ConsumerWidget {
               icon: Icons.verified_outlined,
               color: AppColors.primary,
               title: 'Renewed LTO accepted',
-              body: 'Your pharmacy will be reactivated shortly.',
+              body: 'Your renewed LTO is on file and your pharmacy is active again.',
             ),
           _ => _RenewalForm(branchId: b.id, rejected: r),
         },
@@ -261,7 +261,7 @@ class _RenewalFormState extends ConsumerState<_RenewalForm> {
       subject: ltoFull,
       whatWillHappen: const [
         'An administrator reviews your new license and document.',
-        'Your pharmacy stays offline until the renewal is accepted and the branch is reactivated.',
+        'Your pharmacy stays offline until the administrator accepts the renewal; it is then reactivated automatically.',
       ],
       actionLabel: 'Send renewal',
     );

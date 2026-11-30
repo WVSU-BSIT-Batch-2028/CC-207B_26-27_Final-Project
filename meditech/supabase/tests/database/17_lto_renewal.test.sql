@@ -76,14 +76,10 @@ select lives_ok($$ select public.review_lto_renewal(
 reset role;
 select is((select lto_number from public.branches where id = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'),
   'LTO-RN-NEW', 'pharmacy now has the renewed LTO number');
-
--- Reactivating unsuspends the owner (Kim's function)
-set local role authenticated;
-select set_config('request.jwt.claims', '{"sub":"33333333-3333-3333-3333-333333333333"}', true);
-select public.activate_branch('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa');
-reset role;
+select is((select status from public.branches where id = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'),
+  'active', 'accepting renewal reactivates an offline pharmacy');
 select is((select state from public.accounts where id = '11111111-1111-1111-1111-111111111111'),
-  'active'::public.account_state, 'owner is active again after reactivation');
+  'active'::public.account_state, 'owner is active again after acceptance');
 
 -- The expiry reminder reaches the other owner once, not twice
 select ok(public.send_lto_expiry_reminders() >= 1, 'reminder is sent for an LTO expiring soon');

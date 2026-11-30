@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -30,7 +31,7 @@ class SupabaseAssistantService implements AssistantService {
           if (history.isNotEmpty) 'history': history,
           'location': ?location,
         },
-      );
+      ).timeout(const Duration(seconds: 75));
       final data = response.data;
       if (data is Map) {
         final answer = data['answer'];
@@ -38,7 +39,13 @@ class SupabaseAssistantService implements AssistantService {
         final err = data['error'];
         if (err is String && err.isNotEmpty) throw AppFailure(err);
       }
-      throw const AppFailure('The assistant is unavailable.');
+      throw const AppFailure(
+        'The assistant is unavailable. Use Search or My Reservations for the same information.',
+      );
+    } on TimeoutException {
+      throw const AppFailure(
+        'The assistant is taking too long. Use Search or My Reservations, or try again in a moment.',
+      );
     } on FunctionException catch (error) {
       throw _failure(error);
     }
@@ -47,14 +54,20 @@ class SupabaseAssistantService implements AssistantService {
   AppFailure _failure(FunctionException error) {
     final message = _edgeErrorMessage(error.details);
     if (message != null) return AppFailure(message);
-    if (error.status == 0) return const AppFailure('Could not reach Supabase.');
+    if (error.status == 0) {
+      return const AppFailure(
+        'Could not reach Supabase. Check your connection, or use Search and My Reservations.',
+      );
+    }
     if (error.status == 403) {
       return const AppFailure('This assistant is for customer accounts only.');
     }
     if (error.status == 401) {
       return const AppFailure('Sign in before using the assistant.');
     }
-    return const AppFailure('The assistant is unavailable.');
+    return const AppFailure(
+      'The assistant is unavailable. Use Search or My Reservations for the same information.',
+    );
   }
 
   static String? _edgeErrorMessage(Object? details) {

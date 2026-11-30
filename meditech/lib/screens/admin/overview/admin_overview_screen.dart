@@ -39,12 +39,17 @@ class AdminOverviewScreen extends ConsumerWidget {
 
       final Widget screen;
       switch (kind) {
-        case 'application' || 'active_pharmacies' || 'lto_expiring':
+        case 'application' ||
+            'active_pharmacies' ||
+            'lto_expiring' ||
+            'lto_renewal' ||
+            'prc_renewal':
           ref.read(selectedPharmacyProvider.notifier).select(id);
           screen = PharmaciesScreen(
             initialChip: switch (kind) {
               'application' => 'pending_approval',
-              'active_pharmacies' => 'active',
+              'active_pharmacies' || 'prc_renewal' => 'active',
+              'lto_renewal' => 'inactive',
               _ => 'lto_expiring',
             },
           );
@@ -204,6 +209,20 @@ class _SummaryCards extends StatelessWidget {
         'LTOs expiring in 60 days',
         () => onOpen('lto_expiring'),
       ),
+      _StatCard(
+        Icons.upload_file_outlined,
+        AppColors.warning,
+        o.pendingLtoRenewals,
+        'LTO renewals to review',
+        () => onOpen('lto_renewal'),
+      ),
+      _StatCard(
+        Icons.badge_outlined,
+        AppColors.info,
+        o.pendingPrcRenewals,
+        'PRC licenses pending',
+        () => onOpen('prc_renewal'),
+      ),
     ];
 
     return LayoutBuilder(
@@ -341,6 +360,8 @@ class _AttentionRow extends StatelessWidget {
       'application' => (Icons.storefront, AppColors.primary, 'Awaiting administrator review', 'Review application'),
       'request' => (Icons.assignment_outlined, AppColors.warning, 'Open request', 'Review request'),
       'medicine' => (Icons.medication_outlined, AppColors.info, 'Pending FDA check', 'Review medicine'),
+      'lto_renewal' => (Icons.upload_file_outlined, AppColors.warning, 'LTO renewal', 'Review renewal'),
+      'prc_renewal' => (Icons.badge_outlined, AppColors.info, 'PRC license', 'View pharmacy'),
       _ => (Icons.event_busy_outlined, AppColors.danger, 'LTO expiring soon', 'View pharmacy'),
     };
     final dateLabel = item.kind == 'lto_expiring' ? 'Expires' : 'Submitted on';
@@ -533,6 +554,8 @@ class _QuickActions extends StatelessWidget {
       (Icons.medication_outlined, 'Check medicines', '${o.medicinesPendingReview} pending review', 'medicine'),
       (Icons.assignment_outlined, 'Handle requests', '${o.openRequests} open', 'request'),
       (Icons.event_busy_outlined, 'Watch expiring licenses', '${o.ltoExpiringSoon} within 60 days', 'lto_expiring'),
+      (Icons.upload_file_outlined, 'Review LTO renewals', '${o.pendingLtoRenewals} waiting', 'lto_renewal'),
+      (Icons.badge_outlined, 'PRC pending verification', '${o.pendingPrcRenewals} pharmacist', 'prc_renewal'),
     ];
 
     return Card(

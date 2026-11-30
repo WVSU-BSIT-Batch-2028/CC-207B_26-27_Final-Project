@@ -102,7 +102,7 @@ Deno.serve(async (req) => {
     console.error("[ai-assistant] GEMINI_API_KEY is not set");
     return reply(503, {
       error:
-        "The assistant is not configured. Set GEMINI_API_KEY in Supabase → Project Settings → Edge Functions → Secrets, then redeploy ai-assistant.",
+        "The assistant is unavailable right now. Use Search and My Reservations, then try again later.",
       code: "missing_gemini_key",
     });
   }
@@ -126,7 +126,9 @@ Deno.serve(async (req) => {
   });
   if (limitError) {
     console.error("[ai-assistant] consume_ai_message error:", limitError);
-    return reply(503, { error: "The assistant is unavailable." });
+    return reply(503, {
+      error: "The assistant is unavailable. Use Search or My Reservations for the same information.",
+    });
   }
   if (allowed !== true) return reply(429, { error: "You have reached today's limit of 20 questions." });
 
@@ -171,22 +173,29 @@ Deno.serve(async (req) => {
   let lastGeminiBody = "";
 
   for (const model of models) {
-    const gemini = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "x-goog-api-key": geminiKey.trim() },
-        body: JSON.stringify({
-          systemInstruction: {
-            parts: [{
-              text: `${systemPrompt} Facts: ${JSON.stringify(facts.forModel)}`,
-            }],
-          },
-          contents,
-          generationConfig: { temperature: 0.2, maxOutputTokens: 600 },
-        }),
-      },
-    );
+    let gemini: Response;
+    try {
+      gemini = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "x-goog-api-key": geminiKey.trim() },
+          body: JSON.stringify({
+            systemInstruction: {
+              parts: [{
+                text: `${systemPrompt} Facts: ${JSON.stringify(facts.forModel)}`,
+              }],
+            },
+            contents,
+            generationConfig: { temperature: 0.2, maxOutputTokens: 600 },
+          }),
+          signal: AbortSignal.timeout(20_000),
+        },
+      );
+    } catch (error) {
+      console.error(`[ai-assistant] Gemini ${model} timed out or failed:`, error);
+      continue;
+    }
     if (!gemini.ok) {
       lastGeminiStatus = gemini.status;
       lastGeminiBody = await gemini.text().catch(() => "");
@@ -204,7 +213,8 @@ Deno.serve(async (req) => {
 
   if (!geminiOk) {
     return reply(503, {
-      error: "The assistant could not reach the AI service. Try again in a moment.",
+      error:
+        "The assistant could not reach the AI service. Try again in a moment, or use Search and My Reservations.",
       code: "gemini_unavailable",
     });
   }

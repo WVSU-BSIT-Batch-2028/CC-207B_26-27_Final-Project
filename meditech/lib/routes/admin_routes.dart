@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../providers/admin_pharmacy_providers.dart';
 import '../providers/session_providers.dart';
 import '../screens/admin/admin_shell_screen.dart';
 import '../screens/admin/audit/audit_detail_screen.dart';
@@ -67,7 +68,18 @@ final adminRouterProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(
         path: '/notifications',
-        builder: (context, state) => const NotificationListScreen(),
+        builder: (context, state) => Consumer(
+          builder: (context, ref, _) => NotificationListScreen(
+            onOpen: (item) {
+              final branchId = item.branchId;
+              if (branchId == null) return;
+              final filter = item.type == 'lto_renewal' ? 'inactive' : 'active';
+              ref.read(pharmacyListFilterProvider.notifier).set(filter);
+              ref.read(selectedPharmacyProvider.notifier).select(branchId);
+              context.go('/pharmacies');
+            },
+          ),
+        ),
       ),
     ],
   );

@@ -215,7 +215,7 @@ class _WelcomeCard extends StatelessWidget {
                 ),
                 child: Text(
                   '$assistantDisplayName helps you find medicines and track reservations in MediTech. '
-                  'Prices are in pesos (₱). I do not give medical advice.',
+                  'Prices are in pesos (₱). Replies are labeled AI-generated. I do not give medical advice.',
                   style: const TextStyle(
                     fontSize: 13,
                     height: 1.35,
@@ -304,23 +304,40 @@ class _MessageRow extends StatelessWidget {
           _AssistantAvatar(),
           const SizedBox(width: AppSpacing.md),
           Expanded(
-            child: Container(
-              padding: const EdgeInsets.symmetric(
-                horizontal: AppSpacing.lg,
-                vertical: AppSpacing.md,
-              ),
-              decoration: BoxDecoration(
-                color: AppColors.neutralLight,
-                borderRadius: BorderRadius.circular(AppRadius.lg),
-              ),
-              child: SelectableText(
-                text,
-                style: const TextStyle(
-                  fontSize: 15,
-                  height: 1.35,
-                  color: AppColors.text,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Padding(
+                  padding: EdgeInsets.only(bottom: 4),
+                  child: Text(
+                    'Medipal · AI-generated',
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.textMuted,
+                    ),
+                  ),
                 ),
-              ),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppSpacing.lg,
+                    vertical: AppSpacing.md,
+                  ),
+                  decoration: BoxDecoration(
+                    color: AppColors.neutralLight,
+                    borderRadius: BorderRadius.circular(AppRadius.lg),
+                  ),
+                  child: SelectableText(
+                    text,
+                    style: const TextStyle(
+                      fontSize: 15,
+                      height: 1.35,
+                      color: AppColors.text,
+                    ),
+                  ),
+                ),
+              ],
             ),
           ),
         ],

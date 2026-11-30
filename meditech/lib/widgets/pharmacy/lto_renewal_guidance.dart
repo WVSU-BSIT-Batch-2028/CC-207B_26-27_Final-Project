@@ -21,7 +21,7 @@ class LtoRenewalPrepPanel extends StatelessWidget {
       return const [
         'Use the renewed license from the FDA—the new number and expiry—not the expired LTO on file.',
         'Attach a clear photo or PDF (up to 5 MB).',
-        'After you send it, an administrator verifies it against the registry and reactivates your pharmacy.',
+        'After you send it, an administrator reviews it. Your pharmacy is reactivated when the renewal is accepted.',
       ];
     }
     return [

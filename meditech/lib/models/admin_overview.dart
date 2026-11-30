@@ -8,7 +8,7 @@ class TodoItem {
     this.since,
   });
 
-  final String kind; // application, request, medicine, lto_expiring
+  final String kind; // application, request, medicine, lto_expiring, lto_renewal, prc_renewal
   final String id;
   final String title;
   final String detail;
@@ -33,6 +33,8 @@ class AdminOverview {
     required this.activeMedicines,
     required this.openRequests,
     required this.ltoExpiringSoon,
+    required this.pendingLtoRenewals,
+    required this.pendingPrcRenewals,
     required this.todo,
   });
 
@@ -43,6 +45,8 @@ class AdminOverview {
   final int activeMedicines;
   final int openRequests;
   final int ltoExpiringSoon;
+  final int pendingLtoRenewals;
+  final int pendingPrcRenewals;
   final List<TodoItem> todo;
 
   factory AdminOverview.fromJson(Map<String, dynamic> json) {
@@ -55,6 +59,8 @@ class AdminOverview {
       activeMedicines: count('active_medicines'),
       openRequests: count('open_requests'),
       ltoExpiringSoon: count('lto_expiring_soon'),
+      pendingLtoRenewals: count('pending_lto_renewals'),
+      pendingPrcRenewals: count('pending_prc_renewals'),
       todo: (json['todo'] as List? ?? const [])
           .map((t) => TodoItem.fromJson(t as Map<String, dynamic>))
           .toList(),
