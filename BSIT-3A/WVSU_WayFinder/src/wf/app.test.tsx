@@ -170,7 +170,7 @@ describe("redesigned WayFinder app", () => {
 
   it("keeps QH 1 reachable when a named start has no verified route", async () => {
     at("/map/start?for=quezon-hall&room=QH%201&places=1");
-    await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Main Gate" }));
+    await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Motorpool" }));
     expect(await screen.findByText(/Walking route unavailable/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Preview walk" })).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("link", { name: "View destination details" }));

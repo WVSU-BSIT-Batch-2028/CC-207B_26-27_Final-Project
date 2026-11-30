@@ -552,7 +552,7 @@ const routeStatus = (g: Geom, st: ReturnType<typeof routeAt>, r: any) => st.phas
 
 export function RouteView() {
   const [p] = useSearchParams();
-  const { S, demo, services: { walkingGraph } } = useWF();
+  const { S, services: { walkingGraph } } = useWF();
   const [paths, setPaths] = useState<CampusPaths | null>(walkingGraph ? null : bundledPaths);
   const [failed, setFailed] = useState(false);
   const [attempt, retry] = useState(0);
@@ -568,24 +568,23 @@ export function RouteView() {
   const dest = W.places[to], start = W.places[from];
   const graph = !preview && paths && dest?.dbId && (start?.dbId || from === "main-gate") && from !== to
     ? routeBetween(paths, { buildingId: start?.dbId ?? "landmark-entrance-main-gate" }, dest.dbId) : null;
-  const sketch = demo ? routeFor(from, to) : null;
+  const sketch = routeFor(from, to);
   const r = preview ? sketch : graph && graph.route.coords.length >= 2 ? {
     from, to, fromLabel: start?.name ?? "Main Gate", toLabel: graph.entrance.name, toShort: graph.entrance.name,
     pts: graph.route.coords.map(campusPoint), verified: true, instructions: walkingInstructions(graph.route),
-  } : null;
-  if (r && r.pts.length > 1) return <RouteWalk key={`${preview}:${from}:${to}`} r={r} />;
+  } : paths && !graph ? sketch : null;
+  if (r && r.pts.length > 1) return <RouteWalk key={`${preview}:${r.verified}:${from}:${to}`} r={r} />;
   if (!dest) return <MapHome />;
   const query = destinationQuery(p.get("room"), p.get("office"));
   const missingAccess = [from, to].filter((id) => id && !previewAccess[id]?.nodeId).map((id) => id === "main-gate" ? "Main Gate" : W.places[id]?.name ?? id);
   const previewMessage = sketch?.pts.length === 1 ? "Both places share the same estimated walkway access." : `Route preview unavailable. Entrance connection needs a field check${missingAccess.length ? ` for ${missingAccess.join(" and ")}` : ""}.`;
-  const message = preview && !demo ? "Estimated route previews are available in Demo Mode." : preview && from !== to ? previewMessage : graph?.route.coords.length === 1 ? `Arrive at the shared entrance. ${graph.entrance.name}` : from === "gps" || from === "pin" ? "Walking route unavailable. A walkable connection from this point could not be established. Choose a campus place." : from === to ? "You’re already at this building." : failed ? "Couldn’t load verified walkways." : walkingGraph && !paths ? "Loading verified walkways…" : "Walking route unavailable. No verified walkway links this start and entrance.";
+  const message = preview && from !== to ? previewMessage : graph?.route.coords.length === 1 ? `Arrive at the shared entrance. ${graph.entrance.name}` : r?.pts.length === 1 ? previewMessage : from === "gps" || from === "pin" ? "Walking route unavailable. A walkable connection from this point could not be established. Choose a campus place." : from === to ? "You’re already at this building." : failed ? "Couldn’t load verified walkways." : walkingGraph && !paths ? "Loading verified walkways…" : "Walking route unavailable. No mapped walkway links this start and entrance.";
   return <section className={`view${S.signed ? " has-tabs" : ""}`}>
     <div className="map-wrap"><CampusMap focus={dest.shape} sel={dest.shape} start={from === "gps" || from === "pin" ? { pt: startPt(S) } : undefined} /></div>
     <div className="map-top"><BackPill to={`/map/place/${to}?settled=1${query}`} label={dest.name} /></div>
     <div className="map-sheet stack gap-12"><div className="grab" /><h1 className="h2">{preview ? "Route preview" : "Walking directions"}</h1><p role="status">{message}</p>
       {failed && <button className="btn outline" onClick={() => { setFailed(false); retry((n) => n + 1); }}>Retry</button>}
       <RouteChoices from={from} to={to} query={query} preview={preview} />
-      {preview && !demo && <Link className="btn outline" to={routeHref(from, to, p.get("room"), p.get("office"))}>Open verified directions</Link>}
       {!preview && sketch && <Link className="btn outline" to={`${routeHref(from, to, p.get("room"), p.get("office"))}&preview=1`}>Open route preview</Link>}
       <Link className="btn primary" to={`/map/place/${to}?settled=1${query || (dest.floors.length ? `&floor=${dest.floors[0]}` : "")}`}>{query ? "View destination details" : "View building"}</Link>
     </div>{S.signed && <Tabs on="Map" />}</section>;
@@ -600,6 +599,7 @@ function RouteChoices({ from, to, query, preview }: { from: string; to: string; 
 }
 function RouteWalk({ r }: { r: any }) {
   const [p, setP] = useSearchParams(), { S, set, reduced } = useWF();
+  const preview = p.get("preview") === "1";
   const from = W.places[r.from] ?? {}, to = W.places[r.to];
   const st0 = { id: r.from, label: r.fromLabel, shape: from.shape };
   const g = useRef(routeGeom(r)).current;
@@ -673,7 +673,7 @@ function RouteWalk({ r }: { r: any }) {
   );
   const arrival = (() => {
     const floor = rr?.planFloor ?? rOff?.floor ?? (room ? null : to.floors[0]);
-    return <Link className="btn primary" to={`/map/place/${r.to}?settled=1${query}${floor != null ? `&floor=${floor}` : ""}&from=route&routeStart=${enc(r.from)}${r.verified ? "" : "&preview=1"}${routeCamera(p)}`}>{to.plans?.[floor] ? floor ? `Open Floor ${floor}` : "Open floor plan" : "View destination details"}</Link>;
+    return <Link className="btn primary" to={`/map/place/${r.to}?settled=1${query}${floor != null ? `&floor=${floor}` : ""}&from=route&routeStart=${enc(r.from)}${preview ? "&preview=1" : ""}${routeCamera(p)}`}>{to.plans?.[floor] ? floor ? `Open Floor ${floor}` : "Open floor plan" : "View destination details"}</Link>;
   })();
   return (
     <section className={`view route-view${guest ? "" : " has-tabs"}`} data-state={state}>
@@ -689,7 +689,7 @@ function RouteWalk({ r }: { r: any }) {
         <div className="ft"><div className="ft-col"><span className="label">FROM</span><span className="h3"><i className="dot-start" aria-hidden="true" />{r.fromLabel}</span></div>
           <span className="ft-arrow" aria-hidden="true"><I n="arrow" /></span>
           <div className="ft-col"><span className="label">TO</span><span className="h3"><i className="dot-end" aria-hidden="true" />{r.toLabel}</span></div></div>
-        <RouteChoices from={r.from} to={r.to} query={query} preview={!r.verified} />
+        <RouteChoices from={r.from} to={r.to} query={query} preview={preview} />
         <p className="route-status" role="status" aria-live="polite">{msg}</p>
         <details className="route-steps"><summary>Walking steps</summary>
           <ol><li>Start at {r.fromLabel}</li>{(r.instructions ?? Array.from({ length: g.turns }, (_, i) => turnInstruction(g, i))).map((step: string, i: number) => <li key={i}>{step}</li>)}<li>Arrive at {r.toLabel}</li></ol>
