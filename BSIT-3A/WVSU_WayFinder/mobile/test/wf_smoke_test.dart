@@ -206,6 +206,31 @@ void main() {
     await t.pumpAndSettle();
     expect(find.text('Arrive at Quezon Hall'), findsOneWidget);
   });
+  testWidgets('Swap keeps walking directions open and building cards ask for a fresh start', (t) async {
+    await open(t, '/map/start?for=quezon-hall&places=1', mode: AppMode.live);
+    await t.tap(find.text('Main Gate'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Swap'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Walking steps'));
+    await t.pumpAndSettle();
+    final arrival = find.text('Arrive at Main Gate');
+    await t.dragUntilVisible(arrival, find.byType(ListView).last, const Offset(0, -180));
+    expect(arrival, findsOneWidget);
+    Navigator.of(t.element(arrival)).pop();
+    await t.pumpAndSettle();
+    await t.tap(find.text('Swap'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Destination'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('Check walking directions from'), findsNothing);
+    final choose = find.text('Choose a starting point');
+    await t.ensureVisible(choose);
+    await t.tap(choose);
+    await t.pumpAndSettle();
+    expect(find.text('Choose a campus place'), findsOneWidget);
+    expect(find.text('Current'), findsNothing);
+  });
   testWidgets('Live can browse campus and route to a building outside the map shortcuts', (t) async {
     await open(t, '/map?routeFrom=main-gate', mode: AppMode.live);
     final map = t.widget<CampusMap>(find.byType(CampusMap));

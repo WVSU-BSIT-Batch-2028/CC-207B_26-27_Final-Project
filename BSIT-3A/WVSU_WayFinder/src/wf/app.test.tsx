@@ -68,6 +68,20 @@ describe("redesigned WayFinder app", () => {
     expect(screen.getByText("Estimated access")).toBeInTheDocument();
   });
 
+  it("keeps the swapped Main Gate route open and asks for a new start on the building card", async () => {
+    at("/map/route?from=main-gate&to=quezon-hall");
+    await userEvent.click(await screen.findByRole("link", { name: "Swap" }));
+    const route = routeFor("quezon-hall", "outline-entrancemaingate")!;
+    expect(document.querySelector("#Route path")).toHaveAttribute("d", "M" + route.pts.map((p) => p.join(" ")).join(" L"));
+    await userEvent.click(screen.getByRole("link", { name: "Swap" }));
+    await userEvent.click(screen.getByRole("link", { name: "Quezon Hall" }));
+    expect(screen.queryByText(/Check walking directions from/)).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("link", { name: "Choose a starting point" }));
+    const picker = within(screen.getByRole("dialog"));
+    expect(picker.getByText("Quezon Hall", { selector: ".destrow .h3" })).toBeVisible();
+    expect(picker.getByRole("button", { name: /Choose a campus place/ })).toHaveAttribute("aria-expanded", "false");
+  });
+
   it("keeps both CICT bends, reverses the sketch, and lets students change destination", async () => {
     at("/map/route?from=cict-building&to=quezon-hall&preview=1");
     const forward = [...routeFor("cict-building", "quezon-hall")!.pts];
