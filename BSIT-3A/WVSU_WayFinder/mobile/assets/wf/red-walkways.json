@@ -17,6 +17,11 @@
       "lat": 308.35704
     },
     {
+      "id": "p-1206.15-949.58",
+      "lng": 300.52209,
+      "lat": 331.93689
+    },
+    {
       "id": "p-1274.95-1068.29",
       "lng": 317.22209,
       "lat": 360.74879
@@ -95,6 +100,26 @@
       "id": "p-527.158-882.444",
       "lng": 135.71796,
       "lat": 315.64175
+    },
+    {
+      "id": "p-315.885-846.89",
+      "lng": 84.43811,
+      "lat": 307.01214
+    },
+    {
+      "id": "p-299.177-835.928",
+      "lng": 80.38277,
+      "lat": 304.35146
+    },
+    {
+      "id": "p-270.411-817.056",
+      "lng": 73.40073,
+      "lat": 299.77087
+    },
+    {
+      "id": "p-259.67-810.009",
+      "lng": 70.79369,
+      "lat": 298.06044
     },
     {
       "id": "p-442.186-980.723",
@@ -364,8 +389,32 @@
     {
       "id": "red-11-0",
       "from": "p-124-721",
+      "to": "p-259.67-810.009",
+      "lengthM": 63.28217
+    },
+    {
+      "id": "red-11-1",
+      "from": "p-259.67-810.009",
+      "to": "p-270.411-817.056",
+      "lengthM": 5.01009
+    },
+    {
+      "id": "red-11-2",
+      "from": "p-270.411-817.056",
+      "to": "p-299.177-835.928",
+      "lengthM": 13.41756
+    },
+    {
+      "id": "red-11-3",
+      "from": "p-299.177-835.928",
+      "to": "p-315.885-846.89",
+      "lengthM": 7.79339
+    },
+    {
+      "id": "red-11-4",
+      "from": "p-315.885-846.89",
       "to": "p-470-948",
-      "lengthM": 161.38886
+      "lengthM": 71.88565
     },
     {
       "id": "red-12-0",
@@ -520,17 +569,23 @@
     {
       "id": "red-28-1",
       "from": "p-1149.84-852.431",
-      "to": "p-1274.95-1068.29",
-      "lengthM": 97.30184
+      "to": "p-1206.15-949.58",
+      "lengthM": 43.79238
     },
     {
       "id": "red-28-2",
+      "from": "p-1206.15-949.58",
+      "to": "p-1274.95-1068.29",
+      "lengthM": 53.50946
+    },
+    {
+      "id": "red-28-3",
       "from": "p-1274.95-1068.29",
       "to": "p-1319.02-1144.32",
       "lengthM": 34.27297
     },
     {
-      "id": "red-28-3",
+      "id": "red-28-4",
       "from": "p-1319.02-1144.32",
       "to": "p-1320-1146",
       "lengthM": 0.75909
@@ -571,7 +626,7 @@
     "hometel": {
       "entranceId": "hometel-entrance-main",
       "name": "Hometel",
-      "gapM": 1.0,
+      "gapM": 1,
       "doorUnconfirmed": false,
       "nodeId": "p-1023.15-904.194"
     },
@@ -586,7 +641,8 @@
       "entranceId": "supply-office-entrance-main",
       "name": "Supply Office",
       "gapM": 43.5,
-      "doorUnconfirmed": true
+      "doorUnconfirmed": true,
+      "nodeId": "p-1206.15-949.58"
     },
     "cod": {
       "entranceId": "cod-entrance-main",
@@ -598,7 +654,7 @@
     "cbm": {
       "entranceId": "cbm-entrance-main",
       "name": "College of Business and Management",
-      "gapM": 11.0,
+      "gapM": 11,
       "doorUnconfirmed": false,
       "nodeId": "p-1319.02-1144.32"
     },
@@ -612,7 +668,7 @@
     "cte": {
       "entranceId": "cte-entrance-main",
       "name": "CTE",
-      "gapM": 5.0,
+      "gapM": 5,
       "doorUnconfirmed": false,
       "nodeId": "p-1388.99-1109.73"
     },
@@ -710,14 +766,14 @@
     "audio-visual-hall": {
       "entranceId": "audio-visual-hall-entrance-main",
       "name": "Audio Visual Hall",
-      "gapM": 6.0,
+      "gapM": 6,
       "doorUnconfirmed": false,
       "nodeId": "p-914.761-429.771"
     },
     "coc": {
       "entranceId": "coc-entrance-main",
       "name": "College of Communication",
-      "gapM": 6.0,
+      "gapM": 6,
       "doorUnconfirmed": false,
       "nodeId": "p-914.761-429.771"
     },
@@ -753,31 +809,36 @@
       "entranceId": "motorpool-entrance-main",
       "name": "Motorpool",
       "gapM": 30.1,
-      "doorUnconfirmed": false
+      "doorUnconfirmed": false,
+      "nodeId": "p-315.885-846.89"
     },
     "recovery": {
       "entranceId": "recovery-facility-entrance-main",
       "name": "Recovery Facility",
       "gapM": 24.9,
-      "doorUnconfirmed": false
+      "doorUnconfirmed": false,
+      "nodeId": "p-299.177-835.928"
     },
     "manufacturing": {
       "entranceId": "manufacturing-office-entrance-main",
       "name": "Manufacturing Office",
       "gapM": 24.9,
-      "doorUnconfirmed": false
+      "doorUnconfirmed": false,
+      "nodeId": "p-299.177-835.928"
     },
     "gso": {
       "entranceId": "gso-office-entrance-main",
       "name": "GSO Office",
       "gapM": 22.3,
-      "doorUnconfirmed": false
+      "doorUnconfirmed": false,
+      "nodeId": "p-270.411-817.056"
     },
     "womens-dorm": {
       "entranceId": "womens-dorm-entrance-main",
       "name": "Women's Dormitory",
-      "gapM": 24.0,
-      "doorUnconfirmed": false
+      "gapM": 24,
+      "doorUnconfirmed": false,
+      "nodeId": "p-259.67-810.009"
     },
     "rb2": {
       "entranceId": "research-building-2-entrance-main",
@@ -810,7 +871,7 @@
     "coop": {
       "entranceId": "coop-entrance-main",
       "name": "Coop Building",
-      "gapM": 0.0,
+      "gapM": 0,
       "doorUnconfirmed": false,
       "nodeId": "p-524.15-910.787"
     },

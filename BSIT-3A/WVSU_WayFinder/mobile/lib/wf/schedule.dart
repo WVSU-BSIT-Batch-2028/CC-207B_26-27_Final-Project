@@ -19,13 +19,16 @@ class _PushHostState extends State<PushHost> {
   @override
   Widget build(BuildContext context) {
     final s = context.wf;
-    if (s.pushStamp != 0 && s.pushStamp != seen) { seen = s.pushStamp; show = true; t?.cancel(); t = Timer(const Duration(seconds: 12), () { if (mounted) setState(() => show = false); }); }
+    if (s.pushStamp != 0 && s.pushStamp != seen) { seen = s.pushStamp; show = true; t?.cancel(); t = Timer(const Duration(seconds: 5), () { if (mounted) setState(() => show = false); }); }
     final r = s.data.reminder, x = s.saved?.where((c) => c.code == r['code']).firstOrNull;
     final m = x?.m[r['meeting'] as int], b = m == null ? null : s.data.places[s.data.catalog.buildingFor(m.room)];
     void go(String to) { setState(() => show = false); widget.go(to); }
     return Stack(children: [widget.child,
       if (x != null && m != null) AnimatedPositioned(duration: const Duration(milliseconds: 600), curve: show ? Curves.easeOutBack : Curves.easeIn, left: 10, right: 10, top: show ? MediaQuery.of(context).padding.top + 10 : -220,
-        child: GestureDetector(onVerticalDragEnd: (e) { if ((e.primaryVelocity ?? 0) < -100) setState(() => show = false); },
+        child: Dismissible(
+          key: ValueKey('push-${s.pushStamp}-${show ? 1 : 0}'),
+          direction: DismissDirection.up,
+          onDismissed: (_) => setState(() => show = false),
           child: Material(color: const Color(0xEBFFFDF8), elevation: 12, shadowColor: const Color(0x73101432), borderRadius: BorderRadius.circular(22), child: Padding(padding: const EdgeInsets.all(14), child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Container(width: 40, height: 40, decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(11), boxShadow: const [BoxShadow(color: Color(0x1F000000), blurRadius: 4)]), padding: const EdgeInsets.all(4), child: Image.asset('assets/wf/logo.png')),
             const SizedBox(width: 12),

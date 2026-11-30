@@ -152,7 +152,7 @@ describe("redesigned WayFinder app", () => {
 
   it("routes between every connected entrance estimate without entering the verified graph", () => {
     const places = Object.keys(previewAccess).filter((id) => id !== "main-gate" && previewAccess[id].nodeId);
-    expect(places).toHaveLength(35);
+    expect(places).toHaveLength(41);
     for (const from of places) {
       for (const to of places) {
         if (from !== to) expect(routeFor(from, to), `${from} → ${to}`).toMatchObject({ verified: false });
@@ -162,7 +162,7 @@ describe("redesigned WayFinder app", () => {
     const pixels = pilot.pts.slice(0, 4).map(([x, y]) => [Math.round(x * 4.12 - 32), Math.round(y * 4.12 - 418)]);
     expect(pixels).toEqual([[651, 843], [632, 832], [671, 782], [637, 754]]);
     expect(routeFor("quezon-hall", "cict-building")!.pts).toEqual([...pilot.pts].reverse());
-    expect(routeFor("outline-entrancemaingate", "supply")).toBeNull();
+    expect(routeFor("outline-entrancemaingate", "supply")).toMatchObject({ verified: false });
     expect(routeFor("coe", "nab")!.pts).toHaveLength(1);
   });
 
@@ -213,8 +213,7 @@ describe("redesigned WayFinder app", () => {
   });
 
   it("keeps QH 1 reachable when a named start has no verified route", async () => {
-    at("/map/start?for=quezon-hall&room=QH%201&places=1");
-    await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Motorpool" }));
+    at("/map/route?from=unlinked-start&to=quezon-hall&room=QH%201");
     expect(await screen.findByText(/Walking route unavailable/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Preview walk" })).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("link", { name: "View destination details" }));

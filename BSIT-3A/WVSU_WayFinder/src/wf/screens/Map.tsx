@@ -82,6 +82,10 @@ export function CampusMap({ focus, sel, start, pin, entrance, vb: vbIn, hide = [
     <><svg ref={setRef} className={`map${pannable ? " pannable" : ""}${cat ? " filtering" : ""}`} viewBox={vb.map((v) => +(+v).toFixed(2)).join(" ")} preserveAspectRatio={fit ? "xMidYMid meet" : "xMidYMid slice"} role="img" aria-label="WVSU Main Campus map" onClick={tapMap}
       {...(pannable ? pz.handlers(vb) : {})}>
       <rect x="-400" y="-400" width="1200" height="1600" className="ground" />
+      {redSegments.map((seg, i) => (
+        <line key={`road-${i}`} x1={seg.a[0]} y1={seg.a[1]} x2={seg.b[0]} y2={seg.b[1]}
+          stroke="#F3B53A" strokeOpacity={0.72} strokeWidth={u(3.2)} strokeLinecap="round" />
+      ))}
       {CAMPUS.shapes.map((s: any, i: number) => { if (s.line) return <path key={i} className="boundary" d={s.d} style={{ strokeWidth: u(1.4), strokeDasharray: `${u(5)} ${u(4)}` }} />;
         const m = metaOf(s.name); if (m.cat === "gate") return null;
         const cls = `bshape c-${m.cat}${placeByShape(s.name) ? " named" : ""}${s.name === sel ? " sel" : ""}${s.name === startShape ? " start" : ""}${stopShapes.includes(s.name) ? " stop-b" : ""}${cat && m.cat !== cat && s.name !== sel ? " dim" : ""}`;
@@ -471,7 +475,8 @@ export function StartPicker() {
     const pt = campusPoint([result.fix.lng, result.fix.lat]);
     pick({ kind: "gps", label: `Your location · ±${Math.round(result.fix.accuracy)} m`, pt });
   }
-  const starts = [...W.starts, ...Object.entries(W.places).filter(([id]: [string, any]) => !W.starts.some((s: any) => s.id === id)).map(([id, b]: [string, any]) => ({ id, label: b.name, shape: b.shape }))];
+  const starts = [...W.starts, ...Object.entries(W.places).filter(([id]: [string, any]) => !W.starts.some((s: any) => s.id === id)).map(([id, b]: [string, any]) => ({ id, label: b.name, shape: b.shape }))]
+    .sort((a, b) => a.label.localeCompare(b.label, undefined, { sensitivity: "base" }));
   const needle = normalize(placeSearch);
   const matchingStarts = starts.filter((place) => [place.label, place.shape, ...(W.places[place.id]?.aka ?? [])]
     .some((label) => typeof label === "string" && normalize(label).includes(needle)));
