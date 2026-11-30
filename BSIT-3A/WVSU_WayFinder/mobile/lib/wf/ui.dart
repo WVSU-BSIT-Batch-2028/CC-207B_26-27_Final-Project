@@ -1,6 +1,7 @@
 // Shared WayFinder widgets. Sizes, radii and colours follow src/wf/app.css (the prototype stylesheet).
 import 'dart:math' as math;
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
@@ -282,28 +283,97 @@ const mapLabel = {'Entrance (Main Gate)': 'Main Gate', 'Hometel': 'Student’s C
 typedef MapExtra = void Function(Canvas c, double k);
 
 /// The campus map. [vb] is the visible map area in campus units; [cover] fills the box (slice), otherwise fits (meet).
-class CampusMap extends StatelessWidget {
-  const CampusMap({super.key, this.vb, this.focus, this.sel, this.startShape, this.startPt, this.pin, this.entrance, this.hide = const [], this.stopShapes = const [], this.noNeedle = false, this.cover = true, this.extra, this.onTapShape, this.onTapMap});
+class CampusMap extends StatefulWidget {
+  const CampusMap({super.key, this.vb, this.focus, this.sel, this.startShape, this.startPt, this.pin, this.entrance, this.hide = const [], this.stopShapes = const [], this.noNeedle = false, this.cover = true, this.extra, this.onTapShape, this.onTapMap, this.controlsTop, this.category});
   final Rect? vb; final String? focus, sel, startShape; final Offset? startPt, pin, entrance; final List<String> hide, stopShapes; final bool noNeedle, cover; final MapExtra? extra;
   final ValueChanged<String>? onTapShape; final ValueChanged<Offset>? onTapMap;
+  final double? controlsTop;
+  final String? category;
   Rect viewBox(WFData d) { if (vb != null) return vb!; final s = d.shapeBy(focus); return s != null ? Rect.fromLTWH(s.cx - 80, s.cy - 70, 160, 346) : const Rect.fromLTWH(75, 84, 250, 541); }
+  @override State<CampusMap> createState() => _CampusMapState();
+}
+
+class _CampusMapState extends State<CampusMap> {
+  double zoom = 1, gestureZoom = 1;
+  Offset shift = Offset.zero, gestureShift = Offset.zero, gestureStart = Offset.zero;
+
+  void changeZoom(double scale, Offset anchor, Size size) {
+    final next = (zoom * scale).clamp(.6, 5.0);
+    setState(() {
+      shift = anchor - size.center(Offset.zero) + (shift - anchor + size.center(Offset.zero)) * (next / zoom);
+      zoom = next;
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
-    final d = context.d, v = viewBox(d);
+    final m = widget, d = context.d, v = m.viewBox(d);
+    final interactive = m.controlsTop != null;
     return LayoutBuilder(builder: (_, c) {
       final size = Size(c.maxWidth, c.maxHeight);
       if (size.isEmpty || !size.isFinite) return const SizedBox.expand();
-      final k = cover ? math.max(size.width / v.width, size.height / v.height) : math.min(size.width / v.width, size.height / v.height);
-      final o = Offset(v.center.dx - size.width / 2 / k, v.center.dy - size.height / 2 / k);
+      final baseScale = m.cover ? math.max(size.width / v.width, size.height / v.height) : math.min(size.width / v.width, size.height / v.height);
+      final k = baseScale * zoom;
+      final center = size.center(Offset.zero);
+      final o = v.center - (center + shift) / k;
       Offset toMap(Offset p) => p / k + o;
-      return GestureDetector(
+      final map = GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onScaleStart: interactive ? (e) {
+          gestureZoom = zoom;
+          gestureShift = shift;
+          gestureStart = e.localFocalPoint;
+        } : null,
+        onScaleUpdate: interactive ? (e) {
+          final next = (gestureZoom * e.scale).clamp(.6, 5.0);
+          setState(() {
+            zoom = next;
+            shift = e.localFocalPoint - center + (gestureShift + center - gestureStart) * (next / gestureZoom);
+          });
+        } : null,
         onTapUp: (e) {
           final q = toMap(e.localPosition);
-          if (onTapMap != null) { onTapMap!(q); return; }
-          if (onTapShape != null) { for (final s in d.shapes.reversed) { if (!s.line && s.path.contains(q)) { onTapShape!(s.name); return; } } }
+          if (m.onTapMap != null) { m.onTapMap!(q); return; }
+          if (m.onTapShape == null) return;
+          for (final s in d.shapes.reversed) {
+            if (s.line) continue;
+            final meta = d.mapLabelFor(s.name);
+            final hit = meta.category == 'gate' && meta.rank > 0
+                ? (Offset(s.cx, s.cy) - q).distance * k <= 12
+                : s.path.contains(q);
+            if (hit) { m.onTapShape!(s.name); return; }
+          }
         },
-        child: Semantics(label: 'WVSU Main Campus map', child: CustomPaint(size: size, painter: _MapP(d, k, o, this))),
+        child: Semantics(label: 'WVSU Main Campus map', child: CustomPaint(size: size, painter: _MapP(d, k, o, m))),
       );
+      if (!interactive) return map;
+      Widget controls(List<Widget> buttons) => Material(
+        color: C.cream, elevation: 4, borderRadius: BorderRadius.circular(16),
+        child: Column(mainAxisSize: MainAxisSize.min, children: buttons),
+      );
+      Widget button(IconData icon, String label, VoidCallback? onPressed) => IconButton(
+        icon: Icon(icon), tooltip: label, onPressed: onPressed,
+        style: IconButton.styleFrom(foregroundColor: C.navy2, minimumSize: const Size(48, 48)),
+      );
+      return Stack(children: [
+        Positioned.fill(child: Listener(
+          onPointerSignal: (event) {
+            if (event is PointerScrollEvent && event.scrollDelta.dy != 0) {
+              changeZoom(event.scrollDelta.dy < 0 ? 1.15 : 1 / 1.15, event.localPosition, size);
+            }
+          }, child: map,
+        )),
+        Positioned(top: m.controlsTop, right: 12, child: Column(children: [
+          controls([
+            button(Ic.plus, 'Zoom in', zoom >= 5 ? null : () => changeZoom(1.6, center, size)),
+            const SizedBox(width: 36, child: Divider(height: 1, color: C.line2)),
+            button(Ic.minus, 'Zoom out', zoom <= .6 ? null : () => changeZoom(1 / 1.6, center, size)),
+          ]),
+          const SizedBox(height: 8),
+          controls([button(Ic.target, m.focus == null ? 'Show the whole campus' : 'Recenter map',
+            zoom == 1 && shift == Offset.zero ? null : () => setState(() { zoom = 1; shift = Offset.zero; }))]),
+        ])),
+      ]);
     });
   }
 }
@@ -314,18 +384,58 @@ class _MapP extends CustomPainter {
     if (!k.isFinite || k <= 0) return;
     c.drawRect(Offset.zero & size, Paint()..color = C.mapBg);
     c.save(); c.scale(k); c.translate(-o.dx, -o.dy);
-    final named = d.labelled.toSet();
+    final labels = <CampusShape>[];
     for (final s in d.shapes) {
       if (s.line) { _dashed(c, s.path, const Color(0xFFC9BB9F), 1 / k * 1.2); continue; }
+      final meta = d.mapLabelFor(s.name);
       final isSel = s.name == m.sel, isStart = s.name == m.startShape, stop = m.stopShapes.contains(s.name);
-      final fill = isSel ? C.gold : isStart ? const Color(0xFF9FC3E8) : stop ? const Color(0xFFFCEBC4) : named.contains(s.name) ? const Color(0xFFC9D5EA) : const Color(0xFFD9CFBC);
-      final stroke = isSel ? C.goldDeep : isStart ? C.blue : stop ? C.goldDeep : named.contains(s.name) ? const Color(0xFF9DB1D4) : const Color(0xFFC2B49A);
-      c.drawPath(s.path, Paint()..color = fill);
-      c.drawPath(s.path, Paint()..color = stroke..style = PaintingStyle.stroke..strokeWidth = isSel ? 1.2 : .6);
+      final dimmed = m.category != null && meta.category != m.category && !(m.category == 'green' && meta.category == 'parking') && !isSel;
+      final alpha = dimmed ? .28 : 1.0;
+      if (meta.category == 'gate') {
+        if (meta.rank < 0) continue;
+        final at = Offset(s.cx, s.cy);
+        c.drawCircle(at, 8 / k, Paint()..color = Colors.white.withValues(alpha: alpha));
+        c.drawCircle(at, 8 / k, Paint()..color = C.navy.withValues(alpha: alpha)..style = PaintingStyle.stroke..strokeWidth = 1.8 / k);
+        final gate = Path()..moveTo(at.dx - 3 / k, at.dy + 3 / k)
+          ..lineTo(at.dx - 3 / k, at.dy - 1 / k)
+          ..quadraticBezierTo(at.dx, at.dy - 7 / k, at.dx + 3 / k, at.dy - 1 / k)
+          ..lineTo(at.dx + 3 / k, at.dy + 3 / k);
+        c.drawPath(gate, Paint()..color = C.navy.withValues(alpha: alpha)..style = PaintingStyle.stroke..strokeWidth = 1.8 / k);
+      } else {
+        final (baseFill, baseStroke) = switch (meta.category) {
+          'academic' => (const Color(0xFFBCCDEA), const Color(0xFF6F8CC2)),
+          'green' => (const Color(0xFFD4E5C2), const Color(0xFFA3C186)),
+          'parking' => (const Color(0xFFE8E3D9), const Color(0xFFCBC2AF)),
+          _ => (const Color(0xFFE2D2B3), const Color(0xFFA99068)),
+        };
+        final fill = isSel ? C.gold : isStart ? const Color(0xFF9FC3E8) : stop ? const Color(0xFFFCEBC4) : baseFill;
+        final stroke = isSel || stop ? C.goldDeep : isStart ? C.blue : baseStroke;
+        c.drawPath(s.path, Paint()..color = fill.withValues(alpha: alpha));
+        c.drawPath(s.path, Paint()..color = stroke.withValues(alpha: alpha)..style = PaintingStyle.stroke..strokeWidth = (isSel ? 2 : 1) / k);
+      }
+      if (!dimmed && !m.hide.contains(s.name)) labels.add(s);
     }
-    for (final n in d.labelled) {
-      if (m.hide.contains(n)) continue; final s = d.shapeBy(n); if (s == null) continue;
-      _label(c, mapLabel[n] ?? n, Offset(s.cx, s.cy), 11 / k);
+    int priority(CampusShape s) => d.mapLabelFor(s.name).rank + (s.name == m.sel ? 100 : s.name == m.startShape ? 50 : 0);
+    labels.sort((a, b) => priority(b).compareTo(priority(a)));
+    final view = o & (size / k);
+    final occupied = <Rect>[];
+    if (m.controlsTop != null) {
+      occupied.add(Rect.fromLTWH(view.right - 68 / k, view.top + m.controlsTop! / k, 68 / k, 162 / k));
+    }
+    for (final s in labels) {
+      final meta = d.mapLabelFor(s.name);
+      final at = Offset(s.cx, s.cy);
+      if (!view.contains(at)) continue;
+      final full = s.name == m.sel || s.path.getBounds().width * k > 58 || k > 3.2;
+      final text = full ? meta.full : meta.short;
+      final point = meta.category == 'gate' ? at.translate(0, -11 / k) : at;
+      final color = switch (meta.category) {
+        'service' => const Color(0xFF5B4523),
+        'green' => const Color(0xFF355F22),
+        'parking' => const Color(0xFF5F5849),
+        _ => C.navy,
+      };
+      _label(c, text, point, (s.name == m.sel ? 13 : 11) / k, color, view, occupied);
     }
     if (m.entrance != null) { c.drawCircle(m.entrance!, 9 / k, Paint()..color = Colors.white); c.drawCircle(m.entrance!, 9 / k, Paint()..color = C.navy..style = PaintingStyle.stroke..strokeWidth = 2.4 / k); }
     if (m.sel != null && !m.noNeedle) {
@@ -340,11 +450,19 @@ class _MapP extends CustomPainter {
     m.extra?.call(c, k);
     c.restore();
   }
-  void _label(Canvas c, String t, Offset at, double fs) {
-    final style = TextStyle(fontFamily: T.ui, fontWeight: FontWeight.w700, fontSize: fs, color: C.navy);
-    final halo = TextPainter(text: TextSpan(text: t, style: style.copyWith(foreground: Paint()..style = PaintingStyle.stroke..strokeWidth = fs * .22..color = C.mapBg)), textDirection: TextDirection.ltr)..layout();
+  void _label(Canvas c, String t, Offset at, double fs, Color color, Rect view, List<Rect> occupied) {
+    final style = TextStyle(fontFamily: T.ui, fontWeight: FontWeight.w700, fontSize: fs, color: color);
     final tp = TextPainter(text: TextSpan(text: t, style: style), textDirection: TextDirection.ltr)..layout();
-    final p = at - Offset(tp.width / 2, tp.height * .75); halo.paint(c, p); tp.paint(c, p);
+    final p = at - Offset(tp.width / 2, tp.height * .75);
+    final box = (p & tp.size).inflate(2 / k);
+    if (view.contains(box.topLeft) && view.contains(box.bottomRight) && !occupied.any(box.overlaps)) {
+      final halo = TextPainter(text: TextSpan(text: t, style: style.copyWith(foreground: Paint()..style = PaintingStyle.stroke..strokeWidth = fs * .22..color = C.mapBg)), textDirection: TextDirection.ltr)..layout();
+      halo.paint(c, p);
+      halo.dispose();
+      tp.paint(c, p);
+      occupied.add(box);
+    }
+    tp.dispose();
   }
   void _dashed(Canvas c, Path p, Color col, double w) {
     final paint = Paint()..color = col..style = PaintingStyle.stroke..strokeWidth = w;

@@ -43,6 +43,12 @@ class MapHomeScreen extends StatefulWidget { const MapHomeScreen({super.key, thi
 class _MapHomeState extends State<MapHomeScreen> {
   late final tc = TextEditingController(text: widget.q);
   bool browsing = false;
+  String? category;
+  static const categories = {
+    'academic': 'Colleges & classrooms',
+    'service': 'Offices & services',
+    'green': 'Sports & open spaces',
+  };
   @override void initState() { super.initState(); final s = context.wfr; if (s.demo && widget.guest) s.signed = false; }
   @override void dispose() { tc.dispose(); super.dispose(); }
   @override
@@ -68,18 +74,34 @@ class _MapHomeState extends State<MapHomeScreen> {
       });
     }
     final hits = [...results.where((r) => r.$4), ...results.where((r) => !r.$4)];
-    final places = d.places.entries.where((entry) => d.shapeBy(entry.value['shape'] as String?) != null).toList()
-      ..sort((a, b) => (a.value['name'] as String).toLowerCase().compareTo((b.value['name'] as String).toLowerCase()));
+    final places = <({String shape, String label, String category})>[];
+    final seen = <String>{};
+    for (final shape in d.shapes.where((shape) => !shape.line)) {
+      final meta = d.mapLabelFor(shape.name);
+      if (meta.category != 'gate' && seen.add(meta.full)) {
+        places.add((shape: shape.name, label: meta.full, category: meta.category == 'parking' ? 'green' : meta.category));
+      }
+    }
+    places.sort((a, b) => a.label.toLowerCase().compareTo(b.label.toLowerCase()));
+    void selectPlace(String name) {
+      final id = d.placeByShape(name);
+      if (id != null) context.push(placeLink(id));
+      else _tapShape(context, name);
+    }
+    Widget filter(String label, String? value) => FilterChip(
+      label: Text(label),
+      selected: category == value,
+      onSelected: (selected) => setState(() => category = selected ? value : null),
+      materialTapTargetSize: MaterialTapTargetSize.padded,
+    );
     return _MapFrame(map: CampusMap(
       vb: const Rect.fromLTWH(0, 40, 390, 560),
       cover: false,
       startPt: _startPt(s),
       startShape: s.start?.shape,
-      onTapShape: (name) {
-        final id = d.placeByShape(name);
-        if (id != null) context.push(placeLink(id));
-        else _tapShape(context, name);
-      },
+      controlsTop: s.signed ? 76 : 132,
+      category: category,
+      onTapShape: selectPlace,
     ),
       top: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         if (!s.signed) ...[Row(children: [backPill(context, 'Welcome', to: '/login'), const Spacer(), Btn(s.demo ? 'Sign in' : 'Home', small: true, to: s.demo ? '/google' : '/home')]), const SizedBox(height: 8)],
@@ -96,17 +118,23 @@ class _MapHomeState extends State<MapHomeScreen> {
             onTap: () => setState(() => browsing = !browsing)),
         ]),
         const SizedBox(height: 4),
-        const Text('Tap a place on the map, or browse the campus list.', style: T.small),
-        const SizedBox(height: 12),
-        if (browsing) ListBox([
-          for (final entry in places) Row2(title: entry.value['name'] as String,
-            sub: (entry.value['plans'] as Map?)?.isNotEmpty == true ? 'Floor plan' : 'Campus map',
-            to: placeLink(entry.key)),
-        ]) else Wrap(spacing: 8, children: [
-          Pill('Quezon Hall', kind: PK.navy, onTap: () => context.push(placeLink('quezon-hall'))),
-          Pill('CICT Building', onTap: () => context.push(placeLink('cict-building'))),
-          Pill('Administration', onTap: () => context.push(placeLink('administration'))),
+        Text('${places.length} places. Tap the map or browse the list.', style: T.small),
+        Wrap(spacing: 8, children: [
+          filter('Everything', null),
+          for (final entry in categories.entries) filter(entry.value, entry.key),
         ]),
+        if (browsing)
+          for (final entry in categories.entries)
+            if (category == null || category == entry.key) ...[
+              const SizedBox(height: 8),
+              Text(entry.value, style: T.label),
+              ListBox([
+                for (final place in places.where((place) => place.category == entry.key))
+                  Row2(title: place.label,
+                    sub: (d.places[d.placeByShape(place.shape)]?['plans'] as Map?)?.isNotEmpty == true ? 'Floor plan' : 'Campus map',
+                    onTap: () => selectPlace(place.shape)),
+              ]),
+            ],
       ]),
     );
   }
@@ -128,7 +156,7 @@ class PlaceScreen extends StatelessWidget {
     final backTo = fromStops ? '/map/stops?pid=${qp['pid']}' : fromProcess ? '/directory/process/${qp['pid']}?step=${qp['step'] ?? 0}' : fromOffice ? '/directory/office/$oid' : fromRoute && routeStart != null ? '${_routeHref(routeStart, id, dest)}&walk=done${qp['preview'] == '1' ? '&preview=1' : ''}${_routeCamera(qp)}' : null;
     final backLabel = fromStops ? 'All stops' : fromProcess ? 'Back to ${process['short']} steps' : fromOffice ? office['name'] as String : fromRoute ? 'Route' : from == 'class' ? 'Class' : from == 'ask' ? 'Answer' : 'Map';
     final floors = (pl['floors'] as List).cast<int>(), shape = pl['shape'] as String?;
-    final map = CampusMap(focus: shape, sel: shape, startPt: _startPt(s), startShape: s.start?.shape, onTapShape: (n) => _tapShape(context, n));
+    final map = CampusMap(key: ValueKey(shape), focus: shape, sel: shape, controlsTop: 76, startPt: _startPt(s), startShape: s.start?.shape, onTapShape: (n) => _tapShape(context, n));
     final top = Row(children: [backPill(context, backLabel, to: backTo)]);
 
     if (room == null && office == null && qp['floor'] == null) {
@@ -344,7 +372,8 @@ class PinScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = context.wf, forId = qp['for'] ?? 'quezon-hall', ret = '/map/place/$forId?settled=1${_destination(qp['room'], qp['office'])}';
     if (s.data.places[forId] == null) return const MapHomeScreen();
-    return _MapFrame(map: CampusMap(pin: s.pinPt, sel: s.data.places[forId]['shape'] as String?, noNeedle: true, onTapMap: (p) => s.update(() => s.pinPt = p)),
+    return _MapFrame(map: CampusMap(vb: const Rect.fromLTWH(0, 40, 390, 560), cover: false, controlsTop: 76,
+      pin: s.pinPt, sel: s.data.places[forId]['shape'] as String?, noNeedle: true, onTapMap: (p) => s.update(() => s.pinPt = p)),
       top: Row(children: [backPill(context, 'Cancel', to: ret)]),
       sheet: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [Text(s.pinPt != null ? 'Is this where you are?' : 'Tap where you are', style: T.h2), const SizedBox(height: 4),
         Text(s.pinPt != null ? 'Tap again to move the pin.' : 'Tap the map to drop a pin.', style: T.small), const SizedBox(height: 14),
@@ -476,7 +505,8 @@ class _RouteState extends State<_RouteWalk> with SingleTickerProviderStateMixin 
         to: '/map/place/${r['to']}?settled=1$query${floor == null ? '' : '&floor=$floor'}&from=route&routeStart=${enc(r['from'] as String)}$previewQuery&camX=${pan.dx}&camY=${pan.dy}');
     }
     return Screen(tab: s.signed ? Tab4.map : null, child: LayoutBuilder(builder: (_, c) {
-      const sheetH = 316.0, topH = 70.0;
+      final sheetH = math.min(350.0, c.maxHeight * .52);
+      const topH = 70.0;
       final size = Size(c.maxWidth, c.maxHeight), f = fitPoints(pts, Size(size.width, size.height - sheetH - topH), const EdgeInsets.fromLTRB(70, 40, 44, 46));
       final vb = Rect.fromLTWH(f.o.dx - pan.dx / f.k, f.o.dy - topH / f.k - pan.dy / f.k, size.width / f.k, size.height / f.k);
       return Stack(children: [
@@ -486,7 +516,8 @@ class _RouteState extends State<_RouteWalk> with SingleTickerProviderStateMixin 
           Container(height: 40, padding: const EdgeInsets.symmetric(horizontal: 12), decoration: BoxDecoration(color: C.goldSoft, borderRadius: BorderRadius.circular(20), border: Border.all(color: C.goldLine)),
             child: Row(children: [const Needle(size: 16), const SizedBox(width: 6), Text(rr != null ? roomTitle(rr) : room ?? (rOff?['short'] ?? rOff?['name'] ?? to['shortName'] ?? 'Building') as String, style: T.small)]))])),
         if (pan != Offset.zero) Positioned(right: 12, bottom: sheetH + 12, child: Material(color: C.cream, shape: const CircleBorder(), elevation: 4, child: IconBtn(Ic.target, label: 'Show the whole route', onTap: () => setState(() => pan = Offset.zero)))),
-        Positioned(left: 0, right: 0, bottom: 0, child: Container(padding: const EdgeInsets.fromLTRB(18, 8, 18, 14), decoration: const BoxDecoration(color: C.cream, borderRadius: BorderRadius.vertical(top: Radius.circular(26)), boxShadow: [BoxShadow(color: Color(0x293C2800), blurRadius: 30, offset: Offset(0, -10))]),
+        Positioned(left: 0, right: 0, bottom: 0, child: Container(constraints: BoxConstraints(maxHeight: sheetH), decoration: const BoxDecoration(color: C.cream, borderRadius: BorderRadius.vertical(top: Radius.circular(26)), boxShadow: [BoxShadow(color: Color(0x293C2800), blurRadius: 30, offset: Offset(0, -10))]),
+          child: SingleChildScrollView(padding: const EdgeInsets.fromLTRB(18, 8, 18, 14),
           child: AnimatedBuilder(animation: a, builder: (_, __) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [const Grab(),
             Text(r['verified'] == true ? 'Verified walking directions' : 'Route preview', style: T.label),
             Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -501,11 +532,12 @@ class _RouteState extends State<_RouteWalk> with SingleTickerProviderStateMixin 
               Expanded(child: Btn('Change destination', kind: BK.outline, to: '/map?focus=1&routeFrom=${enc(r['from'] as String)}$previewQuery')),
             ]),
             if (state != 'play') TextButton(onPressed: () => _showSteps(context), child: const Text('Walking steps')),
+            if (state == 'done') LinkBtn('Change start', to: '/map/start?for=${r['to']}$query'),
             if (state == 'play') Btn('Skip to entrance', kind: BK.outline, wide: true, onTap: () { a.value = 1; setState(() => state = 'done'); })
             else Row(children: state == 'done'
               ? [Expanded(flex: 4, child: Btn('Replay', kind: BK.outline, icon: Ic.undo, onTap: () { setState(() => state = 'play'); if (MediaQuery.disableAnimationsOf(context)) { a.value = 1; setState(() => state = 'done'); } else { a.forward(from: 0); } })), const SizedBox(width: 10), Expanded(flex: 5, child: arrival())]
               : [Expanded(flex: 5, child: Btn('Preview walk', icon: Ic.route, onTap: () { setState(() { state = 'play'; pan = Offset.zero; }); if (MediaQuery.disableAnimationsOf(context)) { a.value = 1; setState(() => state = 'done'); } else { a.forward(from: 0); } })), const SizedBox(width: 10), Expanded(flex: 4, child: Btn('Change start', kind: BK.outline, to: '/map/start?for=${r['to']}$query'))]),
-          ])))),
+          ]))))),
       ]);
     }));
   }

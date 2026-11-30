@@ -113,7 +113,7 @@ void main() {
 
   for (final (path, message) in [
     ('/signing-in', 'Student sign-in is not available yet.'),
-    ('/profile', 'Student profiles are not available yet.'),
+    ('/profile', 'Go to sign-in'),
     ('/scan/review', 'Photo and PDF import are not available yet. You can add classes by hand.'),
     ('/lock', 'Class reminders are not available yet.'),
     ('/class/CIT%20213/1', 'This class meeting is not in your saved schedule.'),
@@ -211,6 +211,17 @@ void main() {
     final map = t.widget<CampusMap>(find.byType(CampusMap));
     expect(map.cover, isFalse);
     expect(map.vb!.width, 390);
+    final recenter = find.byWidgetPredicate((widget) => widget is IconButton && widget.tooltip == 'Show the whole campus');
+    expect(t.widget<IconButton>(recenter).onPressed, isNull);
+    await t.tap(find.byTooltip('Zoom in'));
+    await t.pumpAndSettle();
+    expect(t.widget<IconButton>(recenter).onPressed, isNotNull);
+    await t.tap(find.byTooltip('Show the whole campus'));
+    await t.pumpAndSettle();
+    expect(t.widget<IconButton>(recenter).onPressed, isNull);
+    await t.tap(find.text('Colleges & classrooms'));
+    await t.pumpAndSettle();
+    expect(t.widget<CampusMap>(find.byType(CampusMap)).category, 'academic');
     await t.tap(find.text('Browse all'));
     await t.pumpAndSettle();
     final dentistry = find.widgetWithText(Row2, 'College of Dentistry');
