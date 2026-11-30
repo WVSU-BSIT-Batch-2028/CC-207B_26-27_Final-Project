@@ -59,7 +59,7 @@ Copy-Item build/app/outputs/flutter-apk/app-release.apk build/wayfinder-demo.apk
 | Reminders and room change | Existing in-app demonstration, including the lock-screen example | Unavailable message |
 | Ask WayFinder | Existing scripted replies | Verified-campus answers through the configured `ai-guide` Edge Function. [Setup and limits](live-ai-guide.md) |
 | Map, rooms, floor plans, My Location | Bundled campus and floor plans. One-time location fix and manual pin | Same campus assets and location features |
-| Walking directions | Reviewed offline graph, plus the estimated route preview | Configured verified graph. Uses reviewed bundled routes when unconfigured or when the backend returns an empty graph. Failed requests offer Retry |
+| Walking directions | Reviewed offline graph with red-line routes for connected entrances | Verified graph, with reviewed bundled routes when unconfigured or empty. Connected red-line routes fill gaps and show estimated access. Failed requests offer Retry |
 | Faculty | Labeled sample records | Verified `faculty_directory` records with office links when configured |
 | Offices and university processes | Bundled office and process guides, including the sample activity guide | Bundled offices and transcript guide. The sample activity guide is excluded |
 | External links and contact actions | Web keeps campus references visible and suppresses outbound links, calls, and mail actions. Flutter suppresses external link and phone actions | Existing links and contact actions. Flutter copies official links and phone numbers for the user to open |

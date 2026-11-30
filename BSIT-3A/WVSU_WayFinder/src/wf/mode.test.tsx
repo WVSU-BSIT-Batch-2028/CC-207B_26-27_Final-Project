@@ -4,7 +4,6 @@ import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AppMode } from "../config/mode";
 
-const demoRoute = "/map/route?from=cict-building&to=quezon-hall&preview=1";
 const verifiedRoute = "/map/route?from=cict-building&to=quezon-hall";
 
 beforeEach(() => localStorage.clear());
@@ -58,7 +57,6 @@ describe("redesigned mode isolation", () => {
     ["/lock", "Class reminders are not available yet."],
     ["/ask/answer", "The AI Guide requires a Supabase connection."],
     ["/class/CIT%20213/1", "This class meeting is not in your saved schedule."],
-    [demoRoute, "Estimated route previews are available in Demo Mode."],
     ["/directory?tab=faculty", "Faculty directory requires a Supabase connection."],
     ["/directory/process/activity", "This process guide is unavailable."],
     ["/map/stops?pid=activity", "This process guide is unavailable."],
@@ -76,6 +74,13 @@ describe("redesigned mode isolation", () => {
     }
   });
 
+  it("shows the mapped Main Gate walk in Live without a verified connection", async () => {
+    await open("/map/route?from=main-gate&to=quezon-hall", "live");
+    expect(screen.getByText(/Follows the red-line map/)).toBeInTheDocument();
+    await userEvent.click(screen.getByText("Walking steps"));
+    expect(screen.getByText("Arrive at Quezon Hall")).toBeVisible();
+  });
+
   it("uses Live walking data and offers Retry if the request fails", async () => {
     vi.stubEnv("VITE_SUPABASE_URL", "https://wayfinder.example.test");
     vi.stubEnv("VITE_SUPABASE_ANON_KEY", "test-public-key");
@@ -84,7 +89,7 @@ describe("redesigned mode isolation", () => {
     vi.stubGlobal("fetch", fetchMock);
     await open(verifiedRoute);
     expect(await screen.findByText("Couldn’t load verified walkways.")).toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "Open route preview" })).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Open route preview" })).toHaveAttribute("href", `${verifiedRoute}&preview=1`);
     fail = false;
     await userEvent.click(screen.getByRole("button", { name: "Retry" }));
     expect(await screen.findByText("Walking route along verified walkways")).toBeInTheDocument();

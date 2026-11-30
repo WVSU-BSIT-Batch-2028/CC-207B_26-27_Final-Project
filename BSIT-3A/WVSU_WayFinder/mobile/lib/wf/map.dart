@@ -339,7 +339,7 @@ class _RouteScreenState extends State<RouteScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final s = context.wf, d = s.data, qp = widget.qp, from = qp['from'] ?? '', to = qp['to'] ?? '', preview = qp['preview'] == '1';
+    final d = context.wf.data, qp = widget.qp, from = qp['from'] ?? '', to = qp['to'] ?? '', preview = qp['preview'] == '1';
     final dest = d.places[to] as Map?, start = d.places[from] as Map?;
     if (dest == null) return const MapHomeScreen();
     return FutureBuilder<CampusPaths>(future: loading, builder: (_, snapshot) {
@@ -349,22 +349,21 @@ class _RouteScreenState extends State<RouteScreen> {
       final destId = dest['dbId'] as String?;
       final result = !preview && paths != null && startId != null && destId != null && from != to
           ? routeBetween(paths, fromBuildingId: startId, toBuildingId: destId) : null;
-      final sketch = s.demo ? d.routeFor(from, to) : null;
+      final sketch = d.routeFor(from, to);
       final r = preview ? sketch : result != null && result.route.points.length >= 2 ? {
         'from': from, 'to': to, 'fromLabel': start?['name'] ?? 'Main Gate', 'toLabel': result.entrance.name, 'toShort': result.entrance.name,
         'pts': result.route.points.map((p) { final o = d.catalog.point(p.$1, p.$2); return [o.dx, o.dy]; }).toList(), 'verified': true, 'instructions': walkingInstructions(result.route).toList(),
-      } : null;
-      if (r != null && (r['pts'] as List).length > 1) return _RouteWalk(key: ValueKey((preview, from, to)), qp: qp, route: r);
+      } : paths != null && result == null ? sketch : null;
+      if (r != null && (r['pts'] as List).length > 1) return _RouteWalk(key: ValueKey((preview, r['verified'], from, to)), qp: qp, route: r);
       final query = _destination(qp['room'], qp['office']), details = '/map/place/$to?settled=1$query';
       final missing = [from, to].where((id) => id.isNotEmpty && d.previewAccess[id]?['nodeId'] == null)
           .map((id) => d.places[id]?['name'] ?? id).join(' and ');
       final previewMessage = (sketch?['pts'] as List?)?.length == 1 ? 'Both places share the same estimated walkway access.'
           : 'Route preview unavailable. Entrance connection needs a field check${missing.isEmpty ? '' : ' for $missing'}.';
-      final message = preview && !s.demo ? 'Estimated route previews are available in Demo Mode.'
-          : preview && from != to ? previewMessage : result?.route.points.length == 1 ? 'Arrive at the shared entrance. ${result!.entrance.name}' : from == 'gps' || from == 'pin'
+      final message = preview && from != to ? previewMessage : result?.route.points.length == 1 ? 'Arrive at the shared entrance. ${result!.entrance.name}' : (r?['pts'] as List?)?.length == 1 ? previewMessage : from == 'gps' || from == 'pin'
           ? 'Walking route unavailable. A walkable connection from this point could not be established. Choose a campus place.'
           : from == to ? 'You’re already at this building.' : snapshot.hasError ? 'Couldn’t load verified walkways.'
-          : paths == null ? 'Loading verified walkways…' : 'Walking route unavailable. No verified walkway links this start and entrance.';
+          : paths == null ? 'Loading verified walkways…' : 'Walking route unavailable. No mapped walkway links this start and entrance.';
       return _MapFrame(map: CampusMap(focus: dest['shape'] as String?, sel: dest['shape'] as String?,
         startPt: from == 'pin' || from == 'gps' ? _startPt(context.wf) : null),
         top: Row(children: [Expanded(child: backPill(context, dest['name'] as String, to: details))]),
@@ -374,7 +373,6 @@ class _RouteScreenState extends State<RouteScreen> {
           Btn('Change start', kind: BK.outline, to: '/map/start?for=$to$query'),
           Btn('Change destination', kind: BK.outline, to: '/map?focus=1&routeFrom=${enc(from)}${preview ? '&preview=1' : ''}'),
           if (start != null && from != to) Btn('Swap', kind: BK.outline, to: '${_routeHref(to, from)}${preview ? '&preview=1' : ''}'),
-          if (preview && !s.demo) Btn('Open verified directions', kind: BK.outline, to: _routeHref(from, to, query)),
           if (!preview && sketch != null)
             Btn('Open route preview', kind: BK.outline, to: '${_routeHref(from, to, query)}&preview=1'),
           Btn(query.isEmpty ? 'View building' : 'View destination details', to: details),
@@ -437,12 +435,13 @@ class _RouteState extends State<_RouteWalk> with SingleTickerProviderStateMixin 
   Widget build(BuildContext context) {
     final s = context.wf, d = s.data, from = (d.places[r['from']] as Map?) ?? {}, to = d.places[r['to']] as Map, room = widget.qp['room'] ?? r['room'] as String?, oid = widget.qp['office'];
     final query = _destination(room, oid), rr = resolveRoom(to, room);
+    final previewQuery = widget.qp['preview'] == '1' ? '&preview=1' : '';
     final rOff = oid != null && d.offices[oid]?['place'] == r['to'] ? d.offices[oid] as Map : null;
     Widget arrival() {
       final floor = rr?['planFloor'] ?? rOff?['floor'] ?? (room == null ? (to['floors'] as List).firstOrNull : null);
       final hasPlan = (to['plans'] as Map?)?['$floor'] != null;
       return Btn(hasPlan ? floor == 0 ? 'Open floor plan' : 'Open Floor $floor' : 'View destination details',
-        to: '/map/place/${r['to']}?settled=1$query${floor == null ? '' : '&floor=$floor'}&from=route&routeStart=${enc(r['from'] as String)}${r['verified'] == true ? '' : '&preview=1'}&camX=${pan.dx}&camY=${pan.dy}');
+        to: '/map/place/${r['to']}?settled=1$query${floor == null ? '' : '&floor=$floor'}&from=route&routeStart=${enc(r['from'] as String)}$previewQuery&camX=${pan.dx}&camY=${pan.dy}');
     }
     return Screen(tab: s.signed ? Tab4.map : null, child: LayoutBuilder(builder: (_, c) {
       const sheetH = 316.0, topH = 70.0;
@@ -465,9 +464,9 @@ class _RouteState extends State<_RouteWalk> with SingleTickerProviderStateMixin 
             ]),
             Padding(padding: const EdgeInsets.symmetric(vertical: 10), child: SizedBox(height: 38, child: Text(status(), maxLines: 2, style: TextStyle(fontFamily: T.ui, fontSize: 14, height: 1.3, color: state == 'idle' ? C.body : C.navy, fontWeight: state == 'idle' ? FontWeight.w400 : FontWeight.w700)))),
             if (state != 'play') Row(children: [
-              if (d.places[r['from']] != null) Expanded(child: Btn('Swap', kind: BK.outline, to: "${_routeHref(r['to'] as String, r['from'] as String)}${r['verified'] == true ? '' : '&preview=1'}")),
+              if (d.places[r['from']] != null) Expanded(child: Btn('Swap', kind: BK.outline, to: "${_routeHref(r['to'] as String, r['from'] as String)}$previewQuery")),
               const SizedBox(width: 8),
-              Expanded(child: Btn('Change destination', kind: BK.outline, to: '/map?focus=1&routeFrom=${enc(r['from'] as String)}${r['verified'] == true ? '' : '&preview=1'}')),
+              Expanded(child: Btn('Change destination', kind: BK.outline, to: '/map?focus=1&routeFrom=${enc(r['from'] as String)}$previewQuery')),
             ]),
             if (state != 'play') TextButton(onPressed: () => _showSteps(context), child: const Text('Walking steps')),
             if (state == 'play') Btn('Skip to entrance', kind: BK.outline, wide: true, onTap: () { a.value = 1; setState(() => state = 'done'); })

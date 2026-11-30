@@ -117,7 +117,6 @@ void main() {
     ('/scan/review', 'Photo and PDF import are not available yet. You can add classes by hand.'),
     ('/lock', 'Class reminders are not available yet.'),
     ('/class/CIT%20213/1', 'This class meeting is not in your saved schedule.'),
-    ('/map/route?from=cict-building&to=quezon-hall&preview=1', 'Estimated route previews are available in Demo Mode.'),
     ('/directory/process/activity', 'This process guide is unavailable.'),
   ]) {
     testWidgets('Live shows an unavailable state for $path', (t) async {
@@ -189,13 +188,23 @@ void main() {
   });
   testWidgets('a named start with no documented path keeps the room details available', (t) async {
     await open(t, '/map/start?for=quezon-hall&room=QH%201&places=1');
-    await t.tap(find.text('Main Gate'));
+    await t.ensureVisible(find.text('Motorpool'));
+    await t.tap(find.text('Motorpool'));
     await t.pumpAndSettle();
     expect(find.textContaining('Walking route unavailable'), findsOneWidget);
     expect(find.text('Preview walk'), findsNothing);
     await t.tap(find.text('View destination details'));
     await t.pumpAndSettle();
     expect(t.widget<FloorPlan>(find.byType(FloorPlan)).hlLabel, 'QH 1');
+  });
+  testWidgets('Live opens the mapped Main Gate walk through Directions', (t) async {
+    await open(t, '/map/start?for=quezon-hall&places=1', mode: AppMode.live);
+    await t.tap(find.text('Main Gate'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('Follows the red-line map'), findsOneWidget);
+    await t.tap(find.text('Walking steps'));
+    await t.pumpAndSettle();
+    expect(find.text('Arrive at Quezon Hall'), findsOneWidget);
   });
   testWidgets('synthetic route ends at the documented entrance and returns from QH 1', (t) async {
     final paths = jsonDecode(File('test/fixtures/wf_cict_route.json').readAsStringSync()) as Map;
