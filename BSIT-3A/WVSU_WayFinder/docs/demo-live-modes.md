@@ -7,6 +7,8 @@ React and Flutter each run one redesigned app. Live is the default. Demo is enab
 - **React.** Copy `.env.example` to `.env.local` in the repository root. Set `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` to the project URL and public key. Without these values, campus assets, reviewed offline routes, and local schedules remain available. Faculty shows that it requires a connection.
 - **Flutter.** Copy `mobile/env.example.json` to `mobile/env.json`. Set `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY`. Set the mode on the command line. Demo needs no environment file.
 
+Flutter Live uses the existing Supabase Auth project for timetable accounts. WVSU Google sign-in and email/password sign-in share the same timetable session. Apply `0012_student_timetable.sql` after `0003_schedule.sql` and enable email/password authentication in Supabase. The upload is stored in the private `schedule-images` bucket, and confirmed meetings are stored under the signed-in account. Account creation uses the project's email confirmation settings. An unconfigured local Flutter preview keeps its timetable on the device.
+
 Both local configuration files are gitignored. Use only public keys in either client. React excludes the Supabase URL, key, and MapTiler key from Demo bundles. Flutter skips reading those settings in Demo.
 
 ## Launch all four versions
@@ -53,9 +55,9 @@ Copy-Item build/app/outputs/flutter-apk/app-release.apk build/wayfinder-demo.apk
 
 | Feature | Demo React and Flutter | Live React and Flutter |
 | --- | --- | --- |
-| Home and schedule | Existing sample timetable, demo clock, and manual entry | Blank on first run. Manual entries use the local device clock and stay on that browser or device |
-| Student sign-in and profile | Existing simulated sign-in and editable sample profile | Unavailable message. Guest campus and manual schedule access |
-| OCR and PDF import | Existing preset scan results and editable review | Unavailable message, with a link to manual entry |
+| Home and schedule | React starts with an empty timetable. Flutter includes the sample timetable. Both support demo time and manual entry | Blank on first run. Flutter syncs the signed-in timetable when Supabase is configured. React manual entries stay in the browser |
+| Student sign-in and profile | Existing simulated sign-in and editable sample profile | React and Flutter support WVSU Google sign-in. Flutter also supports email/password for timetable accounts. Guest campus access stays available |
+| OCR and PDF import | React reads uploaded PDFs and images in the browser. Flutter uses preset scan results in this mode. Both offer editable review | Flutter imports uploaded PDFs and images with editable review. React links to manual entry |
 | Reminders and room change | Existing in-app demonstration, including the lock-screen example | Unavailable message |
 | Ask WayFinder | Existing scripted replies | Verified-campus answers through the configured `ai-guide` Edge Function. [Setup and limits](live-ai-guide.md) |
 | Map, rooms, floor plans, My Location | Bundled campus and floor plans. One-time location fix and manual pin | Same campus assets and location features |

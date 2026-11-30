@@ -29,7 +29,7 @@ beforeAll(async () => {
     grant usage on schema storage to authenticated; grant all on storage.objects to authenticated; grant usage, select on all sequences in schema storage to authenticated;
     insert into auth.users values ('${A}'), ('${B}');
   `);
-  for (const f of ["0001_places.sql", "0002_faculty.sql", "0003_schedule.sql", "0004_processes.sql", "0005_campus_paths.sql", "0006_building_features.sql", "0007_rooms_on_blueprints.sql"]) await db.exec(sql(f));
+  for (const f of ["0001_places.sql", "0002_faculty.sql", "0003_schedule.sql", "0004_processes.sql", "0005_campus_paths.sql", "0006_building_features.sql", "0007_rooms_on_blueprints.sql", "0012_student_timetable.sql"]) await db.exec(sql(f));
   await db.exec(`grant select on public.places to anon, authenticated;`);
   await db.exec(`
     insert into places (id, kind, name, status, source, verified_by, verified_at) values ('office-reg', 'office', 'Registrar', 'verified', 's', 'v', now());
@@ -76,10 +76,56 @@ describe("building features (map polygons → places)", () => {
 });
 
 describe("private schedules", () => {
+  it("imports a private PDF timetable once and lets only its owner edit its professor", async () => {
+    const upload = "824fd658-f924-4a16-acc1-61751e897141";
+    const first = "824fd658-f924-4a16-acc1-61751e897142";
+    const second = "824fd658-f924-4a16-acc1-61751e897143";
+    const data = JSON.stringify([
+      { id: first, subject: "IT 102 Networks", weekday: 2, start_time: "08:00", end_time: "10:30", room_code_raw: "ICT 103" },
+      { id: second, subject: "IT 102 Networks", weekday: 4, start_time: "09:00", end_time: "12:30", room_code_raw: "ICT 104" },
+    ]);
+    const call = (owner: string, path: string) =>
+      `select public.import_student_timetable('${owner}', '${upload}', '${path}', '${data}') as added`;
+    const path = `${A}/${upload}.pdf`;
+    expect(await as("authenticated", A, call(A, path))).toEqual([{ added: 2 }]);
+    expect(await as("authenticated", A, call(A, path))).toEqual([{ added: 0 }]);
+    await expect(as("authenticated", B, call(A, path))).rejects.toThrow(/same account/);
+    await expect(as("authenticated", B, call(B, path))).rejects.toThrow(/private folder/);
+    await expect(as("anon", null, call(A, path))).rejects.toThrow(/permission denied/);
+    expect(await as("authenticated", B, `select * from schedule_uploads where id = '${upload}'`)).toEqual([]);
+    await expect(as("authenticated", B, `
+      insert into class_sessions (upload_id, subject, weekday, start_time, end_time, room_code_raw)
+        values ('${upload}', 'Other subject', 2, '10:30', '12:00', '')
+    `)).rejects.toThrow(/row-level security/);
+    await as("authenticated", A, `select public.set_timetable_professor('${A}', array['${first}', '${second}']::uuid[], 'Prof Example')`);
+    await expect(as("authenticated", B, `select public.set_timetable_professor('${B}', array['${first}']::uuid[], 'Wrong')`))
+      .rejects.toThrow(/schedule changed/);
+    expect(await as("authenticated", A, `select professor_name from class_sessions where upload_id = '${upload}'`))
+      .toEqual([{ professor_name: "Prof Example" }, { professor_name: "Prof Example" }]);
+    expect(await as("authenticated", B, `select subject from class_sessions where upload_id = '${upload}'`)).toEqual([]);
+    await as("authenticated", A, `select public.set_timetable_professor('${A}', array['${first}', '${second}']::uuid[], '')`);
+    expect(await as("authenticated", A, `select professor_name from class_sessions where upload_id = '${upload}'`))
+      .toEqual([{ professor_name: null }, { professor_name: null }]);
+  });
+
+
+  it("rolls back the document metadata and meetings when a batch is invalid", async () => {
+    const upload = "824fd658-f924-4a16-acc1-61751e897148";
+    const id = "824fd658-f924-4a16-acc1-61751e897149";
+    const data = JSON.stringify([
+      { id, subject: "Valid", weekday: 3, start_time: "08:00", end_time: "10:00", room_code_raw: "" },
+      { id: "824fd658-f924-4a16-acc1-61751e897147", subject: "Invalid", weekday: 3, start_time: "10:00", end_time: "08:00", room_code_raw: "" },
+    ]);
+    await expect(as("authenticated", A, `
+      select public.import_student_timetable('${A}', '${upload}', '${A}/${upload}.pdf', '${data}')
+    `)).rejects.toThrow(/check/);
+    expect(await as("authenticated", A, `select id from schedule_uploads where id = '${upload}'`)).toEqual([]);
+    expect(await as("authenticated", A, `select id from class_sessions where id = '${id}'`)).toEqual([]);
+  });
   it("each student sees only their own classes; anon sees nothing", async () => {
     await as("authenticated", A, "insert into class_sessions (subject, weekday, start_time, end_time, room_code_raw) values ('Mine', 1, '08:00', '09:00', 'CB 203')");
     await as("authenticated", B, "insert into class_sessions (subject, weekday, start_time, end_time, room_code_raw) values ('Theirs', 2, '10:00', '11:00', 'GYM-X')");
-    expect(await as<{ subject: string }>("authenticated", A, "select subject from class_sessions")).toEqual([{ subject: "Mine" }]);
+    expect(await as<{ subject: string }>("authenticated", A, "select subject from class_sessions where upload_id is null")).toEqual([{ subject: "Mine" }]);
     await expect(as("anon", null, "select * from class_sessions")).rejects.toThrow(/permission denied/);
   });
   it("can't write a row for someone else, and times are Asia/Manila only", async () => {

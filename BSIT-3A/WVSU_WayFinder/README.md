@@ -30,7 +30,7 @@ Both apps follow the WayFinder design in `~/Downloads/WayFinder-SVGs` (exported 
 - **Unconfirmed locations:**
   - A room code that doesn't match a verified place is kept as typed and shown as *Room location unconfirmed*.
   - Teachers without a verified office link show *Office location unconfirmed*.
-- **Private schedules:** classes entered in the redesigned app are stored on the current browser or device. Live starts with an empty timetable. Cloud sync and real file import are unfinished in the redesign.
+- **Private schedules:** classes entered in the redesigned app are stored on the current browser or device. Live starts with an empty timetable. Connected Flutter Live saves confirmed imports to the signed-in account. React Demo can import PDFs and images in the browser.
 
 ## Setup
 
@@ -53,6 +53,10 @@ This sequence is for a new, empty project or a local test database. For the manu
    - `0010` administrator membership and campus directory policies
    - `0011` faculty admin view, save RPC and verified-only public endpoint
 2. Follow the [AI Guide deployment instructions](docs/live-ai-guide.md) to configure the server-side Gemini key and deploy the Edge Function.
+
+### Google sign-in on React
+
+In Live mode, **Continue with Google** uses Supabase Auth and accepts confirmed `@wvsu.edu.ph` Google accounts. Enable the Google provider in Supabase and allow each React origin's `/login` URL in **Authentication → URL Configuration**. For the local Live demo, use `http://127.0.0.1:5174/login`. Keep the OAuth client secret in Supabase.
 
 ### Admin dashboard and faculty directory
 

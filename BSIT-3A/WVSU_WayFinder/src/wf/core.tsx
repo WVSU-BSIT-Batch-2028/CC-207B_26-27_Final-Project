@@ -10,6 +10,7 @@ import { catalog, mergeMapCatalog, normalize, resolveRoom } from "./data/mapCata
 import { studentStorageKey, type AppMode } from "../config/mode";
 import { appMode } from "../config/runtimeMode";
 import { servicesFor, type WayFinderServices } from "./services";
+import { useStudentAuth } from "./live/studentAuth";
 
 export const W = WF;
 export { CAMPUS };
@@ -57,16 +58,16 @@ export interface Note { id: string; kind: "class" | "info"; at: string; title: s
 export interface Profile { role: string; first: string; mi: string; last: string; id: string; college: string; program: string; year: string; section: string; campus: string; dept: string; office: string; position: string; consent?: boolean }
 export interface Start { kind: "named" | "gps" | "pin"; id?: string; label: string; shape?: string; pt?: number[] }
 export interface State {
-  signed: boolean; firstTime: boolean; saved: Subject[] | null; draft: Subject[] | null;
+  signed: boolean; firstTime: boolean; saved: Subject[] | null; draft: Subject[] | null; draftWarnings?: string[];
   lastEdit: { key: string; prev: Meeting; label: string } | null; openSubj: number[];
-  start: Start | null; pinPt: number[] | null; view: "today" | "week"; weekDay: number;
+  start: Start | null; view: "today" | "week"; weekDay: number;
   ask: string[]; profile: Profile | null; pf: Profile | null; pfErr: Record<string, string> | null;
   notes: Note[]; notified: boolean; moved: { code: string; mi: number; from: string; to: string } | null;
   now: number; introPlayed: boolean; procDone: Record<string, number[]>; orgOpen: boolean; toast: string | null; from: string | null;
 }
 export const copySchedule = (): Subject[] => W.schedule.map((s: Subject) => ({ ...s, m: s.m.map((m) => m.slice() as Meeting) }));
 const fresh = (mode: AppMode): State => ({
-  signed: false, firstTime: false, saved: null, draft: null, lastEdit: null, openSubj: [], start: null, pinPt: null,
+  signed: false, firstTime: false, saved: null, draft: null, lastEdit: null, openSubj: [], start: null,
   view: "today", weekDay: mode === "demo" ? W.today.day : new Date().getDay() || 7, ask: [], profile: null, pf: null, pfErr: null, notes: [], notified: false, moved: null,
   now: mode === "demo" ? W.today.minutes : 0, introPlayed: false, procDone: {}, orgOpen: false, toast: null, from: null,
 });
@@ -153,14 +154,15 @@ export const GoogleG = () => (
 );
 
 /* ---------- store ---------- */
-interface Ctx { S: State; set: (fn: (d: State) => void) => void; reset: () => void; reduced: boolean; demo: boolean; services: WayFinderServices }
+interface Ctx { S: State; set: (fn: (d: State) => void) => void; reset: () => void; reduced: boolean; demo: boolean; services: WayFinderServices; auth: ReturnType<typeof useStudentAuth> }
 const StoreCtx = createContext<Ctx | null>(null);
 function load(mode: AppMode): State {
   try {
     const raw = localStorage.getItem(studentStorageKey(mode));
     if (raw) {
       const stored = JSON.parse(raw);
-      return { ...fresh(mode), ...stored, start: stored.start?.kind === "named" ? stored.start : null, pinPt: null, toast: null, pfErr: null };
+      delete stored.pinPt;
+      return { ...fresh(mode), ...stored, start: stored.start?.kind === "named" ? stored.start : null, toast: null, pfErr: null };
     }
   } catch { /* ignore */ }
   return fresh(mode);
@@ -168,6 +170,7 @@ function load(mode: AppMode): State {
 export function StoreProvider({ children, mode = appMode }: { children: ReactNode; mode?: AppMode }) {
   const key = studentStorageKey(mode);
   const [S, setS] = useState<State>(() => load(mode));
+  const auth = useStudentAuth(mode === "live");
   const ref = useRef(S); ref.current = S;
   const set = useCallback((fn: (d: State) => void) => {
     const d = structuredClone(ref.current); fn(d); ref.current = d; setS(d);
@@ -175,12 +178,13 @@ export function StoreProvider({ children, mode = appMode }: { children: ReactNod
   const reset = useCallback(() => { ref.current = fresh(mode); setS(ref.current); }, [mode]);
   useEffect(() => {
     try {
-      const { toast: _t, pfErr: _e, start, pinPt: _pin, ...keep } = S;
+      const { toast: _t, pfErr: _e, start, ...keep } = S;
       localStorage.setItem(key, JSON.stringify({ ...keep, start: start?.kind === "named" ? start : null }));
     } catch { /* ignore */ }
   }, [key, S]);
   const reduced = useMemo(() => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches, []);
-  return <StoreCtx.Provider value={{ S, set, reset, reduced, demo: mode === "demo", services: servicesFor(mode) }}>{children}</StoreCtx.Provider>;
+  const visibleState = mode === "live" ? { ...S, signed: Boolean(auth.email) } : S;
+  return <StoreCtx.Provider value={{ S: visibleState, set, reset, reduced, demo: mode === "demo", services: servicesFor(mode), auth }}>{children}</StoreCtx.Provider>;
 }
 export function useWF() {
   const c = useContext(StoreCtx); if (!c) throw new Error("useWF outside StoreProvider");

@@ -11,7 +11,16 @@ export default defineConfig(({ command, mode }) => ({
     "import.meta.env.VITE_SUPABASE_ANON_KEY": '""',
     "import.meta.env.VITE_MAPTILER_KEY": '""',
   } : undefined,
-  build: { rolldownOptions: { input: { main: "index.html", campusPreview: "campus-preview.html" } } },
+  build: {
+    rolldownOptions: {
+      input: { main: "index.html", campusPreview: "campus-preview.html" },
+      output: {
+        // The OCR worker requests this language file by name.
+        assetFileNames: asset => asset.names.includes("eng.traineddata.gz")
+          ? "assets/eng.traineddata.gz" : "assets/[name]-[hash][extname]",
+      },
+    },
+  },
   server: { host: true },
   test: {
     environment: "jsdom",

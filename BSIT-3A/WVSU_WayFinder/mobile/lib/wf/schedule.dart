@@ -4,7 +4,9 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
+import '../data/schedule.dart' show ClassSession, newScheduleId;
 import 'core.dart';
+import 'live/timetable_account_dialog.dart';
 import 'map_catalog.dart';
 import 'ui.dart';
 import 'unavailable.dart';
@@ -87,7 +89,7 @@ class _HomeState extends State<HomeScreen> {
       ]))
       : Container(margin: const EdgeInsets.only(top: 14), padding: const EdgeInsets.all(16), decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(22), boxShadow: const [BoxShadow(color: Color(0x47132D6B), blurRadius: 40, offset: Offset(0, 18), spreadRadius: -12)]),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [const Tag('GET STARTED', icon: Ic.cal), const SizedBox(height: 12), Text(!demo && week > 0 ? 'No upcoming classes today' : 'Add your class schedule', style: T.h2), const SizedBox(height: 6),
-          Text(demo ? 'Scan your timetable once. WayFinder shows your next class and where it meets.' : 'Add classes by hand. Your schedule is saved on this device.', style: T.body), const SizedBox(height: 16),
+          Text(demo ? 'Scan your timetable once. WayFinder shows your next class and where it meets.' : 'Upload a timetable or add classes by hand. Your schedule is saved on this device.', style: T.body), const SizedBox(height: 16),
           if (demo) ...[const Btn('Scan timetable', icon: Ic.camera, wide: true, to: '/scan'), const Center(child: LinkBtn('Add a class by hand', to: '/manual'))]
           else const Btn('Add a class by hand', wide: true, to: '/manual')]));
     return Screen(tab: Tab4.home, bg: C.home2, child: ListView(padding: const EdgeInsets.only(bottom: 110), children: [
@@ -328,6 +330,7 @@ class ManualScreen extends StatefulWidget { const ManualScreen({super.key}); @ov
 class _ManualState extends State<ManualScreen> {
   int d0 = 3; final subject = TextEditingController(), start = TextEditingController(), end = TextEditingController(), room = TextEditingController();
   String? error;
+  bool saving = false;
   @override
   void dispose() {
     for (final controller in [subject, start, end, room]) { controller.dispose(); }
@@ -342,15 +345,41 @@ class _ManualState extends State<ManualScreen> {
         Text('Add a class', style: T.h1()), const SizedBox(height: 16),
         f('Subject', subject, 'e.g. CIT 213 Human Computer Interaction 2'), const SizedBox(height: 16),
         const Text('Day', style: T.label), const SizedBox(height: 8),
-        Seg([for (var k = 1; k <= 6; k++) s.data.day(k).substring(0, 3)], selected: d0 - 1, onTap: (i) => setState(() => d0 = i + 1)), const SizedBox(height: 16),
+        Seg([for (var k = 1; k <= 7; k++) s.data.day(k).substring(0, 3)], selected: d0 - 1, onTap: (i) => setState(() => d0 = i + 1)), const SizedBox(height: 16),
         Row(children: [Expanded(child: f('Starts', start, '7:00 AM')), const SizedBox(width: 10), Expanded(child: f('Ends', end, '10:00 AM'))]), const SizedBox(height: 16),
         f('Room', room, 'e.g. ICT 306'), const SizedBox(height: 16),
         if (error != null) NoteBox(Text(error!), kind: NK.warn),
-        Btn('Save class', wide: true, onTap: () {
+        Btn(saving ? 'Saving…' : 'Save class', wide: true, onTap: () async {
+          if (saving) return;
           final subj = subject.text.trim(), r = room.text.trim(), begins = start.text.trim().toUpperCase(), ends = end.text.trim().toUpperCase();
           final time = RegExp(r'^(?:[1-9]|1[0-2])(?::[0-5]\d)? [AP]M$');
           if (!s.demo && (subj.isEmpty || r.isEmpty || !time.hasMatch(begins) || !time.hasMatch(ends) || mins(ends) <= mins(begins))) {
             setState(() => error = 'Enter a subject and room, and use times like 7:00 AM with the end after the start.');
+            return;
+          }
+          final account = s.timetable;
+          if (account != null) {
+            setState(() {
+              saving = true;
+              error = null;
+            });
+            try {
+              if (account.userId == null && !await signInForTimetable(context, account)) return;
+              if (!mounted) return;
+              String clock(String value) {
+                final minutes = mins(value);
+                return '${(minutes ~/ 60).toString().padLeft(2, '0')}:${(minutes % 60).toString().padLeft(2, '0')}';
+              }
+              await s.importScheduleClasses([ClassSession(
+                id: newScheduleId(), subject: subj, weekday: d0,
+                start: clock(begins), end: clock(ends), roomCodeRaw: r,
+              )]);
+              if (context.mounted) context.go('/schedule?view=week&day=$d0');
+            } catch (_) {
+              if (mounted) setState(() => error = 'The class couldn’t be saved to your account. Try again.');
+            } finally {
+              if (mounted) setState(() => saving = false);
+            }
             return;
           }
           s.update(() {
@@ -377,28 +406,128 @@ class _ManualState extends State<ManualScreen> {
 
 /* ---------- 12–14 schedule ---------- */
 class ScheduleScreen extends StatelessWidget {
-  const ScheduleScreen({super.key, this.view, this.day, this.saved = false}); final String? view; final int? day; final bool saved;
+  const ScheduleScreen({super.key, this.view, this.day, this.saved = false});
+  final String? view;
+  final int? day;
+  final bool saved;
+
   @override
   Widget build(BuildContext context) {
-    final s = context.wf, d = s.data, today = s.todayDay;
-    if (s.demo) s.saved ??= s.copySchedule();
-    final v = view ?? s.view, wd = (day ?? s.weekDay).clamp(1, 7); s.view = v; s.weekDay = wd;
-    final sched = s.saved ?? <Subject>[], showDay = v == 'today' ? today : wd, isToday = v == 'today';
-    final items = <Item>[]; for (var si = 0; si < sched.length; si++) { for (var mi = 0; mi < sched[si].m.length; mi++) { if (sched[si].m[mi].day == showDay) items.add(Item(sched[si], si, mi, sched[si].m[mi])); } }
-    items.sort((a, b) => mins(a.m.start) - mins(b.m.start));
-    final total = sched.fold<int>(0, (a, x) => a + x.m.length);
-    final span = items.isNotEmpty ? '${items.length} class${items.length > 1 ? 'es' : ''}, ${items.first.m.start} to ${items.last.m.end}' : 'No classes';
-    return Screen(tab: Tab4.schedule, child: Column(children: [const LockupBar(), Expanded(child: ListView(padding: const EdgeInsets.fromLTRB(20, 0, 20, 110), children: [
-      if (s.demo && saved) ...[NoteBox(rich('**Schedule saved.** ${sched.length} subjects · $total weekly meetings.', style: const TextStyle(fontFamily: T.ui, fontSize: 14.5, color: Color(0xFF0E5730)), bold: const TextStyle(fontWeight: FontWeight.w700)), kind: NK.ok, icon: Ic.check), const SizedBox(height: 16)],
-      Row(children: [Expanded(child: Text('My schedule', style: T.h1())), Seg(const ['Today', 'Week'], small: true, selected: v == 'today' ? 0 : 1, onTap: (i) => context.go(i == 0 ? '/schedule?view=today' : '/schedule?view=week&day=$wd'))]),
-      const SizedBox(height: 16),
-      if (v == 'week') ...[Row(children: [for (var k = 1; k <= 6; k++) Expanded(child: Padding(padding: const EdgeInsets.symmetric(horizontal: 3), child: _WeekDay(k, on: k == wd, ms: [for (final x in sched) ...x.m.where((m) => m.day == k)])))]), const SizedBox(height: 16)],
-      Text(v == 'today' ? 'Today · ${d.day(today)}' : d.day(wd), style: T.h2), Text(span, style: T.small), const SizedBox(height: 16),
-      if (items.isNotEmpty) _Rail(items: items, isToday: isToday)
-      else Container(padding: const EdgeInsets.all(18), decoration: cardDeco(color: C.sand, border: C.line2), child: Column(children: [Text('No classes on ${d.day(showDay)}', style: T.h3), const SizedBox(height: 4), const Text('Pick another day above to see its classes.', style: T.small)])),
-      Center(child: LinkBtn(s.demo ? 'Scan a new timetable' : 'Add a class by hand', to: s.demo ? '/scan' : '/manual')),
-      if (!s.demo) const Center(child: LinkBtn('Timetable import', to: '/scan')),
-    ]))]));
+    final state = context.wf;
+    final data = state.data;
+    if (state.demo) state.saved ??= state.copySchedule();
+    final week = (view ?? state.view) == 'week';
+    final selectedDay = (day ?? state.weekDay).clamp(1, 7);
+    state.view = week ? 'week' : 'today';
+    state.weekDay = selectedDay;
+    final showDay = week ? selectedDay : state.todayDay;
+    final schedule = state.saved ?? <Subject>[];
+    final items = [
+      for (final (si, subject) in schedule.indexed)
+        for (final (mi, meeting) in subject.m.indexed)
+          if (meeting.day == showDay) Item(subject, si, mi, meeting),
+    ]..sort((a, b) => mins(a.m.start).compareTo(mins(b.m.start)));
+    final total = schedule.fold<int>(0, (count, subject) => count + subject.m.length);
+    final account = state.timetable;
+    final showTimeline = state.demo || total > 0;
+    return Screen(
+      tab: Tab4.schedule,
+      child: Column(children: [
+        const LockupBar(),
+        Expanded(child: ListView(
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 110),
+          children: [
+            Text('My schedule', style: T.h1()),
+            const SizedBox(height: 8),
+            Text(
+              total == 0
+                  ? 'Your timetable is empty'
+                  : '${schedule.length} ${schedule.length == 1 ? 'subject' : 'subjects'} · $total weekly ${total == 1 ? 'meeting' : 'meetings'}',
+              style: T.small,
+            ),
+            const SizedBox(height: 12),
+            if (state.demo && saved)
+              const NoteBox(Text('Schedule saved.'), kind: NK.ok, icon: Ic.check),
+            if (!state.demo) ...[
+              if (account != null)
+                Row(children: [
+                  Expanded(child: Text(
+                    account.email ?? 'Sign in to save and access your timetable on other devices.',
+                    style: T.small,
+                    overflow: TextOverflow.ellipsis,
+                    maxLines: 2,
+                  )),
+                  TextButton(
+                    onPressed: () async {
+                      if (account.userId == null) {
+                        await signInForTimetable(context, account);
+                      } else {
+                        try {
+                          await account.signOut();
+                        } catch (_) {
+                          if (context.mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(content: Text('Couldn’t sign out. Try again.')),
+                            );
+                          }
+                        }
+                      }
+                    },
+                    child: Text(account.userId == null ? 'Sign in' : 'Sign out'),
+                  ),
+                ]),
+              if (state.scheduleLoading) const LinearProgressIndicator(),
+              if (state.scheduleError case final message?) ...[
+                NoteBox(Text(message), kind: NK.warn),
+                TextButton(onPressed: state.refreshSchedule, child: const Text('Reload timetable')),
+              ],
+              if (total == 0 && !state.scheduleLoading)
+                const Padding(
+                  padding: EdgeInsets.only(bottom: 10),
+                  child: Text('Upload a PDF or image to add your classes.', style: T.body),
+                ),
+              const Btn('Upload timetable', icon: Ic.photo, wide: true, to: '/scan'),
+              const Center(child: LinkBtn('Add a class by hand', to: '/manual')),
+              const SizedBox(height: 16),
+            ],
+            if (showTimeline) ...[
+              Seg(
+                const ['Today', 'Week'],
+                small: true,
+                selected: week ? 1 : 0,
+                onTap: (index) => context.go(index == 0
+                    ? '/schedule?view=today' : '/schedule?view=week&day=$selectedDay'),
+              ),
+              const SizedBox(height: 12),
+              if (week) ...[
+                Row(children: [
+                  for (var k = 1; k <= 7; k++)
+                    Expanded(child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 2),
+                      child: _WeekDay(k, on: k == selectedDay, ms: [
+                        for (final subject in schedule)
+                          ...subject.m.where((meeting) => meeting.day == k),
+                      ]),
+                    )),
+                ]),
+                const SizedBox(height: 16),
+              ],
+              Text(week ? data.day(showDay) : 'Today · ${data.day(showDay)}', style: T.h2),
+              const SizedBox(height: 8),
+              if (items.isNotEmpty)
+                _Rail(items: items, isToday: !week)
+              else
+                Container(
+                  padding: const EdgeInsets.all(18),
+                  decoration: cardDeco(color: C.sand, border: C.line2),
+                  child: const Center(child: Text('No classes scheduled for this day.', style: T.body)),
+                ),
+            ],
+            if (state.demo) const Center(child: LinkBtn('Scan a new timetable', to: '/scan')),
+          ],
+        )),
+      ]),
+    );
   }
 }
 class _WeekDay extends StatelessWidget {
@@ -421,6 +550,22 @@ class _Rail extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = context.wf, now = s.currentMinutes, first = mins(items.first.m.start), last = items.map((it) => mins(it.m.end)).reduce((a, b) => a > b ? a : b);
+    var previousEnd = 0;
+    for (final item in items) {
+      if (mins(item.m.start) < previousEnd) {
+        return Column(children: [
+          const NoteBox(Text('Some classes overlap.'), kind: NK.warn),
+          for (final meeting in items)
+            Card(child: ListTile(
+              title: Text(meeting.x.code),
+              subtitle: Text('${meeting.x.title}\n${range(meeting.m.start, meeting.m.end)}'),
+              trailing: Text(meeting.m.room),
+              onTap: () => context.push('/class/${enc(meeting.x.code)}/${meeting.mi}'),
+            )),
+        ]);
+      }
+      previousEnd = mins(item.m.end);
+    }
     final s0 = ((isToday && now < first ? now : first) ~/ 60) * 60, s1 = ((last + 59) ~/ 60) * 60; const k = 1.05;
     double y(int m) => (m - s0) * k;
     final next = isToday ? items.where((it) => mins(it.m.start) > now).firstOrNull : null;
@@ -462,13 +607,86 @@ class ClassScreen extends StatelessWidget {
       Expanded(child: ListView(padding: const EdgeInsets.fromLTRB(20, 0, 20, 110), children: [
         Text(x.title, style: T.h1()), const SizedBox(height: 8), Text('${x.code} · ${x.m.length} meetings a week', style: T.small), const SizedBox(height: 16),
         Seg([for (final q in x.m) d.day(q.day)], selected: mi, onTap: (i) => context.replace('/class/${enc(x.code)}/$i?flash=1')), const SizedBox(height: 16),
-        Row(children: [tile('TIME', Text(range(m.start, m.end), style: T.h2)), const SizedBox(width: 10), tile('ROOM', Text(m.room, style: T.room()))]),
+        Row(children: [tile('TIME', Text(range(m.start, m.end), style: T.h2)), const SizedBox(width: 10), tile('ROOM', Text(m.room.isEmpty ? 'TBA' : m.room, style: T.room()))]),
+        if (!s.demo) ...[
+          const SizedBox(height: 12),
+          Card(child: ListTile(
+            leading: const Icon(Icons.person_outline),
+            title: Text(m.professor ?? 'Add a professor'),
+            subtitle: const Text('Professor for this subject'),
+            trailing: const Icon(Icons.edit_outlined),
+            onTap: () => showDialog<void>(
+              context: context, builder: (_) => _ProfessorDialog(state: s, subject: x, current: m.professor),
+            ),
+          )),
+        ],
         if (mv != null) ...[const SizedBox(height: 16), NoteBox(rich('Today only: moved from **${mv.from}** to **${mv.to}**.', style: const TextStyle(fontFamily: T.ui, fontSize: 14, color: Color(0xFF5C3A00))), kind: NK.warn, icon: Ic.alert)],
         const SizedBox(height: 16), Text('${b?['name'] ?? 'Building not recorded'} · ${d.day(m.day)}s', style: T.body), const SizedBox(height: 16),
         Btn('Find classroom', icon: Ic.pin, wide: true, to: bid != null ? '/map/place/$bid?room=${enc(m.room)}&from=class' : '/map?q=${enc(m.room)}'), const SizedBox(height: 12),
         Btn(s.demo ? 'Ask about this class' : 'Ask about campus', kind: BK.outline, wide: true, onTap: () => openAsk(context)),
       ]))]));
   }
+}
+
+class _ProfessorDialog extends StatefulWidget {
+  const _ProfessorDialog({required this.state, required this.subject, this.current});
+  final WFState state;
+  final Subject subject;
+  final String? current;
+
+  @override
+  State<_ProfessorDialog> createState() => _ProfessorDialogState();
+}
+
+class _ProfessorDialogState extends State<_ProfessorDialog> {
+  late final name = TextEditingController(text: widget.current);
+  bool saving = false;
+  String? error;
+
+  @override
+  void dispose() {
+    name.dispose();
+    super.dispose();
+  }
+
+  Future<void> save() async {
+    if (saving) return;
+    setState(() {
+      saving = true;
+      error = null;
+    });
+    try {
+      await widget.state.editProfessor(widget.subject, name.text);
+      if (mounted) Navigator.pop(context);
+    } catch (_) {
+      if (mounted) setState(() => error = 'Couldn’t save the professor. Reload your schedule and try again.');
+    } finally {
+      if (mounted) setState(() => saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: Text('Professor for ${widget.subject.code}'),
+    content: Column(mainAxisSize: MainAxisSize.min, children: [
+      const Text('This updates all meetings for this subject. Clear the name to remove it.'),
+      const SizedBox(height: 12),
+      TextField(
+        autofocus: true,
+        enabled: !saving,
+        controller: name,
+        maxLength: 150,
+        textCapitalization: TextCapitalization.words,
+        decoration: const InputDecoration(labelText: 'Professor name'),
+        onSubmitted: (_) => save(),
+      ),
+      if (error != null) NoteBox(Text(error!), kind: NK.warn),
+    ]),
+    actions: [
+      TextButton(onPressed: saving ? null : () => Navigator.pop(context), child: const Text('Cancel')),
+      FilledButton(onPressed: saving ? null : save, child: Text(saving ? 'Saving…' : 'Save professor')),
+    ],
+  );
 }
 
 /* ---------- 06D notifications ---------- */

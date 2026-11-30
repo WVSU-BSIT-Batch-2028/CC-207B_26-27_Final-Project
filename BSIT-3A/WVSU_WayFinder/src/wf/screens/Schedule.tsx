@@ -1,13 +1,13 @@
 /* 05–16, 06A–06D, 33: Home, scan → review → save, schedule, class, notifications, lock screen, class reminder. */
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import {
   CAMPUS, DAY3, I, Needle, W, addNote, buildingOf, day, enc, fmtMin, fmtShort, initials, me, mins, movedNote, pfName, range,
   sched, unread, upcoming, useWF, type Meeting, type State, type Subject,
 } from "../core";
 import { Bar, LockupBar, Tabs, Toast, toastHtml } from "../ui/chrome";
 import { floorLabel, resolveRoom } from "../data/mapCatalog";
-import { copySchedule, draftOf, reminderNote } from "../demo/schedule";
+import { copySchedule, reminderNote } from "../demo/schedule";
 import { Unavailable } from "../ui/Unavailable";
 
 function useScheduleClock() {
@@ -47,8 +47,10 @@ export function useSendReminder() {
   return (force: boolean) => demo && set((d) => {
     if (!d.signed || !d.saved) return;
     if (!force && d.notified) return;
+    const n = reminderNote(d);
+    if (!n) return;
     d.notified = true; d.now = W.reminderDemo.at;
-    const n = reminderNote(d); if (n) addNote(d, n);
+    addNote(d, n);
     d.toast = null; (d as State & { push?: number }).push = Date.now();
   });
 }
@@ -57,9 +59,10 @@ export function PushHost() {
   const stamp = (S as State & { push?: number }).push;
   const [state, setState] = useState<"in" | "out" | "">("");
   useEffect(() => { if (!stamp) return; setState("in"); const t = setTimeout(() => setState("out"), 12000); return () => clearTimeout(t); }, [stamp]);
-  const x = S.saved && S.saved.find((c) => c.code === W.reminderDemo.code);
-  if (!stamp || !x) return null;
-  const r = W.reminderDemo, m = x.m[r.meeting], b = W.places[buildingOf(m[3]) || ""];
+  const r = W.reminderDemo, x = S.saved?.find((c) => c.code === r.code && c.row !== undefined);
+  const m = x?.m[r.meeting];
+  if (!stamp || !x || !m) return null;
+  const b = W.places[buildingOf(m[3]) || ""];
   const hide = () => { setState("out"); set((d) => { delete (d as State & { push?: number }).push; }); };
   let y0: number | null = null;
   return (
@@ -86,7 +89,7 @@ export function Home() {
   useEffect(() => {
     if (!demo) return;
     if (p.get("returning")) set((d) => { d.signed = true; d.saved = d.saved || copySchedule(); });
-    if (p.get("first")) set((d) => { d.firstTime = true; d.saved = null; });
+    if (p.get("first")) set((d) => { d.firstTime = true; if (d.saved?.every(subject => subject.row !== undefined)) d.saved = null; });
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (!demo || S.notified || !S.saved || !S.signed) return; const t = setTimeout(() => { if (window.location.pathname === "/home") send(false); }, 3500); return () => clearTimeout(t); }, [demo, S.notified, S.saved, S.signed, loc.key]); // eslint-disable-line react-hooks/exhaustive-deps
   const suite = useRef<HTMLDivElement>(null); const [card, setCard] = useState(0);
@@ -157,77 +160,108 @@ export function Home() {
             <div className="sc-body"><p className="sc-title">Ask WayFinder <I n="chev" /></p><p className="small">{demo ? "Ask where and when your classes meet." : "Ask about verified campus places, people and processes."}</p><span className="tag">ASK</span></div></Link>
         </div>
         <div className="suite-dots" role="tablist" aria-label="Get around campus cards">{[0, 1, 2].map((i) => <button key={i} role="tab" aria-selected={i === card} aria-label={`Card ${i + 1} of 3`} onClick={() => { const su = suite.current, c = su && su.children[i] as HTMLElement; if (su && c) su.scrollTo({ left: c.offsetLeft - 12, behavior: "smooth" }); }} />)}</div></section>
-      {s && <div className="banner"><span className="banner-ico"><I n="cal" /></span><div className="grow"><p className="eyebrow">{demo ? "SY 2026–2027 · 1ST SEMESTER" : "LOCAL SCHEDULE"}</p><p className="h3">{s.length} subjects saved</p><p className="small">{demo ? "Read from your timetable photo." : "Saved in this browser."}</p></div><Link className="btn sm outline" to={demo ? "/scan" : "/schedule"}>{demo ? "Rescan" : "Open schedule"}</Link></div>}
+      {s && <div className="banner"><span className="banner-ico"><I n="cal" /></span><div className="grow"><p className="eyebrow">{demo ? "SY 2026–2027 · 1ST SEMESTER" : "LOCAL SCHEDULE"}</p><p className="h3">{s.length} subjects saved</p><p className="small">Saved in this browser.</p></div><Link className="btn sm outline" to={demo ? "/scan" : "/schedule"}>{demo ? "Rescan" : "Open schedule"}</Link></div>}
     </div></div><Tabs on="Home" /><Toast /></section>
   );
 }
 
-/* ---------- 07 scan: choose a photo ---------- */
 export function Scan() {
-  const { S } = useWF();
+  const { S, set } = useWF(), nav = useNavigate();
+  const [fileName, setFileName] = useState("");
+  const [error, setError] = useState("");
+  const busy = useRef(false);
+  const cancelled = useRef(false);
+  useEffect(() => {
+    cancelled.current = false;
+    return () => { cancelled.current = true; };
+  }, []);
+
+  async function read(file: File) {
+    if (busy.current) return;
+    busy.current = true;
+    setFileName(file.name);
+    setError("");
+    try {
+      const { importTimetable } = await import("../demo/timetableImport");
+      const result = await importTimetable(file);
+      if (cancelled.current) return;
+      if (!result.subjects.length) {
+        setError("No class meetings were found. Try a clear screenshot or PDF with the subject table visible.");
+        return;
+      }
+      set(d => {
+        d.draft = result.subjects;
+        d.draftWarnings = result.warnings;
+        d.openSubj = [];
+        d.lastEdit = null;
+      });
+      nav("/scan/review");
+    } catch (failure) {
+      if (!cancelled.current) {
+        setError(failure instanceof Error && /^(?:Choose|The local timetable)/.test(failure.message)
+          ? failure.message : "This timetable couldn’t be read. Try a clear image or an unlocked PDF.");
+      }
+    } finally {
+      busy.current = false;
+      if (!cancelled.current) setFileName("");
+    }
+  }
+
   return (
-    <section className="view"><Bar title="Scan timetable" back="/home" backLabel="Home" />
+    <section className="view"><Bar title="Upload timetable" back="/schedule" backLabel="Schedule" />
       <div className="scroll" style={{ top: 60 }}><div className="pad stack gap-16" style={{ paddingBottom: 28 }}>
-        <h1 className="h1">Scan your timetable</h1>
-        <p className="body">Use a photo or screenshot of your WVSU class schedule. You’ll check every class before anything is saved.</p>
-        {sched(S) && <div className="note info"><I n="info" /><span>Your saved classes stay as they are unless you save a new scan.</span></div>}
-        <div className="scan-tips card"><p className="label">WORKS BEST WITH</p>
-          <ul><li><I n="check" /> The whole timetable in the frame</li><li><I n="check" /> The subject table and the weekly grid</li><li><I n="check" /> A screenshot from the student portal</li></ul></div>
-        <div className="stack gap-12">
-          <Link className="btn primary wide" to="/scan/reading"><I n="photo" /> Choose timetable photo</Link>
-          <Link className="btn outline wide" to="/scan/reading?src=camera"><I n="camera" /> Take a photo</Link>
-        </div>
+        <h1 className="h1">Upload your timetable</h1>
+        <p className="body">Choose a WVSU timetable PDF, photo or screenshot. Review the detected meetings before saving them.</p>
+        {S.saved?.length ? <div className="note info"><I n="info" /><span>Saving the imported timetable replaces your current schedule.</span></div> : null}
+        <label className="stack gap-8 label">Timetable file
+          <input type="file" accept=".pdf,.jpg,.jpeg,.png,.webp" disabled={Boolean(fileName)} onChange={event => {
+            const file = event.currentTarget.files?.[0];
+            event.currentTarget.value = "";
+            if (file) void read(file);
+          }} />
+        </label>
+        {fileName && <p className="note info" role="status">Reading {fileName}…</p>}
+        {error && <p className="note warn" role="alert">{error}</p>}
         <Link className="link" to="/manual" style={{ alignSelf: "center" }}>Add classes by hand instead</Link>
       </div></div><Toast /></section>
   );
 }
 
-/* ---------- 08 reading: a scan line reveals each class row ---------- */
 export function Reading() {
-  const { reduced } = useWF(), [p] = useSearchParams();
-  const fixed = p.has("t") ? +p.get("t")! : null, H = 245;
-  const [pct, setPct] = useState(fixed ?? (reduced ? 1 : 0));
-  useEffect(() => {
-    if (fixed !== null || reduced) return;
-    let raf = 0; const t0 = performance.now(), dur = 2600;
-    const step = (now: number) => { const x = Math.min(1, (now - t0) / dur); setPct(x < 1 ? x * x * (3 - 2 * x) : 1); if (x < 1) raf = requestAnimationFrame(step); };
-    raf = requestAnimationFrame(step); return () => cancelAnimationFrame(raf);
-  }, [fixed, reduced]);
-  const y = pct * H, found = (W.schedule as Subject[]).filter((s) => y >= (s.row || 0)), done = pct >= 1;
-  return (
-    <section className="view"><Bar title="Reading timetable" back="/scan" backLabel="Cancel" />
-      <div className="scroll" style={{ top: 60 }}><div className="pad stack gap-16" style={{ paddingBottom: 28 }}>
-        <div className="photo" id="scanphoto" style={{ height: H }}><img src="/wf/schedule.png" alt="Your WVSU class schedule" />
-          <div className="scanline" style={{ top: `${y.toFixed(1)}px`, opacity: done ? 0 : 1 }} />
-          {found.map((r) => <span key={r.code} className="rowmark found" style={{ top: (r.row || 0) - 6 }} />)}</div>
-        <div className="stack gap-8"><div className="row"><p className="h3" style={{ flex: 1 }}>{done ? "All 7 subjects read · 15 meetings" : "Reading your timetable…"}</p><span className="pill" role="status">{found.length} of 7 subjects read</span></div>
-          <div className="progress" aria-hidden="true"><span style={{ width: `${(found.length / 7) * 100}%` }} /></div></div>
-        <div className="list">{found.map((r) => <div key={r.code} className="item found" style={{ minHeight: 52 }}><span className="grow"><span className="h3" style={{ fontSize: 15 }}>{r.code}</span><span className="small">{r.title}</span></span><span className="pill">{r.m.length} meetings</span></div>)}</div>
-        <Link className="btn primary wide" to="/scan/review" style={{ visibility: done ? "visible" : "hidden" }}>Review 7 subjects</Link>
-      </div></div></section>
-  );
+  return <Navigate to="/scan" replace />;
 }
 
-/* ---------- 09–11 review: seven expandable subjects covering all 15 meetings ---------- */
+/* ---------- Review imported meetings before saving ---------- */
 export function Review() {
   const { S, set } = useWF(), [p, setP] = useSearchParams(), nav = useNavigate();
   const editKey = p.get("edit");
-  useEffect(() => { set((d) => { draftOf(d); if (editKey && !d.openSubj.includes(+editKey.split("-")[0])) d.openSubj.push(+editKey.split("-")[0]); if (p.get("all") === "1") d.openSubj = (d.draft || []).map((_, i) => i); }); }, [editKey]); // eslint-disable-line react-hooks/exhaustive-deps
-  const D = S.draft || copySchedule(), total = D.reduce((a, x) => a + x.m.length, 0), allOpen = S.openSubj.length === D.length;
+  const [editError, setEditError] = useState("");
+  const leaving = useRef(false);
+  useEffect(() => { setEditError(""); set((d) => { if (!d.draft) return; if (editKey && !d.openSubj.includes(+editKey.split("-")[0])) d.openSubj.push(+editKey.split("-")[0]); if (p.get("all") === "1") d.openSubj = (d.draft || []).map((_, i) => i); }); }, [editKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!S.draft?.length) return leaving.current ? null : <Navigate to="/scan" replace />;
+  const D = S.draft, total = D.reduce((a, x) => a + x.m.length, 0), allOpen = S.openSubj.length === D.length;
   const toggle = (si: number) => set((d) => { const i = d.openSubj.indexOf(si); if (i >= 0) d.openSubj.splice(i, 1); else d.openSubj.push(si); });
   const saveEdit = (e: FormEvent<HTMLFormElement>, si: number, mi: number) => {
     e.preventDefault(); const data = new FormData(e.currentTarget);
-    set((d) => { const Dd = draftOf(d), prev = Dd[si].m[mi].slice() as Meeting;
-      Dd[si].m[mi] = [prev[0], (String(data.get("start") || "") || prev[1]).trim(), (String(data.get("end") || "") || prev[2]).trim(), (String(data.get("room") || "") || prev[3]).trim()];
+    const start = String(data.get("start")).trim().toUpperCase();
+    const end = String(data.get("end")).trim().toUpperCase();
+    const time = /^(?:[1-9]|1[0-2])(?::[0-5]\d)? [AP]M$/;
+    if (!time.test(start) || !time.test(end) || mins(end) <= mins(start)) {
+      setEditError("Enter times like 7:00 AM with the end after the start.");
+      return;
+    }
+    set((d) => { const Dd = d.draft!, prev = Dd[si].m[mi].slice() as Meeting;
+      Dd[si].m[mi] = [Number(data.get("day")), start, end, String(data.get("room")).trim()];
       d.lastEdit = { key: `${si}-${mi}`, prev, label: `${Dd[si].code} ${day(prev[0])}` }; });
     setP({}, { replace: true });
   };
   return (
-    <section className="view review"><Bar title="Check your classes" back="/scan" backLabel="Retake" />
+    <section className="view review"><Bar title="Check your classes" back="/scan" backLabel="Upload" />
       <div className="scroll review-scroll" style={{ top: 60 }}><div className="pad stack gap-12" style={{ paddingBottom: 20 }}>
-        <div className="row" style={{ alignItems: "flex-end" }}><h1 className="h1" style={{ flex: 1 }}>7 subjects, {total} meetings</h1></div>
+        <div className="row" style={{ alignItems: "flex-end" }}><h1 className="h1" style={{ flex: 1 }}>{D.length} {D.length === 1 ? "subject" : "subjects"}, {total} {total === 1 ? "meeting" : "meetings"}</h1></div>
         <div className="row" style={{ justifyContent: "space-between" }}><p className="small" style={{ flex: 1 }}>Open a subject to check its days, times and rooms.</p>
           <button className="link" type="button" style={{ minHeight: 40, padding: "0 4px", flex: "none" }} onClick={() => set((d) => { d.openSubj = allOpen ? [] : D.map((_, i) => i); })}>{allOpen ? "Collapse all" : `Show all ${total}`}</button></div>
+        {!!S.draftWarnings?.length && <div className="note warn"><ul>{S.draftWarnings.map(warning => <li key={warning}>{warning}</li>)}</ul></div>}
         {D.map((x, si) => {
           const open = S.openSubj.includes(si), rooms = [...new Set(x.m.map((m) => m[3]))], editedHere = S.lastEdit && +S.lastEdit.key.split("-")[0] === si;
           return (
@@ -241,22 +275,24 @@ export function Review() {
                 if (editKey === key) return (
                   <form key={key} className="card stack gap-12" style={{ padding: 14, background: "var(--cream)", borderColor: "var(--navy-2)" }} onSubmit={(e) => saveEdit(e, si, mi)}>
                     <p className="h3">Edit {x.code} · {day(m[0])}</p>
+                    <label className="stack gap-8 label">Day<select name="day" defaultValue={m[0]}>{[1, 2, 3, 4, 5, 6, 7].map(k => <option key={k} value={k}>{day(k)}</option>)}</select></label>
                     <label className="stack gap-8 label">Room<span className="field"><input name="room" defaultValue={m[3]} autoComplete="off" autoFocus /></span></label>
                     <div className="row" style={{ gap: 10 }}><label className="stack gap-8 label" style={{ flex: 1 }}>Starts<span className="field"><input name="start" defaultValue={m[1]} /></span></label><label className="stack gap-8 label" style={{ flex: 1 }}>Ends<span className="field"><input name="end" defaultValue={m[2]} /></span></label></div>
+                    {editError && <p role="alert" className="note warn">{editError}</p>}
                     <div className="row" style={{ gap: 10 }}><Link className="btn outline sm" style={{ flex: 1 }} to="/scan/review" replace>Cancel</Link><button className="btn primary sm" style={{ flex: 1 }} type="submit">Save meeting</button></div></form>);
                 return (
                   <div key={key} className="stack gap-8">
                     <div className={`meeting${edited ? " edited" : ""}`}><span className="stack" style={{ gap: 2 }}><span className="h3" style={{ fontSize: 15 }}>{day(m[0])}</span><span className="small">{range(m[1], m[2])}</span></span><span className="room-sm">{m[3]}</span>
                       <Link className="icon-btn" to={`/scan/review?edit=${key}`} replace aria-label={`Edit ${x.code} ${day(m[0])}`}><I n="edit" /></Link></div>
-                    {edited && <div className="note ok undo-note" role="status"><I n="check" /><span style={{ flex: 1 }}>Updated {S.lastEdit!.label}.</span><button className="link" style={{ minHeight: 40, padding: "0 4px" }} onClick={() => set((d) => { const [a, b] = d.lastEdit!.key.split("-").map(Number); draftOf(d)[a].m[b] = d.lastEdit!.prev; d.lastEdit = null; })}><I n="undo" /> Undo</button></div>}
+                    {edited && <div className="note ok undo-note" role="status"><I n="check" /><span style={{ flex: 1 }}>Updated {S.lastEdit!.label}.</span><button className="link" style={{ minHeight: 40, padding: "0 4px" }} onClick={() => set((d) => { const [a, b] = d.lastEdit!.key.split("-").map(Number); d.draft![a].m[b] = d.lastEdit!.prev; d.lastEdit = null; })}><I n="undo" /> Undo</button></div>}
                   </div>);
               })}</div>}
             </article>);
         })}
       </div></div>
-      <div className="review-actions"><button className="btn primary wide" onClick={() => { set((d) => { d.saved = d.draft || copySchedule(); d.draft = null; d.lastEdit = null; d.firstTime = false; }); nav("/schedule?view=week&day=1&saved=1"); }}><I n="check" /> Save schedule</button>
-        <div className="row" style={{ gap: 8, justifyContent: "center" }}><Link className="link" to="/scan">Retake photo</Link><span aria-hidden="true" style={{ color: "var(--line-2)" }}>·</span>
-          <button className="link" onClick={() => { const had = !!S.saved; set((d) => { d.draft = null; d.lastEdit = null; d.toast = `<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5h.01"/></svg><span>Scan cancelled. Your schedule didn’t change.</span>`; }); nav(had ? "/schedule" : "/home"); }}>Cancel</button></div></div>
+      <div className="review-actions"><button className="btn primary wide" onClick={() => { leaving.current = true; set((d) => { d.saved = d.draft; d.draft = null; d.draftWarnings = []; d.lastEdit = null; d.firstTime = false; d.moved = null; }); nav(`/schedule?view=week&day=${Math.min(...D.flatMap(subject => subject.m.map(meeting => meeting[0])))}&saved=1`); }}><I n="check" /> Save schedule</button>
+        <div className="row" style={{ gap: 8, justifyContent: "center" }}><Link className="link" to="/scan">Choose another file</Link><span aria-hidden="true" style={{ color: "var(--line-2)" }}>·</span>
+          <button className="link" onClick={() => { const had = !!S.saved; leaving.current = true; set((d) => { d.draft = null; d.draftWarnings = []; d.lastEdit = null; d.toast = `<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5h.01"/></svg><span>Scan cancelled. Your schedule didn’t change.</span>`; }); nav(had ? "/schedule" : "/home"); }}>Cancel</button></div></div>
     </section>
   );
 }
@@ -274,7 +310,7 @@ export function Manual() {
       return;
     }
     set((d) => {
-      d.saved ??= demo ? copySchedule() : [];
+      d.saved ??= [];
       if (subj && room) {
         const [code, ...rest] = subj.split(/\s+(?=[A-Z][a-z])/);
         const meeting: Meeting = [d0, start || "7:00 AM", end || "8:00 AM", room];
@@ -326,12 +362,11 @@ function DayRail({ items, isToday, S, now }: { items: It[]; isToday: boolean; S:
 export function Schedule() {
   const { S, set, demo } = useWF(), [p] = useSearchParams(), nav = useNavigate();
   const { today, now } = useScheduleClock();
-  useEffect(() => { if (demo && !S.saved) set((d) => { d.saved = copySchedule(); d.signed = true; }); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const view = (p.get("view") as "today" | "week") || S.view;
   const requestedDay = Number(p.get("day") || S.weekDay || today);
   const d = Number.isInteger(requestedDay) && requestedDay >= 1 && requestedDay <= 7 ? requestedDay : today;
   useEffect(() => { if (view !== S.view || d !== S.weekDay) set((x) => { x.view = view; x.weekDay = d; }); }, [view, d]); // eslint-disable-line react-hooks/exhaustive-deps
-  const s = S.saved ?? (demo ? copySchedule() : []);
+  const s = S.saved ?? [];
   const showDay = view === "today" ? today : d, isToday = view === "today";
   const items: It[] = []; s.forEach((x, si) => x.m.forEach((m, mi) => { if (m[0] === showDay) items.push({ x, si, mi, m }); }));
   items.sort((a, b) => mins(a.m[1]) - mins(b.m[1]));
@@ -343,7 +378,7 @@ export function Schedule() {
       <div className="scroll" style={{ top: 60 }}><div className="pad stack gap-16" style={{ paddingBottom: 28 }}>
         {demo && p.get("saved") && <div className="note ok" role="status"><I n="check" /><span><b>Schedule saved.</b> {s.length} subjects · {total} weekly meetings.</span></div>}
         <div className="sc-head"><h1 className="h1">My schedule</h1><div className="seg seg-sm" role="tablist"><button role="tab" aria-selected={view === "today"} onClick={() => nav("/schedule?view=today", { replace: true })}>Today</button><button role="tab" aria-selected={view === "week"} onClick={() => nav(`/schedule?view=week&day=${d}`, { replace: true })}>Week</button></div></div>
-        {view === "week" && <div className="wk" role="tablist" aria-label="Week">{[1, 2, 3, 4, 5, 6].map((k) => {
+        {view === "week" && <div className="wk" role="tablist" aria-label="Week">{[1, 2, 3, 4, 5, 6, 7].map((k) => {
           const ms: Meeting[] = []; s.forEach((x) => x.m.forEach((m) => { if (m[0] === k) ms.push(m); }));
           return (
             <button key={k} className={`wk-day${k === d ? " on" : ""}${k === today ? " today" : ""}`} role="tab" aria-selected={k === d} aria-label={`${day(k)}, ${ms.length} classes`} onClick={() => nav(`/schedule?view=week&day=${k}`, { replace: true })}>
@@ -351,9 +386,11 @@ export function Schedule() {
               <span className="wk-n">{ms.length || "–"}</span></button>);
         })}</div>}
         <div className="sc-day"><h2 className="h2">{view === "today" ? `Today · ${day(today)}` : day(d)}</h2><p className="small">{span}</p></div>
-        {items.length ? <DayRail items={items} isToday={isToday} S={S} now={now} />
+        {demo && total === 0 ? <div className="card dashed stack gap-8" style={{ textAlign: "center" }}><p className="h3">Your schedule is empty</p><p className="small">Upload your timetable to add your classes.</p><Link className="btn primary wide" to="/scan"><I n="photo" /> Upload timetable</Link></div>
+          : items.length ? <DayRail items={items} isToday={isToday} S={S} now={now} />
           : <div className="card dashed" style={{ textAlign: "center" }}><p className="h3">No classes on {day(showDay)}</p><p className="small" style={{ marginTop: 4 }}>Pick another day above to see its classes.</p></div>}
-        <Link className="link" to={demo ? "/scan" : "/manual"} style={{ alignSelf: "center" }}>{demo ? "Scan a new timetable" : "Add a class by hand"}</Link>
+        {demo && total > 0 && <Link className="link" to="/scan" style={{ alignSelf: "center" }}>Upload a new timetable</Link>}
+        <Link className="link" to="/manual" style={{ alignSelf: "center" }}>Add a class by hand</Link>
         {!demo && <Link className="link" to="/scan" style={{ alignSelf: "center" }}>Timetable import</Link>}
       </div></div><Tabs on="Schedule" /><Toast /></section>
   );
@@ -362,8 +399,8 @@ export function Schedule() {
 /* ---------- 15–16 one subject, every meeting; tap a meeting to see its room ---------- */
 export function Klass() {
   const { S, demo } = useWF(), { code = "", mi: miS = "0" } = useParams(), [p] = useSearchParams(), nav = useNavigate(), loc = useLocation();
-  const mi = +miS, s: Subject | undefined = (S.saved ?? (demo ? copySchedule() : [])).find((x) => x.code === code) ?? (demo ? W.schedule[1] : undefined);
-  if (!s?.m.length || (!demo && !s.m[mi])) return <Unavailable title="Class details" message="This class meeting is not in your saved schedule." back="/schedule" />;
+  const mi = +miS, s: Subject | undefined = S.saved?.find((x) => x.code === code);
+  if (!s?.m.length || !s.m[mi]) return <Unavailable title="Class details" message="This class meeting is not in your saved schedule." back="/schedule" />;
   const m = s.m[mi] || s.m[0], bid = buildingOf(m[3]), b = bid ? W.places[bid] : null, flash = p.get("flash") === "1";
   const from = (loc.state as { from?: string } | null)?.from;
   return (
@@ -386,7 +423,6 @@ export function Notifications() {
   const { S, set } = useWF();
   useEffect(() => {
     set((d) => {
-      if (!d.saved) d.saved = copySchedule();
       if (!d.notes.length) { const n = reminderNote(d); if (n) { addNote(d, { id: "saved", kind: "info", at: "6:30 AM", title: "Schedule saved", body: "7 subjects", read: true }); addNote(d, n); d.now = W.reminderDemo.at; } }
     });
     return () => set((d) => { d.notes = d.notes.map((n) => ({ ...n, read: true })); });
@@ -420,7 +456,7 @@ function ReminderSwitch() {
 /* ---------- 06C lock screen: how the reminder arrives when the phone is locked ---------- */
 export function Lock() {
   const { S, set } = useWF();
-  useEffect(() => { set((d) => { if (!d.saved) d.saved = copySchedule(); if (!d.notes.some((x) => x.id === "remind")) { const n = reminderNote(d); if (n) addNote(d, n); } d.now = W.reminderDemo.at; }); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { set((d) => { if (!d.notes.some((x) => x.id === "remind")) { const n = reminderNote(d); if (n) addNote(d, n); } d.now = W.reminderDemo.at; }); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const n = S.notes.find((x) => x.id === "remind"), t = fmtMin(W.reminderDemo.at).replace(/ (AM|PM)/, "");
   return (
     <section className="view lock">
