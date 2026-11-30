@@ -4,10 +4,13 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:wvsu_wayfinder/core/config.dart';
 import 'package:wvsu_wayfinder/core/mode.dart';
 import 'package:wvsu_wayfinder/data/faculty_repository.dart';
+import 'package:wvsu_wayfinder/data/schedule_import.dart';
+import 'package:wvsu_wayfinder/screens/import_schedule_screen.dart';
 import 'package:wvsu_wayfinder/wf/app.dart';
 import 'package:wvsu_wayfinder/wf/core.dart';
 import 'package:wvsu_wayfinder/wf/map_catalog.dart';
@@ -114,7 +117,6 @@ void main() {
   for (final (path, message) in [
     ('/signing-in', 'Student sign-in is not available yet.'),
     ('/profile', 'Student profiles are not available yet.'),
-    ('/scan/review', 'Photo and PDF import are not available yet. You can add classes by hand.'),
     ('/lock', 'Class reminders are not available yet.'),
     ('/class/CIT%20213/1', 'This class meeting is not in your saved schedule.'),
     ('/directory/process/activity', 'This process guide is unavailable.'),
@@ -125,6 +127,51 @@ void main() {
       expect(find.text('Demo Mode'), findsNothing);
     });
   }
+
+  testWidgets('Live imports and confirms a timetable in its own schedule', (t) async {
+    ImportScheduleScreen.debugImport = () async => parseScheduleText(
+      'Subject Code | Description | Day | Time | Room | Faculty\n'
+      'CHEM 272 | Biochemistry II | Sunday | 10:00-12:00 | RH 203 | Dr Example',
+    );
+    addTearDown(() => ImportScheduleScreen.debugImport = null);
+    await open(t, '/schedule', mode: AppMode.live);
+    final state = t.widget<WFApp>(find.byType(WFApp)).state;
+    await t.ensureVisible(find.text('Upload timetable'));
+    await t.tap(find.text('Upload timetable'));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const Key('choose-schedule')));
+    await t.pumpAndSettle();
+    expect(state.saved, isNull);
+    expect(find.text('Confirm 1 class'), findsOneWidget);
+    await t.tap(find.byKey(const Key('save-import')));
+    await t.pumpAndSettle();
+    expect(find.text('Your schedule is saved'), findsOneWidget);
+    final course = state.saved!.single;
+    expect(course.code, 'CHEM 272');
+    expect(course.title, 'Biochemistry II');
+    expect(course.m.single.day, 7);
+    expect(course.m.single.professor, 'Dr Example');
+    final roundTrip = Subject.from(course.toJson()).m.single;
+    expect(roundTrip.professor, 'Dr Example');
+    expect(roundTrip.room, 'RH 203');
+    expect(await state.importScheduleClasses(
+      parseScheduleText('Subject Code | Day | Time | Room\nCHEM 272 | Sunday | 10:00-12:00 | RH203').sessions,
+    ), 0);
+    await t.ensureVisible(find.text('View my week'));
+    await t.tap(find.text('View my week'));
+    await t.pumpAndSettle();
+    expect(find.text('My schedule'), findsOneWidget);
+    GoRouter.of(t.element(find.text('My schedule'))).go('/class/CHEM%20272/0');
+    await t.pumpAndSettle();
+    await t.ensureVisible(find.text('Dr Example'));
+    await t.tap(find.text('Dr Example'));
+    await t.pumpAndSettle();
+    await t.enterText(find.widgetWithText(TextField, 'Professor name'), 'Prof Updated');
+    await t.tap(find.text('Save professor'));
+    await t.pumpAndSettle();
+    expect(state.saved!.single.m.single.professor, 'Prof Updated');
+    expect(find.text('Prof Updated'), findsOneWidget);
+  });
 
   testWidgets('redesigned faculty search opens a verified profile and links to its room', (t) async {
     await open(t, '/directory?tab=faculty&q=Instructor', faculty: _VerifiedFaculty(), mode: AppMode.live);

@@ -1,7 +1,6 @@
 /* 00A–04: splash → three intro slides → sign-in → profile setup. Sign-in is simulated (see HANDOFF.md in the prototype). */
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
-import { copySchedule } from "../demo/schedule";
 import { CAMPUS, GoogleG, I, Needle, ROLES, W, YEARS, college, initials, pfBlank, pfLine, pfName, pfSample, useWF, type Profile } from "../core";
 import { esc, toastHtml, useBack } from "../ui/chrome";
 
@@ -26,7 +25,7 @@ export function SigningIn() {
   const nav = useNavigate(), { S, set } = useWF();
   useEffect(() => {
     const t = setTimeout(() => {
-      set((d) => { d.signed = true; if (!d.firstTime) d.saved = d.saved || copySchedule(); d.toast = toastHtml(`Signed in as <b>${W.student.email}</b>`); });
+      set((d) => { d.signed = true; d.toast = toastHtml(`Signed in as <b>${W.student.email}</b>`); });
       nav(S.profile ? "/home" : "/profile", { replace: true });
     }, 1100);
     return () => clearTimeout(t);
@@ -269,8 +268,20 @@ export function ProfileSetup() {
     const errs = pfCheck(cur, edit && step === 3 ? 0 : step);
     if (Object.keys(errs).length) { set((d) => { d.pf = cur; d.pfErr = errs; }); setTimeout(() => (document.querySelector("[aria-invalid=true]") as HTMLElement | null)?.focus(), 0); return; }
     if (step < 3) { set((d) => { d.pf = cur; d.pfErr = null; }); nav(qs2(step + 1)); return; }
-    set((d) => { d.profile = cur; d.pf = null; d.pfErr = null; d.toast = toastHtml(edit ? "Profile saved" : `Welcome, <b>${esc(cur.first)}</b>. Your profile is set up.`); });
-    nav("/home");
+    const newProfile = !edit && !S.profile;
+    set((d) => {
+      d.profile = cur;
+      d.pf = null;
+      d.pfErr = null;
+      if (newProfile && d.saved?.every(subject => subject.row !== undefined)) {
+        // Older demo sign-ins could seed a sample timetable before setup.
+        d.saved = null;
+        d.moved = null;
+        d.notes = [];
+      }
+      d.toast = toastHtml(edit ? "Profile saved" : `Welcome, <b>${esc(cur.first)}</b>. Your profile is set up.`);
+    });
+    nav(newProfile ? "/schedule" : "/home");
   };
   const next = step < 3 ? "Continue" : edit ? "Save changes" : "Finish setup";
   let body;

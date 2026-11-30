@@ -7,9 +7,11 @@ import '../core/mode.dart';
 import 'core.dart';
 import 'directory.dart';
 import 'faculty.dart';
+import 'live/student_timetable.dart';
 import 'map.dart';
 import 'onboarding.dart';
 import 'schedule.dart';
+import 'timetable_import.dart';
 import 'unavailable.dart';
 
 /// Deep links into signed-in screens act signed in, like the prototype.
@@ -18,7 +20,7 @@ Widget _signed(BuildContext c, Widget w) { final s = c.wf; if (s.demo && !s.sign
 GoRouter buildWFRouter(WFState s, {String? initial}) {
   Map<String, String> q(GoRouterState st) => st.uri.queryParameters;
   Widget signIn(Widget screen) => s.demo ? screen : const UnavailableScreen('Student sign-in', 'Student sign-in is not available yet.', back: '/login');
-  Widget scan(BuildContext c, Widget screen) => s.demo ? _signed(c, screen) : const UnavailableScreen('Timetable scanning', 'Photo and PDF import are not available yet. You can add classes by hand.', back: '/manual');
+  Widget scan(BuildContext c, Widget screen) => s.demo ? _signed(c, screen) : const LiveTimetableImport();
   Widget notifications(BuildContext c, Widget screen) => s.demo ? _signed(c, screen) : const UnavailableScreen('Notifications', 'Class reminders are not available yet.');
   return GoRouter(initialLocation: initial ?? (s.signed ? '/home' : '/welcome'), routes: [
     GoRoute(path: '/', redirect: (_, __) => s.signed ? '/home' : '/welcome'),
@@ -60,17 +62,17 @@ class WFApp extends StatefulWidget {
   const WFApp({super.key, required this.state, this.initial, this.localPreview = false});
   final WFState state; final String? initial; final bool localPreview;
   /// Loads the design data and the saved state, then runs the app.
-  static Future<Widget> boot({String? initial, bool persist = true, bool localPreview = false, AppMode mode = appMode}) async {
+  static Future<Widget> boot({String? initial, bool persist = true, bool localPreview = false, AppMode mode = appMode, StudentTimetable? timetable}) async {
     final data = await WFData.load();
     final prefs = persist ? await SharedPreferences.getInstance() : null;
-    return WFApp(state: WFState(data, prefs: prefs, mode: mode), initial: initial, localPreview: localPreview);
+    return WFApp(state: WFState(data, prefs: prefs, mode: mode, timetable: mode == AppMode.live ? timetable : null), initial: initial, localPreview: localPreview);
   }
   @override State<WFApp> createState() => _WFAppState();
 }
 class _WFAppState extends State<WFApp> {
   late final router = buildWFRouter(widget.state, initial: widget.initial);
-  @override void initState() { super.initState(); registerAsk(); }
-  @override void dispose() { router.dispose(); super.dispose(); }
+  @override void initState() { super.initState(); registerAsk(); widget.state.startScheduleSync(); }
+  @override void dispose() { widget.state.stopScheduleSync(); router.dispose(); super.dispose(); }
   @override
   Widget build(BuildContext context) => WF(state: widget.state, child: MaterialApp.router(
         title: 'WayFinder — WVSU', debugShowCheckedModeBanner: false, theme: wfTheme(), routerConfig: router,

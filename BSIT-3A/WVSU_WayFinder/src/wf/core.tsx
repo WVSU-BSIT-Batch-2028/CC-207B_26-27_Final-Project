@@ -57,7 +57,7 @@ export interface Note { id: string; kind: "class" | "info"; at: string; title: s
 export interface Profile { role: string; first: string; mi: string; last: string; id: string; college: string; program: string; year: string; section: string; campus: string; dept: string; office: string; position: string; consent?: boolean }
 export interface Start { kind: "named" | "gps" | "pin"; id?: string; label: string; shape?: string; pt?: number[] }
 export interface State {
-  signed: boolean; firstTime: boolean; saved: Subject[] | null; draft: Subject[] | null;
+  signed: boolean; firstTime: boolean; saved: Subject[] | null; draft: Subject[] | null; draftWarnings?: string[];
   lastEdit: { key: string; prev: Meeting; label: string } | null; openSubj: number[];
   start: Start | null; pinPt: number[] | null; view: "today" | "week"; weekDay: number;
   ask: string[]; profile: Profile | null; pf: Profile | null; pfErr: Record<string, string> | null;
