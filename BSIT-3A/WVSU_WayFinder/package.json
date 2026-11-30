@@ -10,6 +10,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@supabase/supabase-js": "^2.120.0",
     "maplibre-gl": "^6.19.0",
     "pdfjs-dist": "^6.5.438",
     "react": "^19.3.1",

@@ -1,3 +1,5 @@
+import { ReminderSwitch } from "./Schedule";
+import { studentClient, needsSetup } from "../live/account";
 /* 00A–04: splash → three intro slides → sign-in → profile setup. Sign-in is simulated (see HANDOFF.md in the prototype). */
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
@@ -149,6 +151,8 @@ function Hero({ play }: { play: boolean }) {
 }
 export function Login({ google = false }: { google?: boolean }) {
   const [p] = useSearchParams(), nav = useNavigate(), { S, set, demo } = useWF();
+  const [authError, setAuthError] = useState("");
+  useEffect(() => { if (!demo && S.signed) nav(needsSetup(S.profile) ? "/profile" : "/home", {replace:true}); }, [demo,S.signed,S.profile,nav]);
   const [play] = useState(() => !S.introPlayed || !!p.get("replay"));
   useEffect(() => { if (!S.introPlayed) set((d) => { d.introPlayed = true; }); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (!google) return; const t = setTimeout(() => nav("/signing-in", { replace: true }), 1600); return () => clearTimeout(t); }, [google, nav]);
@@ -158,13 +162,18 @@ export function Login({ google = false }: { google?: boolean }) {
       <div className="lg-sheet">
         {demo && p.get("out") && <p className="lg-out" role="status"><I n="check" /><span>You’re logged out.</span></p>}
         <h2 className="lg-title">Find your next class.</h2>
-        <p className="lg-body">{demo ? <>Use your <b>@wvsu.edu.ph</b> account to see your schedule and find your room.</> : "Student sign-in is not available yet."}</p>
+        <p className="lg-body">{demo ? <>Use your <b>@wvsu.edu.ph</b> account to see your schedule and find your room.</> : "Sign in with Google to sync your timetable. New users complete their profile after signing in."}</p>
         <div className="lg-actions">
-          {demo ? <button className="btn google wide" type="button" onClick={() => nav("/google")}><span className="g"><GoogleG /></span><span className="lbl">Continue with Google</span><span className="btn-spin" aria-hidden="true" /></button>
-            : <Link className="btn primary wide" to="/home">Continue as guest</Link>}
+          <button className="btn google wide" type="button" onClick={async () => {
+            if(demo){nav('/google');return;}
+            const c=studentClient(); if(!c){setAuthError('Live sign-in is not configured.');return;}
+            const {error}=await c.auth.signInWithOAuth({provider:'google',options:{redirectTo:window.location.origin+'/login',queryParams:{prompt:'select_account'}}});
+            if(error)setAuthError('Could not open Google sign-in. Try again.');
+          }}><span className="g"><GoogleG /></span><span className="lbl">Continue with Google</span></button>
+          {authError && <p role="alert">{authError}</p>}
           {demo && p.get("state") === "cancelled" && <p className="lg-err" role="alert"><I n="alert" /><span>Sign-in cancelled. Nothing changed. You can try again.</span></p>}
           <div className="lg-or" aria-hidden="true"><span>or</span></div>
-          <Link className="btn outline wide" to="/map?guest=1"><I n="map" /> Explore campus map</Link>
+          <Link className="btn outline wide" to={demo ? "/map?guest=1" : "/home"}><I n="map" /> {demo ? "Explore campus map" : "Continue as guest"}</Link>
         </div>
         {demo && <p className="lg-fine">Only WVSU Google accounts can sign in. WayFinder never posts to your account.</p>}
       </div>
@@ -219,12 +228,13 @@ function pfCheck(x: Profile, step: number) {
   return e;
 }
 function IdCard({ x }: { x: Profile }) {
+  const account = useWF();
   const c = college(x.college), off = x.office && W.offices[x.office];
   return (
     <div className="idc"><div className="idc-top"><img src="/wf/emblem-white-flat.png" alt="" width={34} height={34} /><span><b>West Visayas State University</b><span>{x.campus || ""}</span></span></div>
       <div className="idc-body"><span className="idc-ph" aria-hidden="true">{initials(x)}</span><div className="idc-who"><span className="idc-role">{ROLES.find((r) => r[0] === x.role)![1]}</span><p className="idc-name">{pfName(x) || "Your name"}</p>
         <p className="idc-line">{pfLine(x) || "Your course and year"}</p>{c ? <p className="idc-col">{c.name}</p> : off ? <p className="idc-col">{W.places[off.place] ? W.places[off.place].name : ""}</p> : null}</div></div>
-      <div className="idc-foot"><span><span className="idc-k">{x.role === "student" ? "Student no." : "Employee no."}</span><b>{x.id || "—"}</b></span><span className="idc-mail">{W.student.email}</span></div></div>
+      <div className="idc-foot"><span><span className="idc-k">{x.role === "student" ? "Student no." : "Employee no."}</span><b>{x.id || "—"}</b></span><span className="idc-mail">{account.demo ? W.student.email : account.email || "No account connected"}</span></div></div>
   );
 }
 
@@ -246,12 +256,12 @@ function Select({ k, label, opts, ph, c }: { k: keyof Profile; label: string; op
   );
 }
 export function ProfileSetup() {
-  const [p] = useSearchParams(), nav = useNavigate(), { S, set } = useWF(), goBack = useBack("/home");
+  const [p] = useSearchParams(), nav = useNavigate(), { S, set, demo, email } = useWF(), goBack = useBack("/home");
   const step = Math.max(1, Math.min(3, +(p.get("step") || 1))), edit = !!p.get("edit");
   useEffect(() => {
-    if (p.get("fill")) set((d) => { d.pf = pfSample(); });
-    else if (edit && !S.pf) set((d) => { d.pf = { ...(d.profile || pfSample()), consent: true }; });
-    else if (!S.pf) set((d) => { d.pf = pfBlank(); });
+    if (demo && p.get("fill")) set((d) => { d.pf = pfSample(); });
+    else if (edit && !S.pf) set((d) => { d.pf = { ...(d.profile || pfBlank()), consent: true }; });
+    else if (!S.pf) set((d) => { d.pf = S.profile || (demo ? pfBlank() : { ...pfBlank(),first:"",last:"",campus:"" }); });
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const x = S.pf || pfBlank(), err = S.pfErr || {}, stu = x.role === "student";
   const qs2 = (n: number) => `/profile?step=${n}${edit ? "&edit=1" : ""}`;
@@ -260,7 +270,7 @@ export function ProfileSetup() {
   const subs = ["Your name came from your Google account. Fix it if it’s wrong.", stu ? "WayFinder uses this to suggest your rooms and your college’s offices." : "WayFinder uses this to point you to your building and offices.", edit ? "This is what WayFinder knows about you." : "Make sure everything is right before you start."];
   const c3 = { x, err, put };
   const inv = (k: string) => (err[k] ? { "aria-invalid": true, "aria-describedby": `err-${k}` } : {});
-  const submit = (e: FormEvent<HTMLFormElement>) => {
+  const submit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const fd = new FormData(e.currentTarget), cur: Profile = { ...x };
     fd.forEach((v, k) => { if (k !== "consent") (cur as any)[k] = String(v); });
@@ -268,6 +278,13 @@ export function ProfileSetup() {
     const errs = pfCheck(cur, edit && step === 3 ? 0 : step);
     if (Object.keys(errs).length) { set((d) => { d.pf = cur; d.pfErr = errs; }); setTimeout(() => (document.querySelector("[aria-invalid=true]") as HTMLElement | null)?.focus(), 0); return; }
     if (step < 3) { set((d) => { d.pf = cur; d.pfErr = null; }); nav(qs2(step + 1)); return; }
+    if (!demo) {
+      const c=studentClient();
+      if(c){ const {data}=await c.auth.getSession(); if(data.session){
+        const {error}=await c.auth.updateUser({data:{wayfinder_profile:cur}});
+        if(error){ set(d=>{d.toast='Could not save your profile. Try again.';});return; }
+      }}
+    }
     const newProfile = !edit && !S.profile;
     set((d) => {
       d.profile = cur;
@@ -290,7 +307,7 @@ export function ProfileSetup() {
     <Input c={c3} k="first" label="First name" autoComplete="given-name" autoCapitalize="words" />
     <div className="pf-row"><Input c={c3} k="mi" label={<>M.I. <span className="pf-opt">(optional)</span></>} maxLength={3} autoComplete="additional-name" aria-label="Middle initial, optional" /><Input c={c3} k="last" label="Last name" autoComplete="family-name" /></div>
     <Input c={c3} k="id" label={stu ? "Student number" : "Employee number"} hint="As printed on your WVSU ID" autoComplete="off" spellCheck={false} placeholder="e.g. 2023M0482" />
-    <div className="pf-f"><span className="label">WVSU email</span><span className="field fake pf-locked"><span className="g-mini"><GoogleG /></span>{W.student.email}</span></div>
+    <div className="pf-f"><span className="label">WVSU email</span><span className="field fake pf-locked"><span className="g-mini"><GoogleG /></span>{demo ? W.student.email : email || "No account connected"}</span></div>
   </>;
   else if (step === 2) {
     const c = college(x.college);
@@ -326,6 +343,7 @@ export function ProfileSetup() {
         {body}
         <div className="pf-actions"><button className="btn primary wide" type="submit">{next}<I n={step < 3 ? "arrow" : "check"} /></button>
           {step === 1 && !edit && <Link className="link" to="/login">Not you? Use another account</Link>}
+          {edit && step === 3 && <ReminderSwitch />}
           {edit && step === 3 && <Link className="btn wide pf-logout" to="/profile?step=3&edit=1&logout=1"><I n="logout" /> Log out</Link>}</div>
       </form></div>
       {logout && <>
@@ -340,10 +358,10 @@ export function ProfileSetup() {
   );
 }
 function LogoutButtons() {
-  const nav = useNavigate(), { reset } = useWF();
+  const nav = useNavigate(), { reset, demo } = useWF();
   return (
     <div className="stack gap-8" style={{ marginTop: 18 }}>
-      <button className="btn wide pf-logout-go" type="button" onClick={() => { reset(); nav("/login?out=1", { replace: true }); }}>Log out</button>
+      <button className="btn wide pf-logout-go" type="button" onClick={async () => { const c=demo ? null : studentClient(); if(c){const {error}=await c.auth.signOut();if(error)return;} reset(); nav("/login?out=1", { replace: true }); }}>Log out</button>
       <Link className="btn outline wide" to="/profile?step=3&edit=1">Cancel</Link>
     </div>
   );

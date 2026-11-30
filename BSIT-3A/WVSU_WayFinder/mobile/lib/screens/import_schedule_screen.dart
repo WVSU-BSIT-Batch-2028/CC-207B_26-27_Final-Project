@@ -378,6 +378,8 @@ class _ImportScheduleScreenState extends State<ImportScheduleScreen> {
       }
       if (!mounted) return;
       setState(() => _savedCount = count);
+    } on ScheduleSaveFailure catch (error) {
+      if (mounted) setState(() => _error = error.message);
     } catch (_) {
       if (mounted) {
         setState(

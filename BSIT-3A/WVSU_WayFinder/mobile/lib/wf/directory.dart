@@ -8,6 +8,7 @@ import 'demo/ask.dart';
 import 'live/ask_sheet.dart';
 import 'unavailable.dart';
 import 'faculty.dart';
+import 'processes.dart';
 import 'map_catalog.dart';
 import 'ui.dart';
 
@@ -55,6 +56,7 @@ Future<void> openUrl(BuildContext context, String url) async {
 class DirectoryScreen extends StatefulWidget { const DirectoryScreen({super.key, this.tab = 'offices', this.q = ''}); final String tab, q; @override State<DirectoryScreen> createState() => _DirState(); }
 class _DirState extends State<DirectoryScreen> {
   late final tc = TextEditingController(text: widget.q);
+  String? processSearch;
   @override
   void dispose() {
     tc.dispose();
@@ -85,7 +87,10 @@ class _DirState extends State<DirectoryScreen> {
         Container(padding: const EdgeInsets.all(14), color: const Color(0xFFFFF8E8), child: const Row(children: [Icon(Ic.list, color: C.navy2), SizedBox(width: 12), Text('Related process', style: T.h3)])),
         for (final e in procHits) Row2(title: e.value['title'] as String, sub: '${d.offices[e.value['office']]['name']} · ${(e.value['steps'] as List).length} steps', to: '/directory/process/${e.key}')]))); }
     }
-    if (tab == 'processes') { final list = processes.where((e) => procMatch(e.value as Map)).toList(); content.addAll(list.isEmpty ? [noResults('process')] : [for (final e in list) Padding(padding: const EdgeInsets.only(bottom: 12), child: _ProcCard(e.key, e.value as Map))]); }
+    if (tab == 'processes') {
+      if (!s.demo) { content.add(LiveProcessList(query: processSearch ?? raw)); }
+      else { final list = processes.where((e) => procMatch(e.value as Map)).toList(); content.addAll(list.isEmpty ? [noResults('process')] : [for (final e in list) Padding(padding: const EdgeInsets.only(bottom: 12), child: _ProcCard(e.key, e.value as Map))]); }
+    }
     if (tab == 'buildings') {
       final rows = d.places.entries.where((e) => q.isEmpty || [e.value['name'], ...(e.value['aka'] as List? ?? [])].join(' ').toLowerCase().contains(q)).toList()
         ..sort((a, b) { final pa = a.value['photo'] != null ? 1 : 0, pb = b.value['photo'] != null ? 1 : 0; if (pa != pb) return pb - pa; final ba = (a.value['blueprints'] as List? ?? []).isNotEmpty ? 1 : 0, bb = (b.value['blueprints'] as List? ?? []).isNotEmpty ? 1 : 0; if (ba != bb) return bb - ba; return (a.value['name'] as String).compareTo(b.value['name'] as String); });
@@ -138,8 +143,8 @@ class _DirState extends State<DirectoryScreen> {
       s.signed ? const LockupBar() : const TopBar(title: 'Directory', backLabel: 'Welcome', back: '/login'),
       Expanded(child: ListView(padding: const EdgeInsets.fromLTRB(20, 0, 20, 110), children: [
         Text('Directory', style: T.h1()), const SizedBox(height: 16),
-        TextField(controller: tc, textInputAction: TextInputAction.search, onSubmitted: (v) => context.replace('/directory?tab=$tab&q=${enc(v)}'),
-          decoration: fieldDeco(tab == 'faculty' ? 'Search by name, title or email' : 'Try “Registrar” or “transcript”', prefix: const Icon(Ic.search, color: C.navy2))),
+        TextField(controller: tc, onChanged: tab == 'processes' ? (value) => setState(() => processSearch = value) : null, textInputAction: TextInputAction.search, onSubmitted: (v) => context.replace('/directory?tab=$tab&q=${enc(v)}'),
+          decoration: fieldDeco(tab == 'processes' ? 'Search guides, documents or requirements' : tab == 'faculty' ? 'Search by name, title or email' : 'Try “Registrar” or “transcript”', prefix: const Icon(Ic.search, color: C.navy2))),
         const SizedBox(height: 16),
         SingleChildScrollView(scrollDirection: Axis.horizontal, child: Row(children: [for (final c in chips) Padding(padding: const EdgeInsets.only(right: 8), child: Semantics(selected: c.$1 == tab, button: true, child: Material(color: c.$1 == tab ? C.navy2 : Colors.white, shape: StadiumBorder(side: c.$1 == tab ? BorderSide.none : const BorderSide(color: C.line2)),
           child: InkWell(customBorder: const StadiumBorder(), onTap: () => context.replace('/directory?tab=${c.$1}${q.isNotEmpty ? '&q=${enc(q)}' : ''}'), child: Container(height: 40, padding: const EdgeInsets.symmetric(horizontal: 16), alignment: Alignment.center,

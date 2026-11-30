@@ -5,16 +5,17 @@ import 'student_timetable.dart';
 
 Future<bool> signInForTimetable(
   BuildContext context,
-  StudentTimetable account,
+  StudentTimetable account, {bool creating = false}
 ) async =>
     await showDialog<bool>(
       context: context,
-      builder: (_) => _AccountDialog(account: account),
+      builder: (_) => _AccountDialog(account: account, creating: creating),
     ) ??
     false;
 
 class _AccountDialog extends StatefulWidget {
-  const _AccountDialog({required this.account});
+  const _AccountDialog({required this.account, this.creating = false});
+  final bool creating;
   final StudentTimetable account;
 
   @override
@@ -25,7 +26,8 @@ class _AccountDialogState extends State<_AccountDialog> {
   final email = TextEditingController();
   final password = TextEditingController();
   final form = GlobalKey<FormState>();
-  bool creating = false, busy = false;
+  late bool creating = widget.creating;
+  bool busy = false;
   String? status;
 
   @override
@@ -72,7 +74,7 @@ class _AccountDialogState extends State<_AccountDialog> {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
-    title: Text(creating ? 'Create your account' : 'Sign in to My Schedule'),
+    title: Text(creating ? 'Create your account' : 'Sign in to WayFinder'),
     content: ConstrainedBox(
       constraints: const BoxConstraints(maxWidth: 400),
       child: SingleChildScrollView(

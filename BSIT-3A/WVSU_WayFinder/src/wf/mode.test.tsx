@@ -1,4 +1,4 @@
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { cleanup, render, screen, within, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -40,8 +40,9 @@ describe("redesigned mode isolation", () => {
     await user.type(screen.getByLabelText("Ends"), "8:00 AM");
     await user.type(screen.getByLabelText("Room"), "QH 1");
     await user.click(screen.getByRole("button", { name: "Save class" }));
-    expect(screen.getByText("BIO 210")).toBeInTheDocument();
+    expect(await screen.findByText("BIO 210")).toBeInTheDocument();
     expect(screen.queryByText("CIT 213")).not.toBeInTheDocument();
+    await waitFor(() => expect(JSON.parse(localStorage.getItem("wf-live-state-v1")!).view).toBe("week"));
     const live = JSON.parse(localStorage.getItem("wf-live-state-v1")!);
     const demo = JSON.parse(localStorage.getItem("wf-demo-state-v1")!);
     expect(live).toMatchObject({ signed: false, view: "week", weekDay: 3, saved: [{ code: "BIO 210" }] });
@@ -90,8 +91,6 @@ describe("redesigned mode isolation", () => {
 
   it.each([
     ["/signing-in", "Student sign-in is not available yet."],
-    ["/profile", "Student profiles are not available yet."],
-    ["/scan/review", /Photo and PDF import are not available yet/],
     ["/lock", "Class reminders are not available yet."],
     ["/ask/answer", "The AI Guide requires a Supabase connection."],
     ["/class/CIT%20213/1", "This class meeting is not in your saved schedule."],

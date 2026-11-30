@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../data/schedule.dart';
@@ -9,8 +10,22 @@ class StudentTimetable {
 
   String? get userId => _client.auth.currentSession?.user.id;
   String? get email => _client.auth.currentSession?.user.email;
+  Map<String, dynamic> get profileDetails =>
+      Map<String, dynamic>.from(_client.auth.currentUser?.userMetadata ?? const {});
+
+  Future<void> saveProfileDetails(Map<String, dynamic> profile) async {
+    if (userId == null) throw StateError('Sign in to save your profile.');
+    await _client.auth.updateUser(UserAttributes(data: {'wayfinder_profile': profile}));
+  }
+
   Stream<String?> get accountChanges =>
       _client.auth.onAuthStateChange.map((event) => event.session?.user.id);
+
+  Future<bool> signInWithGoogle() => _client.auth.signInWithOAuth(
+    OAuthProvider.google,
+    redirectTo: kIsWeb ? '${Uri.base.origin}/' : 'io.wvsu.wayfinder://login-callback',
+    queryParams: {'prompt': 'select_account'},
+  );
 
   Future<void> signIn(String email, String password) async {
     await _client.auth.signInWithPassword(email: email, password: password);
@@ -46,6 +61,7 @@ class StudentTimetable {
     String owner,
     List<ClassSession> meetings, {
     ScheduleDocument? document,
+    bool replace = false,
   }) async {
     _requireAccount(owner);
     String? path;
@@ -72,8 +88,9 @@ class StudentTimetable {
           );
     }
     _requireAccount(owner);
-    return await _client.rpc<int>(
-      'import_student_timetable',
+    try {
+      return await _client.rpc<int>(
+      replace ? 'replace_student_timetable' : 'import_student_timetable',
       params: {
         'expected_user': owner,
         'import_upload': document?.id,
@@ -81,6 +98,22 @@ class StudentTimetable {
         'meetings': meetings.map((meeting) => meeting.toJson()).toList(),
       },
     );
+    } on PostgrestException catch (error) {
+      if (replace && error.code == 'PGRST202') {
+        throw const ScheduleSaveFailure(
+          'Timetable replacement is not available on the server yet. Your current timetable has not changed. Contact the app administrator to enable replacement.',
+        );
+      }
+      rethrow;
+    }
+  }
+
+  Future<void> editClass(String owner, List<String> ids, String meetingId, String subject, String room) async {
+    _requireAccount(owner);
+    await _client.rpc<void>('edit_timetable_class', params: {
+      'expected_user': owner, 'meeting_ids': ids, 'target_meeting': meetingId,
+      'new_subject': subject, 'new_room': room,
+    });
   }
 
   Future<void> setProfessor(

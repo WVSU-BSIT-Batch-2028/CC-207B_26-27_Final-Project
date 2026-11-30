@@ -135,6 +135,29 @@ class _Hero extends StatelessWidget {
 class LoginScreen extends StatefulWidget { const LoginScreen({super.key, this.google = false, this.wrong = false, this.state}); final bool google, wrong; final String? state; @override State<LoginScreen> createState() => _LoginState(); }
 class _LoginState extends State<LoginScreen> {
   Timer? t; late final bool play;
+  bool authBusy = false;
+  String? authError;
+
+  Future<void> authenticate() async {
+    final app = context.wfr;
+    if (app.demo) { context.go('/google'); return; }
+    final account = app.timetable;
+    if (account == null) {
+      setState(() => authError = 'Sign-in is not configured. Restart WayFinder with its live configuration.');
+      return;
+    }
+    setState(() { authBusy = true; authError = null; });
+    try {
+      if (!await account.signInWithGoogle() && mounted) {
+        setState(() => authError = 'Google sign-in could not open. Try again.');
+      }
+    } catch (_) {
+      if (mounted) setState(() => authError = 'Could not sign in. Check your connection and try again.');
+    } finally {
+      if (mounted) setState(() => authBusy = false);
+    }
+  }
+
   @override
   void initState() {
     super.initState(); final s = context.wfr; play = !s.introPlayed && !widget.google && !widget.wrong; if (!s.introPlayed) s.introPlayed = true;
@@ -144,28 +167,32 @@ class _LoginState extends State<LoginScreen> {
   @override
   Widget build(BuildContext context) {
     final d = context.d, demo = context.wf.demo, out = GoRouterState.of(context).uri.queryParameters['out'] != null;
-    final googleBtn = Btn(widget.wrong ? 'Choose another account' : 'Continue with Google', kind: BK.google, wide: true, onTap: () => context.go('/google'),
+    final googleBtn = Btn(widget.wrong ? 'Choose another account' : 'Continue with Google', kind: BK.google, wide: true, onTap: authBusy ? null : authenticate,
         leading: Container(width: 36, height: 36, decoration: const BoxDecoration(color: Colors.white, shape: BoxShape.circle), alignment: Alignment.center, child: const Text('G', style: TextStyle(fontFamily: T.ui, fontWeight: FontWeight.w700, fontSize: 20, color: Color(0xFF4285F4)))));
     final or = Row(children: [const Expanded(child: Divider(color: C.line)), const Padding(padding: EdgeInsets.symmetric(horizontal: 12), child: Text('or', style: TextStyle(fontFamily: T.ui, fontSize: 13, fontWeight: FontWeight.w600, color: C.muted))), const Expanded(child: Divider(color: C.line))]);
     final sheet = Container(width: double.infinity, padding: const EdgeInsets.fromLTRB(24, 30, 24, 18), decoration: const BoxDecoration(color: C.cream, borderRadius: BorderRadius.vertical(top: Radius.circular(28)), boxShadow: [BoxShadow(color: Color(0x59050E28), blurRadius: 30, offset: Offset(0, -12))]),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-        if (demo && out) ...[const Row(children: [Icon(Ic.check, color: C.ok, size: 18), SizedBox(width: 6), Text('You’re logged out.', style: TextStyle(fontFamily: T.ui, fontWeight: FontWeight.w700, color: C.ok))]), const SizedBox(height: 10)],
+        if (out) ...[const Row(children: [Icon(Ic.check, color: C.ok, size: 18), SizedBox(width: 6), Text('You’re logged out.', style: TextStyle(fontFamily: T.ui, fontWeight: FontWeight.w700, color: C.ok))]), const SizedBox(height: 10)],
         if (widget.wrong) ...[const Tag('Not a WVSU account', gold: true, icon: Ic.user), const SizedBox(height: 12)],
         Text(widget.wrong ? 'Use your WVSU account' : 'Find your next class.', style: const TextStyle(fontFamily: T.display, fontWeight: FontWeight.w700, fontSize: 32, height: 1.05, letterSpacing: -.6, color: C.navy)),
         const SizedBox(height: 10),
-        if (!demo) const Text('Student sign-in is not available yet.', style: T.body)
+        if (!demo) const Text('Sign in with Google to save your schedule. First time here? We’ll help you set up your profile.', style: T.body)
         else widget.wrong ? rich('**${d.wf['student']['personal']}** is a personal Google account. WayFinder works with your **@wvsu.edu.ph** account.') : rich('Use your **@wvsu.edu.ph** account to see your schedule and find your room.'),
         const SizedBox(height: 22),
-        if (demo) googleBtn else const Btn('Continue as guest', wide: true, to: '/home'),
+        googleBtn,
+        if (!demo) ...[
+          if (authBusy) const LinearProgressIndicator(),
+          if (authError != null) Padding(padding: const EdgeInsets.only(top: 8), child: Text(authError!, style: const TextStyle(color: C.err))),
+        ],
         if (demo && widget.state == 'cancelled') ...[const SizedBox(height: 8), const Row(crossAxisAlignment: CrossAxisAlignment.start, children: [Icon(Ic.alert, color: C.err, size: 18), SizedBox(width: 8), Expanded(child: Text('Sign-in cancelled. Nothing changed. You can try again.', style: TextStyle(fontFamily: T.ui, fontSize: 14, fontWeight: FontWeight.w600, color: C.err)))])],
         const SizedBox(height: 12), or, const SizedBox(height: 12),
-        Btn('Explore campus map', kind: BK.outline, icon: Ic.map, wide: true, onTap: () => context.go('/map?guest=1')),
+        Btn(demo ? 'Explore campus map' : 'Continue as guest', kind: BK.outline, icon: Ic.map, wide: true, onTap: () => context.go(demo ? '/map?guest=1' : '/home')),
         const SizedBox(height: 14),
         if (widget.wrong) Center(child: LinkBtn('Back to start', onTap: () => context.go('/login')))
         else if (demo) const Center(child: Text('Only WVSU Google accounts can sign in. WayFinder never posts to your account.', textAlign: TextAlign.center, style: TextStyle(fontFamily: T.ui, fontSize: 12.5, height: 1.4, color: C.muted))),
       ]));
     return Scaffold(backgroundColor: C.night, body: Stack(children: [
-      Column(children: [Expanded(child: _Hero(play: play)), Transform.translate(offset: const Offset(0, 0), child: sheet)]),
+      LayoutBuilder(builder: (context, constraints) => SingleChildScrollView(child: Column(children: [SizedBox(height: constraints.maxHeight * .42, child: _Hero(play: play)), sheet]))),
       if (widget.google) ...[
         const Positioned.fill(child: ColoredBox(color: Color(0x6B131728))),
         Positioned(left: 0, right: 0, bottom: 0, child: Container(padding: const EdgeInsets.fromLTRB(20, 10, 20, 24), decoration: const BoxDecoration(color: C.cream, borderRadius: BorderRadius.vertical(top: Radius.circular(26))),
@@ -178,18 +205,30 @@ class _LoginState extends State<LoginScreen> {
 }
 
 /* ---------- 02B–02F profile setup: three short steps ---------- */
+class AccountProfileScreen extends StatelessWidget {
+  const AccountProfileScreen({super.key, required this.step, this.edit = false, this.logout = false});
+  final int step;
+  final bool edit, logout;
+  @override
+  Widget build(BuildContext context) {
+    final state = context.wf;
+    return ProfileScreen(key: ValueKey((state.timetable?.userId, state.profile)), step: step, edit: edit, logout: logout);
+  }
+}
+
 class ProfileScreen extends StatefulWidget { const ProfileScreen({super.key, required this.step, this.edit = false, this.logout = false}); final int step; final bool edit, logout; @override State<ProfileScreen> createState() => _ProfileState(); }
 class _ProfileState extends State<ProfileScreen> {
-  static Profile? draft;
+  late final Profile x;
   Map<String, String> err = {};
+  bool signingOut = false, saving = false;
   late final Map<String, TextEditingController> tc;
-  Profile get x => draft!;
   @override
   void initState() {
     super.initState();
     final s = context.wfr;
-    draft ??= widget.edit ? ((s.profile?.copy() ?? s.me)..consent = true) : s.me.copy();
-    if (x.campus.isEmpty) x.campus = (s.data.wf['campuses'] as List).first as String;
+    s.profileDraft ??= widget.edit ? ((s.profile?.copy() ?? s.me)..consent = true) : s.me.copy();
+    x = s.profileDraft!;
+    if (s.demo && x.campus.isEmpty) x.campus = (s.data.wf['campuses'] as List).first as String;
     tc = {for (final k in ['first', 'mi', 'last', 'id', 'section']) k: TextEditingController(text: (x.toJson()[k] ?? '') as String)};
   }
   void keep() { x.first = tc['first']!.text; x.mi = tc['mi']!.text; x.last = tc['last']!.text; x.id = tc['id']!.text; x.section = tc['section']!.text; }
@@ -208,15 +247,59 @@ class _ProfileState extends State<ProfileScreen> {
     if (step == 3 && !x.consent) e['consent'] = 'Tick the box to agree before you finish.';
     return e;
   }
-  void next() {
+  Future<void> next() async {
+    if (saving) return;
     keep(); final e = check(widget.edit && widget.step == 3 ? 0 : widget.step);
     if (e.isNotEmpty) { setState(() => err = e); return; }
     final q = widget.edit ? '&edit=1' : '';
     if (widget.step < 3) { context.push('/profile?step=${widget.step + 1}$q'); return; }
-    final s = context.wf, p = x; draft = null;
-    s.update(() { s.profile = p; s.toast = widget.edit ? 'Profile saved' : 'Welcome, **${p.first}**. Your profile is set up.'; });
-    context.go('/home');
+    final s = context.wfr, p = x;
+    setState(() => saving = true);
+    try {
+      await s.saveProfile(p);
+      if (!mounted) return;
+      s.showToast(widget.edit ? 'Profile saved' : 'Welcome, **${p.first}**. Your profile is set up.');
+      context.go(widget.edit ? '/settings' : '/home');
+    } catch (_) {
+      if (mounted) {
+        setState(() => saving = false);
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Could not save your profile. Check your connection and try again.')));
+      }
+    }
   }
+
+  @override
+  void dispose() {
+    for (final controller in tc.values) { controller.dispose(); }
+    super.dispose();
+  }
+
+  Future<void> signOut() async {
+    setState(() => signingOut = true);
+    try {
+      await context.wfr.signOut();
+      if (mounted) context.go('/login?out=1');
+    } catch (_) {
+      if (mounted) {
+        setState(() => signingOut = false);
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Could not sign out. Please try again.')));
+      }
+    }
+  }
+
+  Widget detailRow(String label, String value, int step, {String? sub}) => InkWell(
+    onTap: () => context.push('/profile?step=$step${widget.edit ? '&edit=1' : ''}'),
+    child: Padding(padding: const EdgeInsets.all(16), child: Row(children: [
+      Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(label, style: T.label), const SizedBox(height: 6),
+        Text(value.isEmpty ? 'Add your details' : value, style: T.h3),
+        if (sub != null) ...[const SizedBox(height: 6), Text(sub, style: T.small)],
+      ])),
+      const SizedBox(width: 12),
+      const Text('Edit', style: TextStyle(fontFamily: T.ui, fontWeight: FontWeight.w700, fontSize: 15, color: C.navy2)),
+    ])),
+  );
+
   Widget field(String k, String label, {String? hint, String? ph}) => Padding(padding: const EdgeInsets.only(bottom: 16), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text(label, style: T.label), if (hint != null) Text(hint, style: const TextStyle(fontFamily: T.ui, fontSize: 12.5, color: C.muted)), const SizedBox(height: 6),
         TextField(controller: tc[k], decoration: fieldDeco(ph ?? '', error: err[k]), style: const TextStyle(fontFamily: T.ui, fontSize: 16.5, color: C.ink), onChanged: (_) { if (err.containsKey(k)) setState(() => err.remove(k)); })]));
@@ -228,8 +311,8 @@ class _ProfileState extends State<ProfileScreen> {
   Widget build(BuildContext context) {
     final d = context.d, step = widget.step, stu = x.role == 'student', edit = widget.edit;
     final colleges = d.wf['colleges'] as List, col = colleges.where((c) => c['id'] == x.college).firstOrNull;
-    final titles = ['About you', stu ? 'Your course' : x.role == 'faculty' ? 'Where you teach' : 'Where you work', edit ? 'Your profile' : 'Check your details'];
-    final subs = ['Your name came from your Google account. Fix it if it’s wrong.', stu ? 'WayFinder uses this to suggest your rooms and your college’s offices.' : 'WayFinder uses this to point you to your building and offices.', edit ? 'This is what WayFinder knows about you.' : 'Make sure everything is right before you start.'];
+    final titles = ['About you', stu ? 'Your course' : x.role == 'faculty' ? 'Where you teach' : 'Where you work', edit ? 'Settings' : 'Check your details'];
+    final subs = ['Your account details appear here. Add or correct any missing information.', stu ? 'WayFinder uses this to suggest your rooms and your college’s offices.' : 'WayFinder uses this to point you to your building and offices.', edit ? 'This is what WayFinder knows about you.' : 'Make sure everything is right before you start.'];
     final body = <Widget>[];
     if (step == 1) {
       body.addAll([
@@ -240,7 +323,7 @@ class _ProfileState extends State<ProfileScreen> {
         field('id', stu ? 'Student number' : 'Employee number', hint: 'As printed on your WVSU ID', ph: 'e.g. 2023M0482'),
         const Text('WVSU email', style: T.label), const SizedBox(height: 6),
         Container(height: 52, padding: const EdgeInsets.symmetric(horizontal: 16), decoration: BoxDecoration(color: C.sand, borderRadius: BorderRadius.circular(16), border: Border.all(color: C.line2, width: 1.5)),
-            child: Row(children: [const Text('G  ', style: TextStyle(fontWeight: FontWeight.w700, color: Color(0xFF4285F4))), Text(d.wf['student']['email'] as String, style: const TextStyle(fontFamily: T.ui, fontSize: 16, color: C.body))])),
+            child: Row(children: [const Text('G  ', style: TextStyle(fontWeight: FontWeight.w700, color: Color(0xFF4285F4))), Expanded(child: Text(context.wf.email.isEmpty ? 'No account connected' : context.wf.email, overflow: TextOverflow.ellipsis, style: const TextStyle(fontFamily: T.ui, fontSize: 16, color: C.body)))])),
       ]);
     } else if (step == 2) {
       body.addAll([
@@ -259,8 +342,8 @@ class _ProfileState extends State<ProfileScreen> {
       body.addAll([
         _IdCard(x), const SizedBox(height: 16),
         ListBox([
-          Row2(title: '${x.name} · ${x.id}', sub: 'Name and ${stu ? 'student' : 'employee'} number', trailing: const Text('Edit', style: TextStyle(fontWeight: FontWeight.w700, color: C.navy2)), onTap: () => context.push('/profile?step=1${edit ? '&edit=1' : ''}')),
-          Row2(title: x.line, sub: x.campus, trailing: const Text('Edit', style: TextStyle(fontWeight: FontWeight.w700, color: C.navy2)), onTap: () => context.push('/profile?step=2${edit ? '&edit=1' : ''}')),
+          detailRow('Name and ${stu ? 'student' : 'employee'} number', [x.name, x.id].where((v) => v.isNotEmpty).join(' · '), 1),
+          detailRow(stu ? 'Course, year and section' : 'College and campus', x.line, 2, sub: x.campus),
         ]),
         if (!edit) ...[const SizedBox(height: 16), CardBox(border: err['consent'] != null ? C.err : C.line, pad: const EdgeInsets.all(14), onTap: () => setState(() { x.consent = !x.consent; err.remove('consent'); }),
           child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [Checkbox(value: x.consent, activeColor: C.navy2, onChanged: (v) => setState(() { x.consent = v == true; err.remove('consent'); })), const SizedBox(width: 6),
@@ -271,24 +354,29 @@ class _ProfileState extends State<ProfileScreen> {
     final label = step < 3 ? 'Continue' : edit ? 'Save changes' : 'Finish setup';
     return Scaffold(backgroundColor: C.cream, body: SafeArea(child: Stack(children: [Column(children: [
       SizedBox(height: 60, child: Padding(padding: const EdgeInsets.symmetric(horizontal: 14), child: Row(children: [
-        step > 1 || edit ? TextButton.icon(onPressed: () => goBack(context, '/home'), icon: const Icon(Ic.back, color: C.navy2), label: const Text('Back', style: TextStyle(fontFamily: T.ui, fontWeight: FontWeight.w700, color: C.navy2)))
-          : Image.asset('assets/wf/logo-lockup.png', height: 36),
+        step > 1 || edit ? TextButton.icon(onPressed: () { if (edit && step == 3) context.wfr.profileDraft = null; goBack(context, '/home'); }, icon: const Icon(Ic.back, color: C.navy2), label: const Text('Back', style: TextStyle(fontFamily: T.ui, fontWeight: FontWeight.w700, color: C.navy2)))
+          : Flexible(child: Image.asset('assets/wf/logo-lockup.png', height: 36, fit: BoxFit.contain)),
         const Spacer(), if (!edit) Text('Step $step of 3', style: const TextStyle(fontFamily: T.ui, fontWeight: FontWeight.w700, fontSize: 13, color: C.muted))]))),
       if (!edit) Padding(padding: const EdgeInsets.symmetric(horizontal: 20), child: Row(children: [for (var n = 1; n <= 3; n++) Expanded(child: Container(height: 5, margin: const EdgeInsets.symmetric(horizontal: 3), decoration: BoxDecoration(color: n < step ? C.navy2 : n == step ? C.gold : C.line, borderRadius: BorderRadius.circular(3))))])),
       Expanded(child: ListView(padding: const EdgeInsets.fromLTRB(20, 20, 20, 28), children: [
         Text(titles[step - 1], style: T.h1(32)), const SizedBox(height: 6), Text(subs[step - 1], style: T.body), const SizedBox(height: 20),
         ...body, const SizedBox(height: 20),
-        Btn(label, wide: true, icon: step < 3 ? null : Ic.check, onTap: next),
-        if (step == 1 && !edit) Center(child: LinkBtn('Not you? Use another account', onTap: () { draft = null; context.go('/login'); })),
-        if (edit && step == 3) ...[const SizedBox(height: 12), Btn('Log out', kind: BK.danger, icon: Ic.logout, wide: true, onTap: () => context.push('/profile?step=3&edit=1&logout=1'))],
+        Btn(saving ? 'Saving…' : label, wide: true, icon: step < 3 ? null : Ic.check, onTap: saving ? null : next),
+        if (step == 1 && !edit) Center(child: LinkBtn('Not you? Use another account', onTap: () { context.wfr.profileDraft = null; context.go('/login'); })),
+        if (edit && step == 3) ...[
+          const SizedBox(height: 24),
+          const Text('NOTIFICATIONS', style: T.label), const SizedBox(height: 10),
+          const _NotificationSettings(), const SizedBox(height: 20),
+          Btn('Sign out', kind: BK.danger, icon: Ic.logout, wide: true, onTap: () => context.push('/profile?step=3&edit=1&logout=1')),
+        ],
       ])),
     ]),
       if (widget.logout) ...[
-        Positioned.fill(child: GestureDetector(onTap: () => context.pop(), child: const ColoredBox(color: Color(0x6B131728)))),
+        Positioned.fill(child: GestureDetector(onTap: signingOut ? null : () => context.pop(), child: const ColoredBox(color: Color(0x6B131728)))),
         Positioned(left: 0, right: 0, bottom: 0, child: Container(padding: const EdgeInsets.fromLTRB(20, 10, 20, 24), decoration: const BoxDecoration(color: C.cream, borderRadius: BorderRadius.vertical(top: Radius.circular(26))),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [const Grab(), const Text('Log out of WayFinder?', style: T.h2), const SizedBox(height: 6), const Text('Sign back in with your WVSU Google account.', style: T.body), const SizedBox(height: 18),
-            Btn('Log out', kind: BK.danger, wide: true, onTap: () { draft = null; context.wf.reset(); context.go('/login?out=1'); }), const SizedBox(height: 8),
-            Btn('Cancel', kind: BK.outline, wide: true, onTap: () => context.pop())]))),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [const Grab(), const Text('Sign out of WayFinder?', style: T.h2), const SizedBox(height: 6), const Text('Your profile and timetable will be removed from this device. Timetables saved to your account stay in your account.', style: T.body), const SizedBox(height: 18),
+            Btn(signingOut ? 'Signing out…' : 'Sign out', kind: BK.danger, wide: true, onTap: signingOut ? null : signOut), const SizedBox(height: 8),
+            Btn('Cancel', kind: BK.outline, wide: true, onTap: signingOut ? null : () => context.pop())]))),
       ],
     ])));
   }
@@ -302,23 +390,108 @@ class _IdCard extends StatelessWidget {
     return Container(decoration: BoxDecoration(borderRadius: BorderRadius.circular(20), gradient: const LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [C.navy2, C.navy, C.night]),
         border: const Border(bottom: BorderSide(color: C.gold, width: 4)), boxShadow: const [BoxShadow(color: Color(0x66132D6B), blurRadius: 30, offset: Offset(0, 14), spreadRadius: -12)]),
       padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Row(children: [Image.asset('assets/wf/emblem-white-flat.png', width: 30), const SizedBox(width: 10), Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text('West Visayas State University', style: w.copyWith(fontWeight: FontWeight.w700, fontSize: 13)), Text(x.campus, style: w.copyWith(fontSize: 11.5, color: const Color(0xB3FFFFFF)))])]),
+        Row(children: [Image.asset('assets/wf/emblem-white-flat.png', width: 30), const SizedBox(width: 10), Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text('West Visayas State University', style: w.copyWith(fontWeight: FontWeight.w700, fontSize: 13)), Text(x.campus.isEmpty ? 'Campus not provided' : x.campus, style: w.copyWith(fontSize: 11.5, color: const Color(0xB3FFFFFF)))]))]),
         const SizedBox(height: 14),
         Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Container(width: 54, height: 64, alignment: Alignment.center, decoration: BoxDecoration(color: const Color(0x26FFFFFF), borderRadius: BorderRadius.circular(10)), child: Text(x.initials, style: const TextStyle(fontFamily: T.display, fontWeight: FontWeight.w700, fontSize: 22, color: C.gold))),
+          Container(width: 66, height: 78, alignment: Alignment.center, decoration: BoxDecoration(color: const Color(0x26FFFFFF), borderRadius: BorderRadius.circular(10)), child: Text(x.initials, style: const TextStyle(fontFamily: T.display, fontWeight: FontWeight.w700, fontSize: 22, color: C.gold))),
           const SizedBox(width: 12),
           Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Container(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2), decoration: BoxDecoration(color: C.gold, borderRadius: BorderRadius.circular(6)), child: Text(x.role[0].toUpperCase() + x.role.substring(1), style: const TextStyle(fontFamily: T.ui, fontWeight: FontWeight.w800, fontSize: 11, color: C.navy))),
-            const SizedBox(height: 4), Text(x.name.isEmpty ? 'Your name' : x.name, style: const TextStyle(fontFamily: T.display, fontWeight: FontWeight.w700, fontSize: 20, color: Colors.white)),
-            Text(x.line.isEmpty ? 'Your course and year' : x.line, style: w.copyWith(fontWeight: FontWeight.w700, fontSize: 13.5)),
+            const SizedBox(height: 4), Text(x.name.isEmpty ? 'Name not provided' : x.name, style: const TextStyle(fontFamily: T.display, fontWeight: FontWeight.w700, fontSize: 20, color: Colors.white)),
+            Text(x.line.isEmpty ? 'Course not provided' : x.line, style: w.copyWith(fontWeight: FontWeight.w700, fontSize: 13.5)),
             if (col != null) Text(col['name'] as String, style: w.copyWith(fontSize: 12, color: const Color(0xCCFFFFFF))),
           ])),
         ]),
+        const SizedBox(height: 18),
+        const Divider(color: Color(0x33FFFFFF), height: 1),
         const SizedBox(height: 14),
-        Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+        Wrap(spacing: 16, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.end, children: [
           Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(x.role == 'student' ? 'Student no.' : 'Employee no.', style: w.copyWith(fontSize: 11, color: const Color(0xB3FFFFFF))), Text(x.id.isEmpty ? '—' : x.id, style: w.copyWith(fontWeight: FontWeight.w700, fontSize: 16, letterSpacing: 1))]),
-          const Spacer(), Text(context.d.wf['student']['email'] as String, style: w.copyWith(fontSize: 11.5, color: const Color(0xCCFFFFFF))),
+          Text(context.wf.email, style: w.copyWith(fontSize: 11.5, color: const Color(0xCCFFFFFF))),
         ]),
       ]));
+  }
+}
+
+class _NotificationSettings extends StatefulWidget {
+  const _NotificationSettings();
+  @override
+  State<_NotificationSettings> createState() => _NotificationSettingsState();
+}
+
+class _NotificationSettingsState extends State<_NotificationSettings>
+    with WidgetsBindingObserver {
+  bool busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      final app = context.wfr;
+      app.notifications.sync(app.notificationClasses);
+    }
+  }
+
+  Future<void> change(bool enabled) async {
+    setState(() => busy = true);
+    final app = context.wfr;
+    try {
+      if (enabled) {
+        await app.enableNotifications();
+      } else {
+        await app.disableNotifications();
+      }
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final app = context.wf;
+    return ListenableBuilder(listenable: app.notifications, builder: (context, _) {
+      final service = app.notifications;
+      final enabled = app.notificationsWanted && service.enabled;
+      return CardBox(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: C.blueSoft, borderRadius: BorderRadius.circular(12)),
+            child: const Icon(Ic.bell, color: C.navy2)),
+          const SizedBox(width: 12),
+          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const Text('Class reminders', style: T.h3), const SizedBox(height: 3),
+            Text(enabled ? 'Notifications enabled' : '15 minutes before each class', style: T.small),
+          ])),
+        ]),
+        const SizedBox(height: 12),
+        Text(service.supported
+          ? service.error ?? (enabled ? service.statusText : 'Get a reminder with your room and class details, even when WayFinder is closed.')
+          : 'Phone notifications are available on Android and iOS. Open WayFinder on your phone to enable them.', style: T.small),
+        const SizedBox(height: 14),
+        Btn(busy ? 'Updating…' : enabled ? 'Turn off notifications' : 'Enable notifications',
+          icon: enabled ? Icons.notifications_off_outlined : Icons.notifications_active_outlined,
+          kind: enabled ? BK.outline : BK.primary, wide: true,
+          onTap: busy ? null : () async {
+            if (!service.supported) {
+              ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Open WayFinder on Android or iOS to enable phone notifications.')));
+              return;
+            }
+            await change(!enabled);
+            if (context.mounted && !enabled && !service.enabled) {
+              ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(service.statusText)));
+            }
+          }),
+      ]));
+    });
   }
 }

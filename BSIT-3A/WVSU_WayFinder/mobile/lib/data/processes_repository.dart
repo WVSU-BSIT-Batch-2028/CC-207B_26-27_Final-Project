@@ -15,8 +15,9 @@ class ProcessStep {
 }
 
 class ProcessGuide {
-  const ProcessGuide({required this.id, required this.name, this.summary, this.beforeYouStart, required this.documents, required this.notes, required this.steps, required this.isDemo});
+  const ProcessGuide({required this.id, required this.name, this.summary, this.beforeYouStart, required this.documents, required this.notes, required this.steps, required this.isDemo, this.source, this.verifiedAt});
   final String id, name;
+  final String? source, verifiedAt;
   final String? summary, beforeYouStart;
   final List<String> documents, notes;
   final List<ProcessStep> steps;
@@ -43,6 +44,7 @@ ProcessGuide _parse(Map<String, dynamic> j, {required bool demo}) {
     notes: [for (final r in reqs) if (r['kind'] == 'note') r['text'] as String],
     steps: [for (final s in steps) ProcessStep(s['position'] as int, (demo ? s['officePlaceId'] : s['office_place_id']) as String?, s['title'] as String, s['action'] as String)],
     isDemo: demo,
+    source: j['source'] as String?, verifiedAt: j['verified_at'] as String?,
   );
 }
 
@@ -50,26 +52,31 @@ class LiveProcessesRepository implements ProcessesRepository {
   LiveProcessesRepository(this.config, {http.Client? client}) : _client = client ?? http.Client();
   final AppConfig config;
   final http.Client _client;
-  static const _select = 'select=id,name,summary,before_you_start,process_requirements(position,kind,text),process_steps(position,office_place_id,title,action)';
+  static const _select = 'select=id,name,summary,before_you_start,source,verified_at,process_requirements(position,kind,text),process_steps(position,office_place_id,title,action)';
   @override
   bool get isDemo => false;
 
   Future<List<ProcessGuide>> _get(String filter) async {
-    final http.Response res;
-    try {
-      res = await _client.get(Uri.parse('${config.restBase}/processes?$_select&is_published=eq.true&status=eq.verified$filter&order=name.asc'),
-          headers: {'apikey': config.supabasePublishableKey, 'Accept': 'application/json'});
-    } catch (_) {
-      throw PlacesException('network error');
+    final guides = <ProcessGuide>[];
+    for (var offset = 0; ; offset += 500) {
+      final http.Response res;
+      try {
+        res = await _client.get(Uri.parse('${config.restBase}/processes?$_select&is_published=eq.true&status=eq.verified$filter&order=name.asc,id.asc&limit=500&offset=$offset'),
+          headers: {'apikey': config.supabasePublishableKey, 'Accept': 'application/json'}).timeout(const Duration(seconds: 20));
+      } catch (_) { throw PlacesException('network error'); }
+      if (res.statusCode != 200) throw PlacesException('HTTP ${res.statusCode}');
+      final rows = (jsonDecode(res.body) as List).cast<Map<String, dynamic>>();
+      guides.addAll(rows.map((j) => _parse(j, demo: false)));
+      if (rows.length < 500) return guides;
     }
-    if (res.statusCode != 200) throw PlacesException('HTTP ${res.statusCode}');
-    return (jsonDecode(res.body) as List).cast<Map<String, dynamic>>().map((j) => _parse(j, demo: false)).toList();
   }
 
   @override
-  Future<List<ProcessGuide>> list(String query) {
-    final q = query.replaceAll(RegExp(r'[*,()\\]'), ' ').trim();
-    return _get(q.isEmpty ? '' : '&name=ilike.*${Uri.encodeQueryComponent(q)}*');
+  Future<List<ProcessGuide>> list(String query) async {
+    final q = query.trim().toLowerCase();
+    final guides = await _get('');
+    return guides.where((p) => q.isEmpty || [p.name, p.summary, p.beforeYouStart, ...p.documents, ...p.notes,
+      ...p.steps.expand((s) => [s.title, s.action])].join(' ').toLowerCase().contains(q)).toList();
   }
 
   @override

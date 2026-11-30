@@ -45,7 +45,7 @@ class LinkBtn extends StatelessWidget {
   @override
   Widget build(BuildContext context) => TextButton(onPressed: onTap ?? (to != null ? () => context.push(to!) : null),
       style: TextButton.styleFrom(foregroundColor: C.navy2, minimumSize: const Size(44, 44), textStyle: const TextStyle(fontFamily: T.ui, fontWeight: FontWeight.w700, fontSize: 16)),
-      child: Row(mainAxisSize: MainAxisSize.min, children: [if (icon != null) ...[Icon(icon, size: 18), const SizedBox(width: 6)], Text(label)]));
+      child: Row(mainAxisSize: MainAxisSize.min, children: [if (icon != null) ...[Icon(icon, size: 18), const SizedBox(width: 6)], Flexible(child: Text(label, textAlign: TextAlign.center))]));
 }
 class IconBtn extends StatelessWidget {
   const IconBtn(this.icon, {super.key, required this.label, this.onTap, this.color = C.navy2});

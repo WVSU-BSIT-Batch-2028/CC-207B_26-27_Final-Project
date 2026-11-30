@@ -102,9 +102,9 @@ class _HomeState extends State<HomeScreen> {
             const SizedBox(width: 6),
             Semantics(
               button: true,
-              label: me == null ? 'Profile' : 'Your profile, ${me.name}',
+              label: me == null ? 'Settings' : 'Settings, ${me.name}',
               child: GestureDetector(
-                onTap: () => context.push('/profile?step=3&edit=1'),
+                onTap: () => context.push('/settings'),
                 child: Container(
                   width: 40, height: 40, alignment: Alignment.center,
                   decoration: const BoxDecoration(color: C.navy, shape: BoxShape.circle, boxShadow: [BoxShadow(color: Colors.white, spreadRadius: 3), BoxShadow(color: C.gold, spreadRadius: 4.5)]),
@@ -405,19 +405,32 @@ class _ManualState extends State<ManualScreen> {
 }
 
 /* ---------- 12–14 schedule ---------- */
-class ScheduleScreen extends StatelessWidget {
+class ScheduleScreen extends StatefulWidget {
   const ScheduleScreen({super.key, this.view, this.day, this.saved = false});
   final String? view;
   final int? day;
   final bool saved;
 
   @override
+  State<ScheduleScreen> createState() => _ScheduleScreenState();
+}
+
+class _ScheduleScreenState extends State<ScheduleScreen> {
+  Timer? _clock;
+  @override
+  void initState() {
+    super.initState();
+    if (!context.wfr.demo) _clock = Timer.periodic(const Duration(seconds: 30), (_) { if (mounted) setState(() {}); });
+  }
+  @override
+  void dispose() { _clock?.cancel(); super.dispose(); }
+  @override
   Widget build(BuildContext context) {
     final state = context.wf;
     final data = state.data;
     if (state.demo) state.saved ??= state.copySchedule();
-    final week = (view ?? state.view) == 'week';
-    final selectedDay = (day ?? state.weekDay).clamp(1, 7);
+    final week = (widget.view ?? state.view) == 'week';
+    final selectedDay = (widget.day ?? state.weekDay).clamp(1, 7);
     state.view = week ? 'week' : 'today';
     state.weekDay = selectedDay;
     final showDay = week ? selectedDay : state.todayDay;
@@ -430,52 +443,29 @@ class ScheduleScreen extends StatelessWidget {
     final total = schedule.fold<int>(0, (count, subject) => count + subject.m.length);
     final account = state.timetable;
     final showTimeline = state.demo || total > 0;
+    final includeSunday = selectedDay == 7 || schedule.any((s) => s.m.any((m) => m.day == 7));
+    final lastEnd = items.isEmpty ? 0 : items.map((it) => mins(it.m.end)).reduce((a, b) => a > b ? a : b);
+    final summary = items.isEmpty ? 'No classes scheduled' : '${items.length} ${items.length == 1 ? 'class' : 'classes'}, ${items.first.m.start} to ${fmtMin(lastEnd)}';
+    final switcher = Seg(const ['Today', 'Week'], small: true, selected: week ? 1 : 0,
+      onTap: (index) => context.go(index == 0 ? '/schedule?view=today' : '/schedule?view=week&day=$selectedDay'));
     return Screen(
       tab: Tab4.schedule,
-      child: Column(children: [
+      child: Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 560), child: Column(children: [
         const LockupBar(),
         Expanded(child: ListView(
           padding: const EdgeInsets.fromLTRB(20, 0, 20, 110),
           children: [
-            Text('My schedule', style: T.h1()),
-            const SizedBox(height: 8),
-            Text(
-              total == 0
-                  ? 'Your timetable is empty'
-                  : '${schedule.length} ${schedule.length == 1 ? 'subject' : 'subjects'} · $total weekly ${total == 1 ? 'meeting' : 'meetings'}',
-              style: T.small,
-            ),
-            const SizedBox(height: 12),
-            if (state.demo && saved)
+            LayoutBuilder(builder: (context, constraints) {
+              final title = Text('My schedule', style: T.h1(30));
+              if (constraints.maxWidth < 340 || MediaQuery.textScalerOf(context).scale(1) > 1.1) {
+                return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [title, const SizedBox(height: 12), switcher]);
+              }
+              return Row(children: [Expanded(child: title), const SizedBox(width: 10), switcher]);
+            }),
+            const SizedBox(height: 20),
+            if (state.demo && widget.saved)
               const NoteBox(Text('Schedule saved.'), kind: NK.ok, icon: Ic.check),
             if (!state.demo) ...[
-              if (account != null)
-                Row(children: [
-                  Expanded(child: Text(
-                    account.email ?? 'Sign in to save and access your timetable on other devices.',
-                    style: T.small,
-                    overflow: TextOverflow.ellipsis,
-                    maxLines: 2,
-                  )),
-                  TextButton(
-                    onPressed: () async {
-                      if (account.userId == null) {
-                        await signInForTimetable(context, account);
-                      } else {
-                        try {
-                          await account.signOut();
-                        } catch (_) {
-                          if (context.mounted) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(content: Text('Couldn’t sign out. Try again.')),
-                            );
-                          }
-                        }
-                      }
-                    },
-                    child: Text(account.userId == null ? 'Sign in' : 'Sign out'),
-                  ),
-                ]),
               if (state.scheduleLoading) const LinearProgressIndicator(),
               if (state.scheduleError case final message?) ...[
                 NoteBox(Text(message), kind: NK.warn),
@@ -486,24 +476,13 @@ class ScheduleScreen extends StatelessWidget {
                   padding: EdgeInsets.only(bottom: 10),
                   child: Text('Upload a PDF or image to add your classes.', style: T.body),
                 ),
-              const Btn('Upload timetable', icon: Ic.photo, wide: true, to: '/scan'),
-              const Center(child: LinkBtn('Add a class by hand', to: '/manual')),
-              const SizedBox(height: 16),
             ],
             if (showTimeline) ...[
-              Seg(
-                const ['Today', 'Week'],
-                small: true,
-                selected: week ? 1 : 0,
-                onTap: (index) => context.go(index == 0
-                    ? '/schedule?view=today' : '/schedule?view=week&day=$selectedDay'),
-              ),
-              const SizedBox(height: 12),
               if (week) ...[
                 Row(children: [
-                  for (var k = 1; k <= 7; k++)
+                  for (var k = 1; k <= (includeSunday ? 7 : 6); k++)
                     Expanded(child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 2),
+                      padding: EdgeInsets.only(right: k == (includeSunday ? 7 : 6) ? 0 : 6),
                       child: _WeekDay(k, on: k == selectedDay, ms: [
                         for (final subject in schedule)
                           ...subject.m.where((meeting) => meeting.day == k),
@@ -513,7 +492,13 @@ class ScheduleScreen extends StatelessWidget {
                 const SizedBox(height: 16),
               ],
               Text(week ? data.day(showDay) : 'Today · ${data.day(showDay)}', style: T.h2),
-              const SizedBox(height: 8),
+              const SizedBox(height: 5),
+              Text(summary, style: T.body),
+              const SizedBox(height: 20),
+              if (items.indexed.any((entry) => items.take(entry.$1).any((other) => mins(other.m.end) > mins(entry.$2.m.start)))) ...[
+                const NoteBox(Text('Some classes overlap. Tap a class to check its time and room.'), kind: NK.warn),
+                const SizedBox(height: 12),
+              ],
               if (items.isNotEmpty)
                 _Rail(items: items, isToday: !week)
               else
@@ -523,10 +508,29 @@ class ScheduleScreen extends StatelessWidget {
                   child: const Center(child: Text('No classes scheduled for this day.', style: T.body)),
                 ),
             ],
+            if (!state.demo) ...[
+              const SizedBox(height: 24),
+              if (account != null && account.userId == null)
+                Row(children: [
+                  const Expanded(child: Text(
+                    'Sign in to save and access your timetable on other devices.',
+                    style: T.small,
+                  )),
+                  TextButton(
+                    onPressed: () => signInForTimetable(context, account),
+                    child: const Text('Sign in'),
+                  ),
+                ]),
+              const SizedBox(height: 8),
+              Btn(total == 0 ? 'Upload timetable' : 'Upload additional classes', icon: Ic.photo, wide: true, to: '/scan'),
+              if (total > 0) ...[const SizedBox(height: 8), const Btn('Replace timetable', kind: BK.outline, wide: true, to: '/scan?replace=1')],
+              const Center(child: LinkBtn('Add a class by hand', to: '/manual')),
+              const SizedBox(height: 16),
+            ],
             if (state.demo) const Center(child: LinkBtn('Scan a new timetable', to: '/scan')),
           ],
         )),
-      ]),
+      ]))),
     );
   }
 }
@@ -534,12 +538,14 @@ class _WeekDay extends StatelessWidget {
   const _WeekDay(this.k, {required this.on, required this.ms}); final int k; final bool on; final List<Meeting> ms;
   @override
   Widget build(BuildContext context) {
-    final s = context.wf, d = s.data, today = k == s.todayDay; const s0 = 7 * 60, s1 = 18 * 60;
-    return Semantics(selected: on, button: true, label: '${d.day(k)}, ${ms.length} classes', child: GestureDetector(onTap: () => context.go('/schedule?view=week&day=$k'), child: Container(padding: const EdgeInsets.symmetric(vertical: 8),
+    final s = context.wf, d = s.data, today = k == s.todayDay;
+    final meetings = (s.saved ?? <Subject>[]).expand((subject) => subject.m);
+    final s0 = meetings.fold<int>(420, (a, m) => mins(m.start) < a ? mins(m.start) : a);
+    final s1 = meetings.fold<int>(1080, (a, m) => mins(m.end) > a ? mins(m.end) : a);
+    return Semantics(selected: on, button: true, label: '${d.day(k)}, ${ms.length} classes', child: GestureDetector(onTap: () => context.go('/schedule?view=week&day=$k'), child: Container(padding: const EdgeInsets.symmetric(vertical: 10),
       decoration: BoxDecoration(color: on ? C.navy2 : Colors.white, borderRadius: BorderRadius.circular(16), border: on ? null : Border.all(color: C.line)),
       child: Column(children: [Text(d.day(k).substring(0, 3), style: TextStyle(fontFamily: T.ui, fontWeight: FontWeight.w700, fontSize: 13.5, color: on ? Colors.white : C.ink)),
-        if (today) Container(width: 5, height: 5, margin: const EdgeInsets.only(top: 2), decoration: const BoxDecoration(color: C.gold, shape: BoxShape.circle)),
-        const SizedBox(height: 6),
+        SizedBox(height: 8, child: today ? Center(child: Container(width: 4, height: 4, decoration: const BoxDecoration(color: C.gold, shape: BoxShape.circle))) : null),
         Container(width: 14, height: 64, decoration: BoxDecoration(color: on ? const Color(0x2EFFFFFF) : C.sand, borderRadius: BorderRadius.circular(7)), clipBehavior: Clip.antiAlias,
           child: Stack(children: [for (final m in ms) Positioned(left: 2, right: 2, top: (mins(m.start) - s0) / (s1 - s0) * 64, height: ((mins(m.end) - mins(m.start)) / (s1 - s0) * 64).clamp(3, 64), child: Container(decoration: BoxDecoration(color: on ? C.gold : C.navy2, borderRadius: BorderRadius.circular(3))))])),
         const SizedBox(height: 6), Text(ms.isEmpty ? '–' : '${ms.length}', style: TextStyle(fontFamily: T.ui, fontSize: 12, fontWeight: FontWeight.w700, color: on ? const Color(0xFFD5DEF2) : C.muted))]))));
@@ -550,43 +556,52 @@ class _Rail extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = context.wf, now = s.currentMinutes, first = mins(items.first.m.start), last = items.map((it) => mins(it.m.end)).reduce((a, b) => a > b ? a : b);
-    var previousEnd = 0;
+    // Assign every meeting a column without dropping the reference timeline for overlaps.
+    final laneEnds = <int>[];
+    final lanes = <Item, int>{};
     for (final item in items) {
-      if (mins(item.m.start) < previousEnd) {
-        return Column(children: [
-          const NoteBox(Text('Some classes overlap.'), kind: NK.warn),
-          for (final meeting in items)
-            Card(child: ListTile(
-              title: Text(meeting.x.code),
-              subtitle: Text('${meeting.x.title}\n${range(meeting.m.start, meeting.m.end)}'),
-              trailing: Text(meeting.m.room),
-              onTap: () => context.push('/class/${enc(meeting.x.code)}/${meeting.mi}'),
-            )),
-        ]);
-      }
-      previousEnd = mins(item.m.end);
+      var lane = laneEnds.indexWhere((end) => end <= mins(item.m.start));
+      if (lane < 0) { lane = laneEnds.length; laneEnds.add(0); }
+      laneEnds[lane] = mins(item.m.end);
+      lanes[item] = lane;
     }
-    final s0 = ((isToday && now < first ? now : first) ~/ 60) * 60, s1 = ((last + 59) ~/ 60) * 60; const k = 1.05;
+    final laneCount = laneEnds.length;
+    final start = first < 420 ? first : 420;
+    final s0 = ((isToday && now < start && now >= start - 60 ? now : start) ~/ 60) * 60, s1 = ((last > 1080 ? last : 1080) + 59) ~/ 60 * 60; const k = 1.05;
     double y(int m) => (m - s0) * k;
     final next = isToday ? items.where((it) => mins(it.m.start) > now).firstOrNull : null;
-    return SizedBox(height: (s1 - s0) * k + 8, child: Stack(clipBehavior: Clip.none, children: [
+    return LayoutBuilder(builder: (context, size) => SizedBox(height: (s1 - s0) * k + 8, child: Stack(clipBehavior: Clip.none, children: [
       for (var h = s0; h <= s1; h += 60) Positioned(left: 0, right: 0, top: y(h) - 8, child: Row(children: [SizedBox(width: 52, child: Text('${fmtShort(h)} ${h < 720 ? 'AM' : 'PM'}', style: const TextStyle(fontFamily: T.ui, fontSize: 11.5, fontWeight: FontWeight.w700, color: C.muted))),
         Expanded(child: Container(height: 1, color: C.line))])),
-      for (var i = 1; i < items.length; i++) if (mins(items[i].m.start) - mins(items[i - 1].m.end) >= 30) Builder(builder: (_) { final a = mins(items[i - 1].m.end), b = mins(items[i].m.start), g = b - a;
+      for (var i = 1; i < items.length; i++) if (laneCount == 1 && mins(items[i].m.start) - mins(items[i - 1].m.end) >= 30) Builder(builder: (_) { final a = mins(items[i - 1].m.end), b = mins(items[i].m.start), g = b - a;
         return Positioned(left: 52, right: 0, top: y(a), height: (b - a) * k - 6, child: Container(alignment: Alignment.center, decoration: BoxDecoration(color: const Color(0x1FD5C8AE), borderRadius: BorderRadius.circular(14), border: Border.all(color: C.line, width: 1.5)),
           child: Container(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2), decoration: BoxDecoration(color: C.cream, borderRadius: BorderRadius.circular(8)), child: Text('Free for ${g >= 60 ? '${g ~/ 60} h${g % 60 > 0 ? ' ${g % 60} min' : ''}' : '$g min'}', style: const TextStyle(fontFamily: T.ui, fontSize: 12.5, fontWeight: FontWeight.w700, color: C.muted))))); }),
       for (final it in items) Builder(builder: (_) { final a = mins(it.m.start), b = mins(it.m.end), isNext = it == next, past = isToday && b <= now, onNow = isToday && a <= now && b > now, mv = s.movedNote(it.x.code, it.mi);
-        return Positioned(left: 52, right: 0, top: y(a), height: (b - a) * k - 6, child: Opacity(opacity: past ? .55 : 1, child: Material(borderRadius: BorderRadius.circular(16), clipBehavior: Clip.antiAlias, color: isNext ? C.goldSoft : Colors.white,
-          child: InkWell(onTap: () => context.push('/class/${enc(it.x.code)}/${it.mi}'), child: Container(padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10), decoration: BoxDecoration(borderRadius: BorderRadius.circular(16), border: Border.all(color: isNext ? C.gold : const Color(0x14132D6B), width: isNext ? 1.5 : 1)),
-            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('${it.x.code}${isNext ? ' · next' : onNow ? ' · now' : ''}', style: const TextStyle(fontFamily: T.ui, fontWeight: FontWeight.w700, fontSize: 15.5, color: C.ink)),
-              if (mv != null) Text('Moved from ${mv.from} today', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: C.warn)),
-              Flexible(child: Text(it.x.title, maxLines: b - a < 100 ? 1 : 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontFamily: T.ui, fontSize: 13.5, height: 1.3, color: C.body))),
-              Text(range(it.m.start, it.m.end), style: TextStyle(fontFamily: T.ui, fontSize: 13, fontWeight: FontWeight.w700, color: isNext ? C.warn : C.blue))])),
-              Text(it.m.room, style: T.room(22))])))))); }),
+        return Positioned(left: 52 + lanes[it]! * (size.maxWidth - 52) / laneCount, width: (size.maxWidth - 52) / laneCount - (laneCount > 1 ? 4 : 0), top: y(a), height: ((b - a) * k - 6).clamp(28.0, double.infinity), child: Opacity(opacity: past ? .55 : 1, child: Material(borderRadius: BorderRadius.circular(16), clipBehavior: Clip.antiAlias, color: isNext ? C.goldSoft : Colors.white,
+          child: InkWell(onTap: () => context.push('/class/${enc(it.x.code)}/${it.mi}'), child: Container(padding: EdgeInsets.symmetric(horizontal: laneCount > 1 ? 6 : 12, vertical: b - a < 45 ? 2 : 10), decoration: BoxDecoration(borderRadius: BorderRadius.circular(16), border: Border.all(color: isNext ? C.gold : const Color(0x14132D6B), width: isNext ? 1.5 : 1)),
+            child: LayoutBuilder(builder: (context, constraints) {
+              final compact = constraints.maxHeight < 66 * MediaQuery.textScalerOf(context).scale(1);
+              final narrow = constraints.maxWidth < 140;
+              final code = '${it.x.code}${isNext ? ' · next' : onNow ? ' · now' : ''}';
+              final room = it.m.room.isEmpty ? 'TBA' : it.m.room;
+              return Semantics(button: true, label: '$code, ${it.x.title}, $room, ${range(it.m.start, it.m.end)}', child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                if (narrow) ...[
+                  Text(code, maxLines: 1, overflow: TextOverflow.ellipsis, style: T.h3),
+                  if (!compact) Text(room, maxLines: 1, overflow: TextOverflow.ellipsis, style: T.room(18)),
+                ] else Row(children: [Expanded(child: Text(code, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontFamily: T.ui, fontWeight: FontWeight.w700, fontSize: compact ? 13 : 15.5, color: C.ink))),
+                  const SizedBox(width: 6), ConstrainedBox(constraints: BoxConstraints(maxWidth: constraints.maxWidth * .43), child: Text(room, maxLines: 1, overflow: TextOverflow.ellipsis, textAlign: TextAlign.right, style: T.room(compact ? 16 : 22)))]),
+                if (!compact && !(narrow && constraints.maxHeight < 100)) ...[
+                  if (mv != null) Text('Moved from ${mv.from} today', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: C.warn)),
+                  const SizedBox(height: 3),
+                  Flexible(child: Text(it.x.title, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontFamily: T.ui, fontSize: 13.5, height: 1.3, color: C.body))),
+                  const SizedBox(height: 6),
+                  Text(range(it.m.start, it.m.end), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontFamily: T.ui, fontSize: 13, fontWeight: FontWeight.w700, color: isNext ? C.warn : C.blue)),
+                ],
+              ]));
+            })))))); }),
       if (isToday && now >= s0 && now <= s1) Positioned(left: 42, right: -4, top: y(now) - 1, child: Row(children: [Container(width: 10, height: 10, decoration: const BoxDecoration(color: C.gold, shape: BoxShape.circle)), Expanded(child: Container(height: 2, color: C.goldDeep)),
         Container(padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2), decoration: BoxDecoration(color: C.goldDeep, borderRadius: BorderRadius.circular(8)), child: Text(fmtMin(now), style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: Colors.white)))])),
-    ]));
+    ])));
   }
 }
 
@@ -606,6 +621,8 @@ class ClassScreen extends StatelessWidget {
     return Screen(tab: Tab4.schedule, child: Column(children: [TopBar(title: x.code, backLabel: fromAnswer ? 'Answer' : 'Schedule', back: '/schedule'),
       Expanded(child: ListView(padding: const EdgeInsets.fromLTRB(20, 0, 20, 110), children: [
         Text(x.title, style: T.h1()), const SizedBox(height: 8), Text('${x.code} · ${x.m.length} meetings a week', style: T.small), const SizedBox(height: 16),
+        Btn('Edit class details', kind: BK.outline, icon: Ic.edit, wide: true, onTap: () => showDialog<void>(context: context, builder: (_) => _ClassEditDialog(state: s, subject: x, index: mi))),
+        const SizedBox(height: 16),
         Seg([for (final q in x.m) d.day(q.day)], selected: mi, onTap: (i) => context.replace('/class/${enc(x.code)}/$i?flash=1')), const SizedBox(height: 16),
         Row(children: [tile('TIME', Text(range(m.start, m.end), style: T.h2)), const SizedBox(width: 10), tile('ROOM', Text(m.room.isEmpty ? 'TBA' : m.room, style: T.room()))]),
         if (!s.demo) ...[
@@ -749,4 +766,52 @@ class _LockState extends State<LockScreen> {
       Container(width: 130, height: 5, margin: const EdgeInsets.only(bottom: 10), decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(3))),
     ]))));
   }
+}
+
+class _ClassEditDialog extends StatefulWidget {
+  const _ClassEditDialog({required this.state, required this.subject, required this.index});
+  final WFState state;
+  final Subject subject;
+  final int index;
+  @override
+  State<_ClassEditDialog> createState() => _ClassEditDialogState();
+}
+
+class _ClassEditDialogState extends State<_ClassEditDialog> {
+  late final code = TextEditingController(text: widget.subject.code);
+  late final description = TextEditingController(text: widget.subject.title);
+  late final room = TextEditingController(text: widget.subject.m[widget.index].room);
+  bool saving = false;
+  String? error;
+  @override
+  void dispose() { code.dispose(); description.dispose(); room.dispose(); super.dispose(); }
+  Future<void> save() async {
+    if (!RegExp(r'^[A-Za-z]{2,9}\s*[- ]?\s*\d{1,4}[A-Za-z]?$').hasMatch(code.text.trim()) || description.text.trim().isEmpty) {
+      setState(() => error = 'Enter a class code such as CIT 213 and a description.'); return;
+    }
+    setState(() { saving = true; error = null; });
+    try {
+      await widget.state.editClass(widget.subject, widget.index, code.text, description.text, room.text);
+      if (!mounted) return;
+      final router = GoRouter.of(context);
+      Navigator.pop(context);
+      router.replace('/class/${enc(code.text.trim().toUpperCase().replaceAll(RegExp(r'\s+'), ' '))}/${widget.index}');
+    } catch (_) {
+      if (mounted) setState(() { saving = false; error = 'Could not save. Check your connection and reload your schedule, then try again.'; });
+    }
+  }
+  @override
+  Widget build(BuildContext context) => PopScope(canPop: !saving, child: AlertDialog(
+    title: const Text('Edit class details'),
+    content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+      const Text('Class code and description apply to every meeting of this subject. The room changes for this meeting only.'),
+      const SizedBox(height: 12),
+      TextField(controller: code, enabled: !saving, decoration: const InputDecoration(labelText: 'Class code')),
+      TextField(controller: description, enabled: !saving, decoration: const InputDecoration(labelText: 'Description'), maxLines: 2),
+      TextField(controller: room, enabled: !saving, decoration: const InputDecoration(labelText: 'Room / classroom code', helperText: 'Leave empty if the room is not assigned.')),
+      if (error != null) Text(error!, style: const TextStyle(color: C.err)),
+    ])),
+    actions: [TextButton(onPressed: saving ? null : () => Navigator.pop(context), child: const Text('Cancel')),
+      FilledButton(onPressed: saving ? null : save, child: Text(saving ? 'Saving…' : 'Save changes'))],
+  ));
 }

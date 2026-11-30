@@ -1,4 +1,5 @@
 /* WVSU WayFinder: routes for the redesigned app (design source: ~/Downloads/WayFinder-SVGs). */
+import { needsSetup } from "./wf/live/account";
 import { lazy, Suspense, useEffect, type ReactNode } from "react";
 import { Navigate, Route, Routes, useLocation, useMatch, type Location } from "react-router-dom";
 import { StoreProvider, useWF } from "./wf/core";
@@ -22,13 +23,13 @@ function Signed({ children }: { children: ReactNode }) {
 }
 function Root() {
   const { S } = useWF();
-  return <Navigate to={S.signed ? "/home" : "/welcome"} replace />;
+  return <Navigate to={S.signed ? (needsSetup(S.profile) ? "/profile" : "/home") : "/welcome"} replace />;
 }
 function screenRoutes(demo: boolean) {
   const simulated = (screen: ReactNode, title: string, message: string, back?: string) =>
     demo ? screen : <Unavailable title={title} message={message} back={back} />;
   const signIn = (screen: ReactNode) => simulated(screen, "Student sign-in", "Student sign-in is not available yet.", "/login");
-  const scan = (screen: ReactNode) => simulated(screen, "Timetable scanning", "Photo and PDF import are not available yet. You can add classes by hand.", "/manual");
+  const scan = (screen: ReactNode) => screen;
   const notifications = (screen: ReactNode) => simulated(screen, "Notifications", "Class reminders are not available yet.");
   return (
     <>
@@ -39,9 +40,9 @@ function screenRoutes(demo: boolean) {
       <Route path="/google" element={signIn(<Login google />)} />
       <Route path="/signing-in" element={signIn(<SigningIn />)} />
       <Route path="/wrong-account" element={signIn(<WrongAccount />)} />
-      <Route path="/profile" element={simulated(<Signed><ProfileSetup /></Signed>, "Profile", "Student profiles are not available yet.")} />
+      <Route path="/profile" element={<Signed><ProfileSetup /></Signed>} />
       <Route path="/home" element={<Signed><Home /></Signed>} />
-      <Route path="/notifications" element={notifications(<Signed><Notifications /></Signed>)} />
+      <Route path="/notifications" element={<Signed><Notifications /></Signed>} />
       <Route path="/lock" element={notifications(<Signed><Lock /></Signed>)} />
       <Route path="/scan" element={scan(<Signed><Scan /></Signed>)} />
       <Route path="/scan/reading" element={scan(<Signed><Reading /></Signed>)} />

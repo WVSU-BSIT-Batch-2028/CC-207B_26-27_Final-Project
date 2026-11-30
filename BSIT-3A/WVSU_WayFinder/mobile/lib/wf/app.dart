@@ -7,6 +7,7 @@ import '../core/mode.dart';
 import 'core.dart';
 import 'directory.dart';
 import 'faculty.dart';
+import 'processes.dart';
 import 'live/student_timetable.dart';
 import 'map.dart';
 import 'onboarding.dart';
@@ -22,21 +23,20 @@ GoRouter buildWFRouter(WFState s, {String? initial}) {
   Widget signIn(Widget screen) => s.demo ? screen : const UnavailableScreen('Student sign-in', 'Student sign-in is not available yet.', back: '/login');
   Widget scan(BuildContext c, Widget screen) => s.demo ? _signed(c, screen) : const LiveTimetableImport();
   Widget notifications(BuildContext c, Widget screen) => s.demo ? _signed(c, screen) : const UnavailableScreen('Notifications', 'Class reminders are not available yet.');
-  return GoRouter(initialLocation: initial ?? (s.signed ? '/home' : '/welcome'), routes: [
-    GoRoute(path: '/', redirect: (_, __) => s.signed ? '/home' : '/welcome'),
+  return GoRouter(initialLocation: initial ?? (s.signed ? (s.needsProfileSetup ? '/profile' : '/home') : '/welcome'), routes: [
+    GoRoute(path: '/', redirect: (_, __) => s.signed ? (s.needsProfileSetup ? '/profile' : '/home') : '/welcome'),
     GoRoute(path: '/welcome', builder: (_, __) => const SplashScreen()),
     GoRoute(path: '/intro', builder: (_, __) => const IntroScreen()),
     GoRoute(path: '/login', builder: (_, st) => LoginScreen(state: q(st)['state'])),
-    GoRoute(path: '/google', builder: (_, __) => signIn(const LoginScreen(google: true))),
+    GoRoute(path: '/google', builder: (_, __) => LoginScreen(google: s.demo)),
     GoRoute(path: '/signing-in', builder: (_, __) => signIn(const SplashScreen(signing: true))),
     GoRoute(path: '/wrong-account', builder: (_, __) => signIn(const LoginScreen(wrong: true))),
-    GoRoute(path: '/profile', builder: (c, st) => s.demo
-        ? _signed(c, ProfileScreen(key: ValueKey(st.uri.toString()), step: (int.tryParse(q(st)['step'] ?? '1') ?? 1).clamp(1, 3), edit: q(st)['edit'] != null, logout: q(st)['logout'] != null))
-        : const UnavailableScreen('Profile', 'Student profiles are not available yet.')),
+    GoRoute(path: '/settings', builder: (c, __) => const AccountProfileScreen(step: 3, edit: true)),
+    GoRoute(path: '/profile', builder: (c, st) => AccountProfileScreen(key: ValueKey(st.uri.toString()), step: (int.tryParse(q(st)['step'] ?? '1') ?? 1).clamp(1, 3), edit: q(st)['edit'] != null, logout: q(st)['logout'] != null)),
     GoRoute(path: '/home', builder: (c, st) => _signed(c, HomeScreen(returning: q(st)['returning'] != null, first: q(st)['first'] != null))),
     GoRoute(path: '/notifications', builder: (c, __) => notifications(c, const NotificationsScreen())),
     GoRoute(path: '/lock', builder: (c, __) => notifications(c, const LockScreen())),
-    GoRoute(path: '/scan', builder: (c, __) => scan(c, const ScanScreen())),
+    GoRoute(path: '/scan', builder: (c, st) => s.demo ? _signed(c, const ScanScreen()) : LiveTimetableImport(replace: q(st)['replace'] == '1')),
     GoRoute(path: '/scan/reading', builder: (c, __) => scan(c, const ReadingScreen())),
     GoRoute(path: '/scan/review', builder: (c, __) => scan(c, const ReviewScreen())),
     GoRoute(path: '/manual', builder: (c, __) => _signed(c, const ManualScreen())),
@@ -54,7 +54,7 @@ GoRouter buildWFRouter(WFState s, {String? initial}) {
     GoRoute(path: '/directory/office/:id', builder: (_, st) => OfficeScreen(id: st.pathParameters['id']!)),
     GoRoute(path: '/directory/faculty/:id', builder: (_, st) => FacultyProfileScreen(
       key: ValueKey(st.uri.toString()), id: st.pathParameters['id']!, query: q(st)['q'] ?? '')),
-    GoRoute(path: '/directory/process/:id', builder: (_, st) => ProcessScreen(id: st.pathParameters['id']!, step: int.tryParse(q(st)['step'] ?? '') ?? 0)),
+    GoRoute(path: '/directory/process/:id', builder: (_, st) => s.demo ? ProcessScreen(id: st.pathParameters['id']!, step: int.tryParse(q(st)['step'] ?? '') ?? 0) : LiveProcessScreen(key: ValueKey(st.pathParameters['id']), id: st.pathParameters['id']!)),
   ]);
 }
 
@@ -71,8 +71,20 @@ class WFApp extends StatefulWidget {
 }
 class _WFAppState extends State<WFApp> {
   late final router = buildWFRouter(widget.state, initial: widget.initial);
-  @override void initState() { super.initState(); registerAsk(); widget.state.startScheduleSync(); }
-  @override void dispose() { widget.state.stopScheduleSync(); router.dispose(); super.dispose(); }
+  late bool wasSigned = widget.state.signed;
+  void accountChanged() {
+    final state = widget.state;
+    final newlySignedIn = state.signed && !wasSigned;
+    wasSigned = state.signed;
+    if (!state.demo && newlySignedIn) {
+      final path = router.routeInformationProvider.value.uri.path;
+      if (['/login', '/google', '/welcome', '/intro', '/'].contains(path)) {
+        router.go(state.needsProfileSetup ? '/profile' : '/home');
+      }
+    }
+  }
+  @override void initState() { super.initState(); registerAsk(); widget.state.addListener(accountChanged); widget.state.startScheduleSync(); }
+  @override void dispose() { widget.state.removeListener(accountChanged); widget.state.stopScheduleSync(); router.dispose(); super.dispose(); }
   @override
   Widget build(BuildContext context) => WF(state: widget.state, child: MaterialApp.router(
         title: 'WayFinder — WVSU', debugShowCheckedModeBanner: false, theme: wfTheme(), routerConfig: router,

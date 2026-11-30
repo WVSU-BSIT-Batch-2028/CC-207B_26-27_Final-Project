@@ -2,6 +2,7 @@
    Ported from the clickable prototype (~/Downloads/WayFinder-Prototype/site/app.js), which the
    WayFinder-SVGs design exports were made from. Class names match src/wf/app.css. */
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { studentClient, accountProfile, loadTimetable, mergeTimetables, importClasses } from "./live/account";
 import { WF } from "./data/data";
 import { CAMPUS } from "./data/campus";
 import { WF_BUILDINGS } from "./data/buildings";
@@ -51,13 +52,13 @@ for (const [oid, key] of Object.entries(W.officeRooms || {})) {
 }
 
 /* ---------- types ---------- */
-export type Meeting = [number, string, string, string]; // day (1 = Mon), start, end, room
+export type Meeting = [number, string, string, string, (string | null)?, string?]; // day (1 = Mon), start, end, room
 export interface Subject { code: string; title: string; row?: number; m: Meeting[] }
 export interface Note { id: string; kind: "class" | "info"; at: string; title: string; body: string; map?: string; cls?: string; room?: string; code?: string; time?: string; read: boolean }
 export interface Profile { role: string; first: string; mi: string; last: string; id: string; college: string; program: string; year: string; section: string; campus: string; dept: string; office: string; position: string; consent?: boolean }
 export interface Start { kind: "named" | "gps" | "pin"; id?: string; label: string; shape?: string; pt?: number[] }
 export interface State {
-  signed: boolean; firstTime: boolean; saved: Subject[] | null; draft: Subject[] | null; draftWarnings?: string[];
+  notificationsEnabled?: boolean; signed: boolean; firstTime: boolean; saved: Subject[] | null; draft: Subject[] | null; draftWarnings?: string[];
   lastEdit: { key: string; prev: Meeting; label: string } | null; openSubj: number[];
   start: Start | null; pinPt: number[] | null; view: "today" | "week"; weekDay: number;
   ask: string[]; profile: Profile | null; pf: Profile | null; pfErr: Record<string, string> | null;
@@ -153,7 +154,7 @@ export const GoogleG = () => (
 );
 
 /* ---------- store ---------- */
-interface Ctx { S: State; set: (fn: (d: State) => void) => void; reset: () => void; reduced: boolean; demo: boolean; services: WayFinderServices }
+interface Ctx { email: string; loading: boolean; accountError: string; saveTimetable: (subjects: Subject[], replace?: boolean) => Promise<void>; reloadTimetable: () => Promise<void>; S: State; set: (fn: (d: State) => void) => void; reset: () => void; reduced: boolean; demo: boolean; services: WayFinderServices }
 const StoreCtx = createContext<Ctx | null>(null);
 function load(mode: AppMode): State {
   try {
@@ -173,14 +174,62 @@ export function StoreProvider({ children, mode = appMode }: { children: ReactNod
     const d = structuredClone(ref.current); fn(d); ref.current = d; setS(d);
   }, []);
   const reset = useCallback(() => { ref.current = fresh(mode); setS(ref.current); }, [mode]);
+  const [email, setEmail] = useState(''), [loading, setLoading] = useState(false), [accountError, setAccountError] = useState('');
   useEffect(() => {
     try {
       const { toast: _t, pfErr: _e, start, pinPt: _pin, ...keep } = S;
-      localStorage.setItem(key, JSON.stringify({ ...keep, start: start?.kind === "named" ? start : null }));
+      localStorage.setItem(key, JSON.stringify({ ...keep, ...(mode === "live" && email ? { saved: null, profile: null, draft: null, pf: null, notes: [], signed: false } : {}), start: start?.kind === "named" ? start : null }));
     } catch { /* ignore */ }
-  }, [key, S]);
+  }, [key, S, mode, email]);
+  const owner = useRef<string | null>(null);
+  const reloadTimetable = useCallback(async () => {
+    if (!owner.current) return;
+    const expected = owner.current; setLoading(true); setAccountError('');
+    try { const rows = await loadTimetable(); if(owner.current === expected) set(d => {d.saved=rows;}); }
+    catch { if(owner.current === expected) setAccountError('Could not load your timetable. Try again.'); }
+    finally { if(owner.current === expected) setLoading(false); }
+  }, [set]);
+  useEffect(() => {
+    if(mode === 'demo') return;
+    const c=studentClient(); if(!c)return;
+    let active=true;
+    const apply = (session: import('@supabase/supabase-js').Session | null) => {
+      if(!active)return;
+      const id=session?.user.id || null, changed=owner.current !== id;
+      owner.current=id; setEmail(session?.user.email || '');
+      set(d=>{d.signed=!!id; if(changed){d.saved=null;d.draft=null;d.pf=null;d.notes=[];d.notificationsEnabled=false;} d.profile=session ? accountProfile(session.user.user_metadata) : null;});
+      if(changed && id) void reloadTimetable();
+    };
+    void c.auth.getSession().then(({data})=>apply(data.session));
+    const {data}=c.auth.onAuthStateChange((_event,session)=>{ apply(session); });
+    return ()=>{active=false;data.subscription.unsubscribe();};
+  },[mode,set,reloadTimetable]);
+  const saveTimetable = useCallback(async (subjects: Subject[], replace=false) => {
+    if(!subjects.length)throw new Error('Choose at least one meeting.');
+    if(mode !== 'demo' && owner.current){
+      const expected=owner.current; await importClasses(subjects,replace);
+      if(owner.current!==expected) throw new Error('Your account changed.');
+      await reloadTimetable();
+    } else set(d=>{d.saved=replace ? structuredClone(subjects) : mergeTimetables(d.saved || [],subjects);});
+  },[mode,reloadTimetable,set]);
+  useEffect(()=>{
+    if(mode==='demo'||!S.notificationsEnabled)return;
+    const check=()=>{
+      const time=new Date(new Date().toLocaleString('en-US',{timeZone:'Asia/Manila'}));
+      const today=time.getDay()||7, now=time.getHours()*60+time.getMinutes();
+      for(const subject of ref.current.saved||[]) subject.m.forEach((m,index)=>{
+        const delta=((m[0]-today+7)%7)*1440+mins(m[1])-now;
+        const id=`class:${time.toDateString()}:${subject.code}:${index}`;
+        if(delta<0||delta>15||ref.current.notes.some(n=>n.id===id))return;
+        const title=`${subject.code} in ${delta} minutes`,body=`${subject.title} · ${m[3]||'Room not assigned'}${m[4]?' · '+m[4]:''}`;
+        set(d=>{d.notes.unshift({id,kind:'class',at:fmtMin(now),title,body,read:false,room:m[3],cls:`/class/${enc(subject.code)}/${index}`,map:`/map?q=${enc(m[3])}`});});
+        if(typeof Notification!=='undefined'&&Notification.permission==='granted')new Notification(title,{body});
+      });
+    };
+    check();const timer=setInterval(check,30000);return()=>clearInterval(timer);
+  },[mode,S.notificationsEnabled,set]);
   const reduced = useMemo(() => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches, []);
-  return <StoreCtx.Provider value={{ S, set, reset, reduced, demo: mode === "demo", services: servicesFor(mode) }}>{children}</StoreCtx.Provider>;
+  return <StoreCtx.Provider value={{ S, set, reset, email, loading, accountError, saveTimetable, reloadTimetable, reduced, demo: mode === "demo", services: servicesFor(mode) }}>{children}</StoreCtx.Provider>;
 }
 export function useWF() {
   const c = useContext(StoreCtx); if (!c) throw new Error("useWF outside StoreProvider");

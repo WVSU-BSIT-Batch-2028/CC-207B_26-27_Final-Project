@@ -7,7 +7,8 @@ import 'live/timetable_account_dialog.dart';
 import 'map_catalog.dart';
 
 class LiveTimetableImport extends StatefulWidget {
-  const LiveTimetableImport({super.key});
+  const LiveTimetableImport({super.key, this.replace = false});
+  final bool replace;
 
   @override
   State<LiveTimetableImport> createState() => _LiveTimetableImportState();
@@ -46,7 +47,17 @@ class _LiveTimetableImportState extends State<LiveTimetableImport> {
                 return null;
               }
             }
-            return state.importScheduleClasses(classes, document: document);
+            if (widget.replace) {
+              if (!context.mounted) return null;
+              final confirmed = await showDialog<bool>(context: context, builder: (dialog) => AlertDialog(
+                title: const Text('Replace your timetable?'),
+                content: Text('Replace all current classes with these ${classes.length} reviewed meetings? Your current timetable stays until the new one saves successfully.'),
+                actions: [TextButton(onPressed: () => Navigator.pop(dialog, false), child: const Text('Cancel')),
+                  FilledButton(onPressed: () => Navigator.pop(dialog, true), child: const Text('Replace timetable'))],
+              ));
+              if (confirmed != true) return null;
+            }
+            return state.importScheduleClasses(classes, document: document, replace: widget.replace);
           },
           knowsRoom: (code) =>
               resolveRoom(

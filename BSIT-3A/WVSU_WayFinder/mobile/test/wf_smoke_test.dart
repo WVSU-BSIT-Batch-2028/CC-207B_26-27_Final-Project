@@ -116,7 +116,6 @@ void main() {
 
   for (final (path, message) in [
     ('/signing-in', 'Student sign-in is not available yet.'),
-    ('/profile', 'Student profiles are not available yet.'),
     ('/lock', 'Class reminders are not available yet.'),
     ('/class/CIT%20213/1', 'This class meeting is not in your saved schedule.'),
     ('/directory/process/activity', 'This process guide is unavailable.'),
