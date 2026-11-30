@@ -2,23 +2,159 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:wvsu_wayfinder/core/config.dart';
 import 'package:wvsu_wayfinder/core/mode.dart';
+import 'package:wvsu_wayfinder/data/campus.dart' as campus;
 import 'package:wvsu_wayfinder/data/guide_client.dart';
 import 'package:wvsu_wayfinder/wf/app.dart';
 import 'package:wvsu_wayfinder/wf/core.dart';
 import 'package:wvsu_wayfinder/wf/live/ask_sheet.dart';
+import 'package:wvsu_wayfinder/wf/services.dart';
 
 const _config = AppConfig(supabaseUrl: 'https://wayfinder.example.test', supabasePublishableKey: 'public-test-key');
 const _room = Citation('place', 'room-quezon-hall-f1-qh1', 'QH 1', location: 'Quezon Hall', floor: 1);
+const _navigation = {
+  'version': 1, 'destination': {'kind': 'place', 'id': 'room-quezon-hall-f1-qh1'},
+  'destinationLabel': 'QH 1', 'buildingId': 'bldg-quezon-hall', 'buildingLabel': 'Quezon Hall',
+  'indoorKind': 'room', 'roomCode': 'QH1', 'floor': 1,
+  'origin': {'kind': 'map', 'id': 'main-gate'}, 'originLabel': 'Main Gate',
+  'actions': ['details', 'directions', 'current_location', 'floor_plan', 'change_start'],
+};
 
 void main() {
   late WFData data;
   TestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(() async { data = await WFData.load(); });
+
+  test('decodes navigation actions and rejects arbitrary URLs and map IDs', () {
+    expect(GuideNavigation.read(_navigation)?.actions, contains(NavigationAction.directions));
+    expect(GuideNavigation.read({..._navigation, 'url': 'https://example.test/'}), isNull);
+    expect(GuideNavigation.read({..._navigation, 'origin': {'kind': 'map', 'id': 'invented'}}), isNull);
+    expect(GuideNavigation.read({..._navigation, 'origin': {'kind': 'current', 'lat': 10.713}}), isNull);
+  });
+
+  testWidgets('tapping a Hometel choice sends scoped context and opens compact room directions', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(390, 740));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    const ref = {'kind': 'place', 'id': 'bldg-hometel'};
+    const office = {'kind': 'place', 'id': 'hometel-office'};
+    const context = {'intent': 'location', 'choices': false, 'refs': [{'type': 'place', 'id': 'room-quezon-hall-f1-qh1'}]};
+    const citation = {'type': 'place', 'id': 'room-quezon-hall-f1-qh1', 'label': 'QH 1'};
+    const headers = {'content-type': 'application/json; charset=utf-8'};
+    var calls = 0;
+    String? destination;
+    final client = GuideClient(_config, requireEvidence: true, client: MockClient((request) async {
+      final body = jsonDecode(request.body) as Map;
+      final base = {'evidenceVersion': 1, 'lang': 'en', 'grounded': true, 'context': context, 'citations': [citation]};
+      if (++calls == 1) return http.Response(jsonEncode({
+        ...base, 'answer': 'Which starting location did you mean?\nHometel (Student Center) · Hometel Office',
+        'clarification': {'version': 1, 'target': 'origin', 'destination': _navigation['destination'], 'options': [
+          {'ref': ref, 'label': 'Hometel (Student Center)'}, {'ref': office, 'label': 'Hometel Office'},
+        ]},
+      }), 200, headers: headers);
+      expect(body['q'], '1');
+      expect(body['context']['clarification'], {'target': 'origin', 'destination': _navigation['destination'], 'candidates': [ref, office]});
+      return http.Response(jsonEncode({
+        ...base, 'answer': 'You can check the walk on the map.',
+        'navigation': {..._navigation, 'origin': ref, 'originLabel': 'Hometel (Student Center)'},
+      }), 200, headers: headers);
+    }));
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: LiveAskSheet(
+      data: data, askGuide: client.ask, openPage: (page) => destination = page,
+    ))));
+    await tester.tap(find.text('Where is QH 1?'));
+    await tester.pumpAndSettle();
+    final choice = find.text('Hometel (Student Center)');
+    await tester.ensureVisible(choice);
+    await tester.tap(choice);
+    await tester.pumpAndSettle();
+    expect(find.text('Verified campus record'), findsOneWidget);
+    expect(find.widgetWithText(TextButton, 'View Floor Plan'), findsOneWidget);
+    expect(find.byType(TextField).hitTestable(), findsOneWidget);
+    final open = find.text('Open Navigation');
+    await tester.ensureVisible(open);
+    await tester.tap(open);
+    expect(destination, '/map/route?from=hometel&to=quezon-hall&room=room-quezon-hall-f1-qh1');
+  });
+
+  for (final (action, result) in [
+    ('Open Navigation', 'Follows the red-line map'),
+    ('Change Starting Location', 'Choose a starting point'),
+    ('View Floor Plan', 'is outlined in gold'),
+    ('Use My Location', 'permission'),
+  ]) {
+    testWidgets('the Live Guide opens $action in the existing map flow and retains chat history', (tester) async {
+      await tester.binding.setSurfaceSize(const Size(390, 844));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      const geo = MethodChannel('flutter.baseflow.com/geolocator');
+      final locationCalls = <String>[];
+      final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(geo, (call) async {
+        locationCalls.add(call.method);
+        return call.method == 'isLocationServiceEnabled' ? true : 0;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(geo, null));
+      final state = WFState(data, mode: AppMode.live, liveServices: WayFinderServices(
+        walkingGraph: () async => const campus.CampusPaths([], [], [], []),
+        askGuide: (q, lang, {context}) async => GuideAnswer(
+          'Check the route on the map.', [_room], true, navigation: GuideNavigation.read(_navigation)),
+      ));
+      await tester.pumpWidget(WFApp(state: state, initial: '/directory?q=missing-office'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Ask WayFinder').first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Where is QH 1?'));
+      await tester.pumpAndSettle();
+      expect(find.text('From Main Gate'), findsOneWidget);
+      expect(locationCalls, isEmpty);
+      await tester.ensureVisible(find.text(action));
+      await tester.tap(find.text(action));
+      await tester.pumpAndSettle();
+      expect(find.textContaining(result, findRichText: true), findsWidgets);
+      expect(find.textContaining('QH 1', findRichText: true), findsWidgets);
+      if (action == 'Use My Location') expect(locationCalls, contains('requestPermission'));
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Ask WayFinder').first);
+      await tester.pumpAndSettle();
+      expect(find.text('Check the route on the map.'), findsOneWidget);
+    });
+  }
+
+  for (final (access, expected) in [
+    ('blocked', 'known walkway restrictions'),
+    ('reverse', 'known walkway restrictions'),
+    ('disconnected', 'verified walkways are disconnected'),
+    ('forward', 'Walking route along verified walkways'),
+    ('empty', 'Follows the red-line map'),
+  ]) {
+    testWidgets('Live route honors $access evidence at an explicit preview URL', (tester) async {
+      await tester.binding.setSurfaceSize(const Size(390, 844));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final paths = access == 'empty' ? const campus.CampusPaths([], [], [], []) : campus.CampusPaths(
+        const [
+          campus.Entrance('cict', 'bldg-cict-building', 'Surveyed CICT door', 122.561, 10.713, 'a'),
+          campus.Entrance('qh', 'bldg-quezon-hall', 'Surveyed Quezon Hall door', 122.562, 10.713, 'b'),
+        ],
+        const [campus.WalkNode('a', 122.561, 10.713), campus.WalkNode('b', 122.562, 10.713), campus.WalkNode('other', 122.562, 10.714)],
+        [campus.WalkEdge('edge', 'a', access == 'disconnected' ? 'other' : 'b', 70, access == 'disconnected' ? 'both' : access)],
+        const [],
+      );
+      final state = WFState(data, mode: AppMode.live, liveServices: WayFinderServices(walkingGraph: () async => paths));
+      await tester.pumpWidget(WFApp(state: state, initial: '/map/route?from=cict-building&to=quezon-hall&preview=1'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining(expected), findsOneWidget);
+      if (access == 'forward') expect(find.textContaining('Walkway distance · 70 m'), findsOneWidget);
+      if (access == 'blocked' || access == 'reverse' || access == 'disconnected') {
+        expect(find.text('Preview walk'), findsNothing);
+        expect(find.text('Open route preview'), findsNothing);
+      }
+    });
+  }
 
   test('the Live transport calls the Edge Function using the public key and validates the response', () async {
     final client = GuideClient(_config, requireEvidence: true, client: MockClient((req) async {
@@ -29,6 +165,7 @@ void main() {
       return http.Response(jsonEncode({
         'answer': 'Andana: 1', 'lang': 'hil', 'grounded': true, 'evidenceVersion': 1,
         'citations': [{'type': _room.type, 'id': _room.id, 'label': _room.label, 'location': _room.location, 'floor': _room.floor}],
+        'navigation': _navigation,
         'context': {'intent': 'location', 'choices': false, 'refs': [{'type': _room.type, 'id': _room.id}]},
       }), 200);
     }));
@@ -38,6 +175,8 @@ void main() {
     expect(result.citations.single.location, 'Quezon Hall');
     expect(result.citations.single.floor, 1);
     expect(result.context?['lang'], 'hil');
+    expect(result.navigation?.origin?.id, 'main-gate');
+    expect(result.context?['navigation']['destination']['id'], _room.id);
     expect(guideDestination(result.citations.single, data), '/map/place/quezon-hall?room=room-quezon-hall-f1-qh1');
   });
 

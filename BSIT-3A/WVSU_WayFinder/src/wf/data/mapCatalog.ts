@@ -24,6 +24,11 @@ export function campusPoint([lng, lat]: [number, number]) {
   return [((lng - c) * e - (lat - f) * b) / determinant, ((lat - f) * a - (lng - c) * d) / determinant];
 }
 
+export function geographicPoint([x, y]: number[]) {
+  const [[a, b, c], [d, e, f]] = catalog.projection;
+  return { lng: a * x + b * y + c, lat: d * x + e * y + f };
+}
+
 export function resolveRoom(pl: any, key: string | null) {
   if (!key || !pl?.rooms) return null;
   return pl.rooms[key] ?? pl.rooms[pl.roomAliases?.[normalize(key)]] ?? null;

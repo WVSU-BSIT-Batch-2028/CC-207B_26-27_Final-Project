@@ -1,4 +1,4 @@
-import { isObject, type Evidence, type FallbackReason, type GuideAnswer, type Lang } from "./logic.ts";
+import { displayCampusLabel, isObject, type Evidence, type FallbackReason, type GuideAnswer, type Lang } from "./logic.ts";
 import type { Intent, Match } from "./retrieval.ts";
 
 const copy = {
@@ -81,10 +81,11 @@ function optionsFor(record: Evidence, intent: Intent, lang: Lang): { main: strin
   const phrases = copy[lang];
   const location = [record.parent && phrases.at(record.parent), record.floor !== undefined && phrases.floor(record.floor)].filter(Boolean).join(", ");
   if (record.type === "place") {
-    const listed = phrases.listed(record.label);
+    const label = displayCampusLabel(record.label);
+    const listed = phrases.listed(label);
     return {
-      main: location ? phrases.place(record.label, location) :
-        [intent === "location" ? (record.hasMapLocation ? phrases.mapped(record.label) : `${listed} ${phrases.noLocation}`) : listed],
+      main: location ? phrases.place(label, location) :
+        [intent === "location" ? (record.hasMapLocation ? phrases.mapped(label) : `${listed} ${phrases.noLocation}`) : listed],
       extra: record.roomCode && !record.label.includes(record.roomCode) ? phrases.code(record.roomCode) : undefined,
     };
   }

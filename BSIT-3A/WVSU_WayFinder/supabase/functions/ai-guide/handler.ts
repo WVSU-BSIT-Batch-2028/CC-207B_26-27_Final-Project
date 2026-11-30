@@ -2,6 +2,7 @@ import { databaseAnswer, generatedAnswer, requestContext } from "./answers.ts";
 import { detectLanguage, isLang, isObject, MAX_QUESTION, readContext, type Evidence, type FallbackReason, type GuideAnswer, type Lang } from "./logic.ts";
 import { retrieveTurn, type Match } from "./retrieval.ts";
 import { sourceLoader } from "./sources.ts";
+import { navigationForLocation, navigationTurn } from "./navigation.ts";
 
 export const MODEL = "gemini-3.1-flash-lite";
 const GEMINI_ENDPOINT = `https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent`;
@@ -76,7 +77,11 @@ function windowWait(starts: number[], now: number, window: number, cap: number) 
   return index >= 0 ? Math.max(0, Math.ceil((starts[index] + window - now) / 1000)) : 0;
 }
 
-const answerResponse = (answer: GuideAnswer, retryAfter?: number) => json({ ...answer, evidenceVersion: 1 }, 200, retryAfter);
+function answerResponse({ context, ...answer }: GuideAnswer, retryAfter?: number) {
+  // Stage B clients validate the original context keys strictly.
+  const evidenceContext = context && { intent: context.intent, choices: context.choices, refs: context.refs };
+  return json({ ...answer, context: evidenceContext, evidenceVersion: 1 }, 200, retryAfter);
+}
 
 function allowedCode(value: unknown, codes: Set<string>) {
   return typeof value === "string" && codes.has(value) ? value : null;
@@ -277,20 +282,27 @@ export function createGuideHandler(config: Config, fetcher: typeof fetch = fetch
     const respond = (answer: GuideAnswer, retryAfter?: number) => {
       answerMode = answer.answerMode;
       fallbackReason = answer.fallbackReason;
+      const navigation = match.intent === "location" && answer.citations.length === 1 &&
+        match.disposition !== "clarify" && match.disposition !== "library_clarification"
+        ? navigationForLocation(records, match.records.find((record) => record.id === answer.citations[0].id &&
+          record.type === answer.citations[0].type), previousContext) : undefined;
       const context = readContext({
         intent: match.intent,
         choices: match.disposition === "clarify" || match.disposition === "library_clarification",
         refs: answer.citations.map(({type, id}) => ({type, id})),
       });
-      return answerResponse(context ? { ...answer, context } : answer, retryAfter);
+      return answerResponse({ ...answer, context, navigation }, retryAfter);
     };
+    let records: Evidence[];
+    let previousContext: ReturnType<typeof readContext>;
     try {
       const body = await readBody(req);
       if (!isObject(body) || typeof body.q !== "string") throw new GuideFailure("invalid_question", 400);
       let q = body.q.trim();
       if (!q || q.length > MAX_QUESTION) throw new GuideFailure("invalid_question", 400);
       if (body.lang !== undefined && !isLang(body.lang)) throw new GuideFailure("invalid_language", 400);
-      if (/\b[^\s@]+@[^\s@]+\.[a-z]{2,}\b/i.test(q)) throw new GuideFailure("private_question", 400);
+      if (/\b[^\s@]+@[^\s@]+\.[a-z]{2,}\b/i.test(q) ||
+        /-?\d{1,3}\.\d+\s*[,; /]\s*-?\d{1,3}\.\d+/.test(q)) throw new GuideFailure("private_question", 400);
       const languageRequest = /(?:^|\s|[,;])(?:(?:please )?(?:answer|reply) )?(?:in|sa) (english|filipino|tagalog|hiligaynon|ilonggo)(?: please)?[.!?]*$/i.exec(q);
       const requestedLanguage = languageRequest?.[1].toLowerCase();
       const requestedLang = requestedLanguage === "english" ? "en" :
@@ -298,11 +310,16 @@ export function createGuideHandler(config: Config, fetcher: typeof fetch = fetch
         requestedLanguage ? "hil" : undefined;
       if (languageRequest) q = q.slice(0, languageRequest.index).replace(/[\s,;]+$/, "") || "Repeat that";
       const sourceStart = performance.now();
-      let records: Evidence[];
       try { records = await loadSources(); }
       catch { throw new GuideFailure("sources_unavailable", 503); }
       finally { sourceRetrievalMs = Math.round(performance.now() - sourceStart); }
-      const context = readContext(body.context);
+      const context = previousContext = readContext(body.context);
+      const navAnswer = navigationTurn(records, q, isLang(body.lang) ? body.lang : requestedLang ?? detectLanguage(q, context?.lang), context);
+      if (navAnswer) {
+        outcome = navAnswer.navigation ? "answered" : "clarification";
+        answerMode = navAnswer.answerMode;
+        return answerResponse(navAnswer);
+      }
       match = retrieveTurn(records, q, context);
       const lang = isLang(body.lang) ? body.lang : requestedLang ?? detectLanguage(q, match.contextual ? context?.lang : undefined);
       if (!match.records.length || match.disposition !== "answer") {

@@ -70,20 +70,19 @@ function Screens() {
   const loc = useLocation();
   const { demo } = useWF();
   const ask = /^\/ask(\/answer)?\/?$/.exec(loc.pathname);
-  if (ask) {
-    const back = (loc.state as { back?: string } | null)?.back || "/home";
-    const [pathname, search = ""] = back.split("?");
-    const under: Location = { ...loc, pathname, search: search ? `?${search}` : "", state: null, key: "ask-under" };
-    const underScreen = <Routes location={under}>{screenRoutes(demo)}</Routes>;
-    return demo
-      ? <Signed><AskSheet answer={!!ask[1]} under={underScreen} /></Signed>
-      : <LiveAskSheet back={back} under={underScreen} />;
-  }
+  const back = (loc.state as { back?: string } | null)?.back || "/home";
+  const [pathname, search = ""] = back.split("?");
+  const under: Location = { ...loc, pathname, search: search ? `?${search}` : "", state: null, key: "ask-under" };
+  if (demo && ask) return <Signed><AskSheet answer={!!ask[1]}
+    under={<Routes location={under}>{screenRoutes(demo)}</Routes>} /></Signed>;
   return (
-    <Routes>
-      {screenRoutes(demo)}
-      <Route path="*" element={<Root />} />
-    </Routes>
+    <>
+      <Routes location={ask ? under : undefined}>
+        {screenRoutes(demo)}
+        {!ask && <Route path="*" element={<Root />} />}
+      </Routes>
+      {!demo && <LiveAskSheet back={back} open={Boolean(ask)} />}
+    </>
   );
 }
 

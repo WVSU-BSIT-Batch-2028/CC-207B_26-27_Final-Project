@@ -1,9 +1,10 @@
-import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { MAX_QUESTION, type Citation, type ConversationContext, type Lang, type LanguageChoice } from "../../../supabase/functions/ai-guide/logic";
+import { displayCampusLabel, MAX_QUESTION, type Citation, type ConversationContext, type GuideNavigation, type Lang, type LanguageChoice } from "../../../supabase/functions/ai-guide/logic";
 import { GuideUnavailable, type GuideResult } from "../../lib/guideClient";
 import { I, W, enc, useWF } from "../core";
 import { BUNDLED_ROOMS } from "../data/roomDirectory";
+import { navigationLinks } from "./navigationActions";
 import "./askChat.css";
 
 const suggestions: Record<Lang, string[]> = {
@@ -36,6 +37,42 @@ const sourceKind = {
   process: { icon: "list", label: "University process" },
 };
 const floorLabels = { en: "Floor", tl: "Palapag", hil: "Andana" };
+const navLabels = {
+  en: { details: "View destination details", choose_start: "Choose Starting Location", directions: "Open Navigation",
+    current_location: "Use My Location", floor_plan: "View Floor Plan", change_start: "Change Starting Location",
+    from: "From", current: "Your location", source: "Verified campus record", notice: "Check estimated access on campus." },
+  tl: { details: "Tingnan ang Destinasyon", choose_start: "Pumili ng Panimulang Lugar", directions: "Buksan ang Nabigasyon",
+    current_location: "Gamitin ang Lokasyon Ko", floor_plan: "Tingnan ang Floor Plan", change_start: "Palitan ang Panimulang Lugar",
+    from: "Mula sa", current: "Lokasyon mo", source: "Beripikadong tala ng campus", notice: "Kumpirmahin sa campus ang tinatayang daanan." },
+  hil: { details: "Tan-awa ang Destinasyon", choose_start: "Magpili sang Halinan", directions: "Buksan ang Nabigasyon",
+    current_location: "Gamita ang Akon Lokasyon", floor_plan: "Tan-awa ang Floor Plan", change_start: "Ilisi ang Halinan",
+    from: "Halin sa", current: "Imo lokasyon", source: "Napamatud-an nga rekord sang campus", notice: "Kumpirmaha sa campus ang ginabulubanta nga alagyan." },
+};
+
+function NavigationCard({ navigation, links, lang, source }: {
+  navigation: GuideNavigation; links: ReturnType<typeof navigationLinks>; lang: Lang; source?: Citation;
+}) {
+  const { S } = useWF();
+  const labels = navLabels[lang];
+  const origin = navigation.origin?.kind === "current" ? labels.current :
+    navigation.origin?.kind === "selected" ? S.start?.label : navigation.originLabel;
+  const details = [navigation.buildingLabel !== navigation.destinationLabel && navigation.buildingLabel && displayCampusLabel(navigation.buildingLabel),
+    navigation.roomCode && navigation.roomCode.replaceAll(" ", "") !== navigation.destinationLabel.replaceAll(" ", "") && navigation.roomCode,
+    navigation.floor !== undefined && `${floorLabels[lang]} ${navigation.floor}`].filter(Boolean).join(" · ");
+  const primary = links.find(({ action }) => action === "directions" || action === "choose_start") ?? links[0];
+  return <div className="live-chat-nav" lang={lang === "tl" ? "fil" : lang}>
+    <strong>{displayCampusLabel(navigation.destinationLabel)}</strong>
+    {details && <p className="small">{details}</p>}
+    {origin && <p className="small">{labels.from} {displayCampusLabel(origin)}</p>}
+    <Link className="btn sm primary live-chat-nav-primary" to={primary.to}
+      state={primary.action === "current_location" ? { requestLocation: true } : undefined}>{labels[primary.action]}</Link>
+    <div className="live-chat-nav-actions">{links.filter((link) => link !== primary).map(({ action, to }) =>
+      <Link key={action} className="live-chat-nav-secondary"
+        to={to} state={action === "current_location" ? { requestLocation: true } : undefined}>{labels[action]}</Link>)}</div>
+    <p className="small">{labels.notice}</p>
+    {source && <p className="live-chat-attribution">{labels.source}</p>}
+  </div>;
+}
 
 function SourceCard({ citation, lang }: { citation: Citation; lang: Lang }) {
   const id = useId();
@@ -47,7 +84,7 @@ function SourceCard({ citation, lang }: { citation: Citation; lang: Lang }) {
     <span className="live-chat-source-icon"><I n={icon} /></span>
     <span className="live-chat-source-text">
       <span className="live-chat-source-kind">{label}</span>
-      <strong id={id}>{citation.label}</strong>
+      <strong id={id}>{displayCampusLabel(citation.label)}</strong>
       {details && <span id={`${id}-details`} className="live-chat-source-detail">{details}</span>}
     </span>
     {to && <I n="chev" />}
@@ -58,7 +95,7 @@ function SourceCard({ citation, lang }: { citation: Citation; lang: Lang }) {
 }
 
 function AnswerStatus({ value }: { value: GuideResult }) {
-  const status = !value.grounded ? "Insufficient evidence" : value.answerMode === "ai" ? "AI-assisted answer" :
+  const status = !value.grounded ? value.navigation?.destination.kind === "map" ? "Campus map location" : "Insufficient evidence" : value.answerMode === "ai" ? "AI-assisted answer" :
     value.answerMode === "records" ? (value.fallbackReason ? "AI unavailable · Verified records only" : "Verified records only") : "Verified answer";
   return <p className={`live-chat-state ${!value.grounded ? "is-insufficient" : value.answerMode === "ai" ? "is-ai" : ""}`}>
     <I n={!value.grounded ? "info" : value.answerMode === "ai" ? "ask" : "check"} />{status}
@@ -69,10 +106,10 @@ type Result =
   | { phase: "loading" }
   | { phase: "done"; value: GuideResult }
   | { phase: "error"; error: GuideUnavailable };
-type Turn = { id: number; question: string; lang: LanguageChoice; context?: ConversationContext; result: Result };
+type Turn = { id: number; question: string; label?: string; lang: LanguageChoice; context?: ConversationContext; result: Result };
 
-export function LiveAskSheet({ back, under }: { back: string; under: ReactNode }) {
-  const { services: { askGuide } } = useWF();
+export function LiveAskSheet({ back, open }: { back: string; open: boolean }) {
+  const { S, services: { askGuide } } = useWF();
   const navigate = useNavigate();
   const [lang, setLang] = useState<LanguageChoice>("auto");
   const [input, setInput] = useState("");
@@ -90,6 +127,7 @@ export function LiveAskSheet({ back, under }: { back: string; under: ReactNode }
   const loading = turns.some(({ result }) => result.phase === "loading");
   useEffect(() => () => request.current?.abort(), []);
   useEffect(() => {
+    if (!open) return;
     const opener = document.activeElement;
     heading.current?.focus({ preventScroll: true });
     const panel = dialog.current;
@@ -108,7 +146,7 @@ export function LiveAskSheet({ back, under }: { back: string; under: ReactNode }
       viewport?.removeEventListener("scroll", fitViewport);
       if (opener instanceof HTMLElement && opener.isConnected) opener.focus({ preventScroll: true });
     };
-  }, []);
+  }, [open]);
   useEffect(() => {
     if (!cooldown) return;
     const timer = window.setTimeout(() => setCooldown(0), Math.max(0, cooldown - Date.now()));
@@ -116,16 +154,16 @@ export function LiveAskSheet({ back, under }: { back: string; under: ReactNode }
   }, [cooldown]);
   useEffect(() => {
     if (history.current) history.current.scrollTop = history.current.scrollHeight;
-  }, [turns]);
+  }, [open, turns]);
 
-  async function ask(value: string, retry?: Turn) {
+  async function ask(value: string, retry?: Turn, label?: string) {
     const q = value.trim();
     if (!askGuide || !q || q.length > MAX_QUESTION || request.current || blocked || (retry && waiting)) return;
     const controller = new AbortController();
     request.current = controller;
     const previous = turns.filter(({ result }) => result.phase === "done").at(-1);
     const turn: Turn = retry ?? {
-      id: nextId.current++, question: q, lang, result: { phase: "loading" },
+      id: nextId.current++, question: q, label, lang, result: { phase: "loading" },
       context: previous?.result.phase === "done" ? previous.result.value.context : undefined,
     };
     const update = (result: Result) => setTurns((all) => all.map((entry) => entry.id === turn.id ? { ...turn, result } : entry));
@@ -183,8 +221,8 @@ export function LiveAskSheet({ back, under }: { back: string; under: ReactNode }
     }
   }
 
+  if (!open) return null;
   return <>
-    {under}
     <Link className="scrim ask-scrim" to={back} aria-label="Close AI Guide" tabIndex={-1} />
     <div ref={dialog} className="sheet ask-sheet live-chat" role="dialog" aria-modal="true" aria-label="Ask WayFinder" onKeyDown={panelKeys}>
       <div className="live-chat-head">
@@ -217,8 +255,13 @@ export function LiveAskSheet({ back, under }: { back: string; under: ReactNode }
         </div>}
         {turns.map((turn) => {
           const { question, result } = turn;
+          const value = result.phase === "done" ? result.value : undefined;
+          const links = value?.navigation ? navigationLinks(value.navigation, S.start) : [];
+          const source = links.length && value?.navigation?.destination.kind === "place" ?
+            value.citations.find(({ type, id }) => type === "place" && id === value.navigation?.destination.id) : undefined;
+          const sources = value?.citations.filter((citation) => citation !== source) ?? [];
           return <div key={turn.id} className="live-chat-turn">
-          <p className="live-chat-question"><span className="live-chat-sr">You: </span>{question}</p>
+          <p className="live-chat-question"><span className="live-chat-sr">You: </span>{turn.label ?? question}</p>
           {result.phase === "loading" && <p role="status" className="live-chat-reply live-chat-loading"><span aria-hidden="true" />Checking verified campus records…</p>}
           {result.phase === "error" && <div className="live-chat-reply is-error">
             <p role="alert"><I n="alert" />{failureMessage(result.error)}</p>
@@ -227,15 +270,22 @@ export function LiveAskSheet({ back, under }: { back: string; under: ReactNode }
                 {waiting ? "Retry after the cooldown" : "Retry"}
               </button>}
           </div>}
-          {result.phase === "done" && <article className="live-chat-reply" aria-label="WayFinder answer">
-            <AnswerStatus value={result.value} />
-            <p className="live-chat-copy" lang={result.value.lang === "tl" ? "fil" : result.value.lang}>{result.value.answer}</p>
-            {result.value.grounded ? <ul className="live-chat-sources" aria-label="Verified sources">
-              {result.value.citations.map((citation) => <li key={`${citation.type}:${citation.id}`}>
-                <SourceCard citation={citation} lang={result.value.lang} />
+          {value && <article className="live-chat-reply" aria-label="WayFinder answer">
+            {(!links.length || !value.grounded || value.fallbackReason) && !value.clarification && <AnswerStatus value={value} />}
+            <p className="live-chat-copy" lang={value.lang === "tl" ? "fil" : value.lang}>{value.clarification ? value.answer.split("\n")[0] : value.answer}</p>
+            {value.clarification && <div className="live-chat-choices">
+              {value.clarification.options.map(({ ref, label }, index) =>
+                <button className="live-chat-retry" type="button" key={`${ref.kind}:${ref.id}`}
+                  disabled={latest !== turn || loading || blocked}
+                  onClick={() => void ask(String(index + 1), undefined, displayCampusLabel(label))}>{displayCampusLabel(label)}</button>)}
+            </div>}
+            {value.navigation && links.length > 0 && <NavigationCard navigation={value.navigation} links={links} lang={value.lang} source={source} />}
+            {sources.length > 0 ? <ul className="live-chat-sources" aria-label="Verified sources">
+              {sources.map((citation) => <li key={`${citation.type}:${citation.id}`}>
+                <SourceCard citation={citation} lang={value.lang} />
               </li>)}
-            </ul> : <Link className="live-chat-retry" to="/directory">Browse the directory <I n="chev" /></Link>}
-            {result.value.fallbackReason &&
+            </ul> : !value.grounded && !value.clarification && !value.navigation && <Link className="live-chat-retry" to="/directory">Browse the directory <I n="chev" /></Link>}
+            {value.fallbackReason &&
               <button type="button" className="live-chat-retry" disabled={waiting || loading} onClick={() => void ask(question, turn)}>
                 {waiting ? "Retry after the cooldown" : "Retry AI answer"}
               </button>}

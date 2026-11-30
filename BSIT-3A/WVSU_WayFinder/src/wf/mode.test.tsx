@@ -104,12 +104,12 @@ describe("redesigned mode isolation", () => {
     expect(screen.queryByText("Sample faculty records")).not.toBeInTheDocument();
   });
 
-  it("uses the reviewed offline walking graph in both modes", async () => {
-    for (const mode of ["live", "demo"] as const) {
-      const page = await open(verifiedRoute, mode);
-      expect(screen.getByText("Walking route along verified walkways")).toBeInTheDocument();
-      page.unmount();
-    }
+  it("keeps the Demo walking graph separate from the Live estimated preview", async () => {
+    const page = await open(verifiedRoute, "demo");
+    expect(screen.getByText("Walking route along verified walkways")).toBeInTheDocument();
+    page.unmount();
+    await open(verifiedRoute, "live");
+    expect(screen.getByText(/Follows the red-line map/)).toBeInTheDocument();
   });
 
   it("shows the mapped Main Gate walk in Live without a verified connection", async () => {
@@ -127,12 +127,37 @@ describe("redesigned mode isolation", () => {
     vi.stubGlobal("fetch", fetchMock);
     await open(verifiedRoute);
     expect(await screen.findByText("Couldn’t load verified walkways.")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Open route preview" })).toHaveAttribute("href", `${verifiedRoute}&preview=1`);
+    expect(screen.queryByRole("button", { name: "Preview walk" })).not.toBeInTheDocument();
     fail = false;
     await userEvent.click(screen.getByRole("button", { name: "Retry" }));
-    expect(await screen.findByText("Walking route along verified walkways")).toBeInTheDocument();
+    expect(await screen.findByText(/Follows the red-line map/)).toBeInTheDocument();
     for (const table of ["entrances", "walk_nodes", "walk_edges"]) {
       expect(fetchMock.mock.calls.some(([url]) => String(url).includes(`/rest/v1/${table}?`))).toBe(true);
+    }
+  });
+
+  it.each(["blocked", "reverse", "disconnected", "forward"])("honors Live %s evidence even at a preview URL", async (access) => {
+    vi.stubEnv("VITE_SUPABASE_URL", "https://wayfinder.example.test");
+    vi.stubEnv("VITE_SUPABASE_ANON_KEY", "test-public-key");
+    const entrances = [
+      { id: "cict", name: "Surveyed CICT door", building_id: "bldg-cict-building", node_id: "a", lng: 122.561, lat: 10.713 },
+      { id: "qh", name: "Surveyed Quezon Hall door", building_id: "bldg-quezon-hall", node_id: "b", lng: 122.562, lat: 10.713 },
+    ];
+    const nodes = [
+      { id: "a", lng: 122.561, lat: 10.713 }, { id: "b", lng: 122.562, lat: 10.713 },
+      { id: "isolated", lng: 122.562, lat: 10.714 },
+    ];
+    const edges = [{ id: "edge", from_node: "a", to_node: access === "disconnected" ? "isolated" : "b", length_m: 70,
+      pedestrian_access: access === "disconnected" ? "both" : access }];
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => Response.json(
+      url.includes("entrances?") ? entrances : url.includes("walk_nodes?") ? nodes : edges)));
+    await open(`${verifiedRoute}&preview=1`);
+    if (access === "forward") {
+      expect(await screen.findByText("Walking route along verified walkways")).toBeInTheDocument();
+      expect(screen.getByText(/Walkway distance · 70 m/)).toBeVisible();
+    } else {
+      expect(await screen.findByText(access === "disconnected" ? /verified walkways are disconnected/ : /known walkway restrictions/)).toBeVisible();
+      expect(screen.queryByRole("button", { name: "Preview walk" })).not.toBeInTheDocument();
     }
   });
 

@@ -9,7 +9,7 @@ export interface Match {
 }
 
 const filler = new Set(("nasaan matatagpuan makaplagan ngaa sin sino sin o who which whose show located locate there " +
-  "you we would could should from please may ara bala gid subong man pwede puwede possible pwedehan paadto makadto kadto pakadto " +
+  "you we would could should from please may ara bala dampi gid subong man pwede puwede possible pwedehan paadto makadto kadto pakadto " +
   "ni na nga opisina silid kwarto kuwarto palapag andana room number gusali bilding pa ma " +
   "pumunta pupunta magpunta papunta patungo hihingi humingi makapangayo request requesting apply applying " +
   "requirements requirement document documents kailangan kinahanglan kinahanglanon hakbang tikang procedure need needed " +
@@ -30,7 +30,7 @@ function intentFor(question: string): Intent {
   return "lookup";
 }
 
-function names(record: Evidence) {
+export function names(record: Evidence) {
   const label = normalize(record.label);
   const aliases = [label];
   if (record.type === "place") {
@@ -221,7 +221,7 @@ export function retrieveTurn(records: Evidence[], q: string, context?: Conversat
   };
 }
 
-export function retrieve(records: Evidence[], q: string, preferredBuilding?: string): Match {
+export function retrieve(records: Evidence[], q: string, preferredBuilding?: string, exactNavigation = false): Match {
   const question = normalize(q).replace(libraryAlias, "library");
   const intent = intentFor(question);
   const none: Match = { intent, records: [], disposition: "answer" };
@@ -262,7 +262,7 @@ export function retrieve(records: Evidence[], q: string, preferredBuilding?: str
     const exact = aliases.some((name) => words(name).join(" ") === terms.join(" "));
     const nameMatches = terms.filter((word) => tokens.has(word));
     const missing = terms.filter((word) => !tokens.has(word) && !qualifierTokens.has(word));
-    const typo = missing.length === 1 && [...tokens].some((word) => oneEdit(missing[0], word));
+    const typo = !exactNavigation && missing.length === 1 && [...tokens].some((word) => oneEdit(missing[0], word));
     if ((!nameMatches.length && !typo) || (missing.length && !typo)) return [];
     const score = (exact ? 20 : 0) + 5 * nameMatches.length + (typo ? 1 : 0);
     return [{ record, score, exact, typo }];

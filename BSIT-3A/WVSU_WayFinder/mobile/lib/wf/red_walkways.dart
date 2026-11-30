@@ -60,7 +60,7 @@ class RedWalkways {
     return {
       'from': 'pin', 'to': to, 'fromLabel': 'Walkway near your pin',
       'toLabel': end!['name'], 'toShort': end['name'],
-      'pts': [for (final (x, y) in route.points) [x, y]], 'verified': false,
+      'pts': [for (final (x, y) in route.points) [x, y]], 'verified': false, 'meters': route.meters, 'minutes': route.minutes,
     };
   }
 }

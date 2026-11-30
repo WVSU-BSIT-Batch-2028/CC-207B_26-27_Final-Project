@@ -247,17 +247,26 @@ class _ProcState extends State<ProcessScreen> {
 
 /* ---------- 31–32 Ask WayFinder: a sheet over the screen you were on ---------- */
 const _q1 = 'Where is my Wednesday CIT 213 class?';
-void registerAsk() => openAskHandler = (context) {
+void registerAsk() {
+  final conversations = Expando<LiveGuideConversation>();
+  openAskHandler = (context) {
   final state = context.wf;
   final router = GoRouter.of(context);
   showModalBottomSheet(context: context, isScrollControlled: true, backgroundColor: C.cream, barrierColor: const Color(0x6B131728),
     shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(28))), builder: (sheet) => state.demo
         ? const AskSheet()
-        : LiveAskSheet(askGuide: state.services.askGuide, data: state.data, openPage: (to) {
-            Navigator.of(sheet).pop();
-            router.push(to);
-          }));
-};
+        : LiveAskSheet(askGuide: state.services.askGuide, data: state.data,
+            conversation: conversations[state] ??= LiveGuideConversation(), selectedStart: state.start,
+            openPage: (to) {
+              Navigator.of(sheet).pop();
+              router.push(to);
+            },
+            useLocation: (to) {
+              Navigator.of(sheet).pop();
+              router.push(to, extra: true);
+            }));
+  };
+}
 class AskSheet extends StatefulWidget { const AskSheet({super.key}); @override State<AskSheet> createState() => _AskState(); }
 class _AskState extends State<AskSheet> {
   String? q; final tc = TextEditingController();

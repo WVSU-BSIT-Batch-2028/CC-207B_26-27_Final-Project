@@ -108,7 +108,7 @@ class WFData {
     if (route == null) return null;
     return {'from': from, 'to': to, 'fromLabel': start!['name'], 'toLabel': end!['name'],
       'toShort': end['name'], 'pts': [for (final (x, y) in route.points) [x, y]],
-      'zigzag': from == 'cict-building', 'verified': false,
+      'zigzag': from == 'cict-building', 'verified': false, 'meters': route.meters, 'minutes': route.minutes,
       if (from == 'cict-building' && to == 'quezon-hall') 'room': 'QH 1'};
   }
 
@@ -235,9 +235,9 @@ class Start { Start(this.kind, this.label, {this.id, this.shape, this.pt}); fina
 
 /* ---------- app state (persisted on the device) ---------- */
 class WFState extends ChangeNotifier {
-  WFState(this.data, {this.mode = appMode, SharedPreferences? prefs, FacultyRepository? facultyRepository, this.timetable, this.studentAuth})
+  WFState(this.data, {this.mode = appMode, SharedPreferences? prefs, FacultyRepository? facultyRepository, WayFinderServices? liveServices, this.timetable, this.studentAuth})
       : _prefs = prefs {
-    services = servicesFor(mode);
+    services = !demo && liveServices != null ? liveServices : servicesFor(mode);
     faculty = facultyRepository ?? services.faculty;
     now = data.todayMinutes;
     weekDay = todayDay;

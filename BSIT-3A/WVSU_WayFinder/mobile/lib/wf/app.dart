@@ -51,7 +51,7 @@ GoRouter buildWFRouter(WFState s, {String? initial}) {
     GoRoute(path: '/map/place/:id', builder: (_, st) => PlaceScreen(key: ValueKey(st.uri.toString()), id: st.pathParameters['id']!, qp: q(st))),
     GoRoute(path: '/map/floor/:id', builder: (_, st) => FloorViewScreen(id: st.pathParameters['id']!, qp: q(st))),
     GoRoute(path: '/map/blueprint/:id', builder: (_, st) => BlueprintScreen(id: st.pathParameters['id']!, qp: q(st))),
-    GoRoute(path: '/map/start', builder: (_, st) => StartScreen(qp: q(st))),
+    GoRoute(path: '/map/start', builder: (_, st) => StartScreen(key: ValueKey(st.uri.toString()), qp: q(st), requestLocation: st.extra == true)),
     GoRoute(path: '/map/pin', builder: (_, st) => PinScreen(qp: q(st))),
     GoRoute(path: '/map/route', builder: (_, st) => RouteScreen(key: ValueKey(st.uri.toString()), qp: q(st))),
     GoRoute(path: '/map/stops', builder: (_, st) => StopsScreen(pid: q(st)['pid'])),
