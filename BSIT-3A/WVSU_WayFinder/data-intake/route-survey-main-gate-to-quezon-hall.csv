@@ -1,0 +1,6 @@
+seq,point_id,role,name,lat,lng,gps_accuracy_m,readings,photo_filename,surveyed_by,surveyed_on,notes
+1,gate-main,start,Main Gate (inside the gate),,,,,,,,
+2,,junction,,,,,,,,,
+3,,junction,,,,,,,,,
+4,,junction,,,,,,,,,
+5,qh-entrance-main,entrance,Quezon Hall main entrance,,,,,,,,

@@ -1,0 +1,298 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:wvsu_wayfinder/core/config.dart';
+import 'package:wvsu_wayfinder/core/mode.dart';
+import 'package:wvsu_wayfinder/data/faculty_repository.dart';
+import 'package:wvsu_wayfinder/data/schedule_import.dart';
+import 'package:wvsu_wayfinder/screens/import_schedule_screen.dart';
+import 'package:wvsu_wayfinder/wf/app.dart';
+import 'package:wvsu_wayfinder/wf/core.dart';
+import 'package:wvsu_wayfinder/wf/map_catalog.dart';
+import 'package:wvsu_wayfinder/wf/ui.dart';
+
+Future<WFData> open(WidgetTester t, String route, {Map? paths, FacultyRepository? faculty, AppMode mode = AppMode.demo}) async {
+  final data = await t.runAsync(() => WFData.load());
+  if (paths != null) data!.catalog.data['paths'] = paths;
+  await t.binding.setSurfaceSize(const Size(390, 844));
+  await t.pumpWidget(WFApp(state: WFState(data!, facultyRepository: faculty, mode: mode), initial: route));
+  await t.pump(const Duration(milliseconds: 600));
+  return data;
+}
+
+class _VerifiedFaculty implements FacultyRepository {
+  static const member = Faculty(recordId: 'test-instructor', fullName: 'Test Instructor', positionTitle: 'Instructor',
+    officialEmail: 'teacher@example.test', officeHours: 'Monday, 10 AM', officePlaceId: 'room-quezon-hall-f1-qh1',
+    officeName: 'QH 1', officeFloor: 1, officeParentId: 'bldg-quezon-hall', officeParentName: 'Quezon Hall');
+
+  @override
+  bool get isDemo => false;
+
+  @override
+  Future<Faculty?> get(String id) async => member.recordId == id ? member : null;
+
+  @override
+  Future<List<Faculty>> search(String query) async => query == 'Instructor' ? [member] : [];
+}
+
+Future<void> loadFonts() async {
+  final fira = FontLoader('Fira Sans')..addFont(rootBundle.load('assets/wf/fonts/FiraSans-Regular.ttf'))..addFont(rootBundle.load('assets/wf/fonts/FiraSans-SemiBold.ttf'))..addFont(rootBundle.load('assets/wf/fonts/FiraSans-Bold.ttf'));
+  final sig = FontLoader('Signika')..addFont(rootBundle.load('assets/wf/fonts/Signika.ttf'));
+  await Future.wait([fira.load(), sig.load()]);
+}
+
+void main() {
+  setUpAll(loadFonts);
+
+  testWidgets('Demo shows its indicator and uses samples without a backend connection', (t) async {
+    final config = AppConfig.fromEnvironment(mode: AppMode.demo);
+    expect(config.supabaseUrl, isEmpty);
+    expect(config.supabasePublishableKey, isEmpty);
+    expect(config.mapTilerKey, isEmpty);
+    await open(t, '/directory?tab=faculty');
+    await t.runAsync(() async {
+      final state = t.widget<WFApp>(find.byType(WFApp)).state;
+      expect(state.services.walkingGraph, isNull);
+      expect(await state.faculty!.search(''), isNotEmpty);
+    });
+    await t.pumpAndSettle();
+    expect(find.text('Demo Mode'), findsOneWidget);
+    expect(find.text('Sample faculty records'), findsOneWidget);
+  });
+
+  testWidgets('student state and preferences are separate across Demo, Live, and old prototype keys', (t) async {
+    final data = (await t.runAsync(WFData.load))!;
+    SharedPreferences.setMockInitialValues({'wf-state-v1': '{"signed":true}'});
+    final prefs = await SharedPreferences.getInstance();
+    final demo = WFState(data, mode: AppMode.demo, prefs: prefs);
+    demo.update(() {
+      demo.signed = true;
+      demo.saved = demo.copySchedule();
+      demo.profile = Profile(first: 'Demo Student', last: 'Fixture', campus: 'Main Campus');
+      demo.procDone['transcript'] = [1];
+    });
+    final live = WFState(data, mode: AppMode.live, prefs: prefs);
+    expect(live.signed, isFalse);
+    expect(live.saved, isNull);
+    expect(live.profile, isNull);
+    expect(live.procDone, isEmpty);
+    live.update(() {
+      live.saved = [Subject('BIO 210', 'Ecology', null, [Meeting(3, '7:00 AM', '8:00 AM', 'QH 1')])];
+      live.weekDay = 4;
+    });
+    live.sendReminder(force: true);
+    expect(live.notes, isEmpty);
+    final restoredDemo = WFState(data, mode: AppMode.demo, prefs: prefs);
+    expect(restoredDemo.signed, isTrue);
+    expect(restoredDemo.saved, hasLength(7));
+    expect(restoredDemo.profile!.first, 'Demo Student');
+    expect(restoredDemo.procDone['transcript'], [1]);
+    final restoredLive = WFState(data, mode: AppMode.live, prefs: prefs);
+    expect(restoredLive.saved!.single.code, 'BIO 210');
+    expect(restoredLive.weekDay, 4);
+    expect(restoredLive.profile, isNull);
+  });
+
+  testWidgets('Live stays empty and ignores the sample Home flags', (t) async {
+    await open(t, '/home?returning=1', mode: AppMode.live);
+    final state = t.widget<WFApp>(find.byType(WFApp)).state;
+    expect(state.signed, isFalse);
+    expect(state.saved, isNull);
+    expect(find.text('Demo Mode'), findsNothing);
+    expect(find.textContaining('Juan'), findsNothing);
+    expect(find.text('Add a class by hand'), findsOneWidget);
+    await t.tap(find.text('Add a class by hand'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Save class'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('Enter a subject and room'), findsOneWidget);
+    await t.pumpWidget(const SizedBox());
+  });
+
+  for (final (path, message) in [
+    ('/signing-in', 'Student sign-in is not available yet.'),
+    ('/lock', 'Class reminders are not available yet.'),
+    ('/class/CIT%20213/1', 'This class meeting is not in your saved schedule.'),
+    ('/directory/process/activity', 'This process guide is unavailable.'),
+  ]) {
+    testWidgets('Live shows an unavailable state for $path', (t) async {
+      await open(t, path, mode: AppMode.live);
+      expect(find.text(message), findsOneWidget);
+      expect(find.text('Demo Mode'), findsNothing);
+    });
+  }
+
+  testWidgets('Live imports and confirms a timetable in its own schedule', (t) async {
+    ImportScheduleScreen.debugImport = () async => parseScheduleText(
+      'Subject Code | Description | Day | Time | Room | Faculty\n'
+      'CHEM 272 | Biochemistry II | Sunday | 10:00-12:00 | RH 203 | Dr Example',
+    );
+    addTearDown(() => ImportScheduleScreen.debugImport = null);
+    await open(t, '/schedule', mode: AppMode.live);
+    final state = t.widget<WFApp>(find.byType(WFApp)).state;
+    await t.ensureVisible(find.text('Upload timetable'));
+    await t.tap(find.text('Upload timetable'));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const Key('choose-schedule')));
+    await t.pumpAndSettle();
+    expect(state.saved, isNull);
+    expect(find.text('Confirm 1 class'), findsOneWidget);
+    await t.tap(find.byKey(const Key('save-import')));
+    await t.pumpAndSettle();
+    expect(find.text('Your schedule is saved'), findsOneWidget);
+    final course = state.saved!.single;
+    expect(course.code, 'CHEM 272');
+    expect(course.title, 'Biochemistry II');
+    expect(course.m.single.day, 7);
+    expect(course.m.single.professor, 'Dr Example');
+    final roundTrip = Subject.from(course.toJson()).m.single;
+    expect(roundTrip.professor, 'Dr Example');
+    expect(roundTrip.room, 'RH 203');
+    expect(await state.importScheduleClasses(
+      parseScheduleText('Subject Code | Day | Time | Room\nCHEM 272 | Sunday | 10:00-12:00 | RH203').sessions,
+    ), 0);
+    await t.ensureVisible(find.text('View my week'));
+    await t.tap(find.text('View my week'));
+    await t.pumpAndSettle();
+    expect(find.text('My schedule'), findsOneWidget);
+    GoRouter.of(t.element(find.text('My schedule'))).go('/class/CHEM%20272/0');
+    await t.pumpAndSettle();
+    await t.ensureVisible(find.text('Dr Example'));
+    await t.tap(find.text('Dr Example'));
+    await t.pumpAndSettle();
+    await t.enterText(find.widgetWithText(TextField, 'Professor name'), 'Prof Updated');
+    await t.tap(find.text('Save professor'));
+    await t.pumpAndSettle();
+    expect(state.saved!.single.m.single.professor, 'Prof Updated');
+    expect(find.text('Prof Updated'), findsOneWidget);
+  });
+
+  testWidgets('redesigned faculty search opens a verified profile and links to its room', (t) async {
+    await open(t, '/directory?tab=faculty&q=Instructor', faculty: _VerifiedFaculty(), mode: AppMode.live);
+    await t.pumpAndSettle();
+    await t.tap(find.text('Test Instructor'));
+    await t.pumpAndSettle();
+    expect(find.text('teacher@example.test'), findsOneWidget);
+    expect(find.text('Monday, 10 AM'), findsOneWidget);
+    await t.tap(find.text('Show office on map'));
+    await t.pumpAndSettle();
+    expect(t.widget<FloorPlan>(find.byType(FloorPlan)).hlLabel, 'QH 1');
+  });
+  for (final r in ['/home?returning=1', '/scan/review', '/schedule?view=week&day=3', '/map/place/quezon-hall?floor=1&room=QH%201&settled=1', '/map/route?from=cict-building&to=quezon-hall&walk=done&preview=1', '/directory/process/transcript', '/directory', '/notifications', '/map']) {
+    testWidgets('renders $r', (t) async { await open(t, r); expect(t.takeException(), isNull);
+      // Screens must fill the phone (regression: a collapsed Stack left every screen blank).
+      expect(t.getSize(find.byType(Scaffold).last).height, greaterThan(400)); await t.pumpWidget(const SizedBox()); await t.pump(const Duration(seconds: 13)); });
+  }
+  testWidgets('all SQL room records are map destinations on the corresponding plan', (t) async {
+    final data = await open(t, '/map');
+    final rows = data.catalog.data['rooms'] as List;
+    final buildings = data.catalog.data['buildings'] as List;
+    expect(rows.length, 424);
+    expect(buildings.length, 21);
+    expect((data.catalog.data['plans'] as List).length, 49);
+    expect((data.catalog.data['spots'] as List).length, 415);
+    for (final building in buildings) {
+      final place = data.places[building['app']] as Map;
+      final expected = rows.where((r) => r['building_id'] == building['id']).toList();
+      expect((place['rooms'] as Map).keys, expected.map((r) => r['id']));
+      for (final room in expected) {
+        final view = resolveRoom(place, room['id'] as String)!;
+        expect(view['floor'], room['floor']);
+        expect((place['plans'] as Map)['${view['planFloor']}'], isNotNull);
+      }
+    }
+    await t.pumpWidget(const SizedBox());
+  });
+  for (final (query, title, building, floor) in [
+    ('QH-1', 'QH 1', 'bldg-quezon-hall', 1), ('ICT-106', 'ICT 106', 'bldg-cict-building', 1), ('ICT306', 'ICT 306', 'bldg-cict-building', 3),
+  ]) {
+    testWidgets('Map search opens the matching SQL code and highlight on its floor', (t) async {
+      await open(t, '/map?q=$query');
+      await t.tap(find.text(title).first);
+      await t.pumpAndSettle();
+      final plan = t.widget<FloorPlan>(find.byType(FloorPlan));
+      expect(plan.plan['building_id'], building);
+      expect(plan.plan['floor'], floor);
+      expect(plan.hlLabel, title);
+      expect(plan.hl?['rect'], isNotNull);
+      await t.pumpWidget(const SizedBox());
+    });
+  }
+  testWidgets('a room with no floor number or highlight still opens its plan', (t) async {
+    await open(t, '/map?q=MC%20LOBBY');
+    await t.tap(find.widgetWithText(Row2, 'MC LOBBY'));
+    await t.pumpAndSettle();
+    final plan = t.widget<FloorPlan>(find.byType(FloorPlan));
+    expect(plan.plan['floor'], isNull);
+    expect(plan.hl, isNull);
+    expect(find.text('Room position not recorded on the floor plan.'), findsOneWidget);
+  });
+  testWidgets('a named start with no documented path keeps the room details available', (t) async {
+    await open(t, '/map/start?for=quezon-hall&room=QH%201&places=1');
+    await t.ensureVisible(find.text('Motorpool'));
+    await t.tap(find.text('Motorpool'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('Walking route unavailable'), findsOneWidget);
+    expect(find.text('Preview walk'), findsNothing);
+    await t.tap(find.text('View destination details'));
+    await t.pumpAndSettle();
+    expect(t.widget<FloorPlan>(find.byType(FloorPlan)).hlLabel, 'QH 1');
+  });
+  testWidgets('Live opens the mapped Main Gate walk through Directions', (t) async {
+    await open(t, '/map/start?for=quezon-hall&places=1', mode: AppMode.live);
+    await t.tap(find.text('Main Gate'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('Follows the red-line map'), findsOneWidget);
+    await t.tap(find.text('Walking steps'));
+    await t.pumpAndSettle();
+    expect(find.text('Arrive at Quezon Hall'), findsOneWidget);
+  });
+  testWidgets('synthetic route ends at the documented entrance and returns from QH 1', (t) async {
+    final paths = jsonDecode(File('test/fixtures/wf_cict_route.json').readAsStringSync()) as Map;
+    await open(t, '/map/start?for=quezon-hall&room=QH%201&places=1', paths: paths);
+    await t.tap(find.text('CICT Building'));
+    await t.pumpAndSettle();
+    expect(find.text('Test Quezon Hall door'), findsOneWidget);
+    await t.tap(find.text('Preview walk'));
+    await t.pump(const Duration(milliseconds: 100));
+    await t.tap(find.text('Skip to entrance'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Open Floor 1'));
+    await t.pumpAndSettle();
+    expect(t.widget<FloorPlan>(find.byType(FloorPlan)).hlLabel, 'QH 1');
+    await t.tap(find.text('Route'));
+    await t.pumpAndSettle();
+    expect(find.text('Replay'), findsOneWidget);
+    expect(find.text('Test Quezon Hall door'), findsOneWidget);
+  });
+  testWidgets('changing destination keeps the start and red-line preview', (t) async {
+    await open(t, '/map/route?from=cict-building&to=quezon-hall&preview=1');
+    await t.tap(find.text('Change destination'));
+    await t.pumpAndSettle();
+    await t.enterText(find.byType(TextField), 'College of Dentistry');
+    await t.testTextInput.receiveAction(TextInputAction.search);
+    await t.pumpAndSettle();
+    final result = find.widgetWithText(Row2, 'College of Dentistry').first;
+    expect(t.widget<Row2>(result).to, '/map/route?from=cict-building&to=cod&preview=1');
+    await t.tap(result);
+    await t.pumpAndSettle();
+    expect(find.text('Route preview'), findsOneWidget);
+    expect(find.text('CICT Building'), findsOneWidget);
+    expect(find.text('Preview walk'), findsOneWidget);
+  });
+
+  testWidgets('class reminder banner shows over Home', (t) async {
+    await open(t, '/home?returning=1');
+    await t.pump(const Duration(seconds: 4));
+    await t.pump(const Duration(milliseconds: 700));
+    expect(t.takeException(), isNull);
+    expect(find.text('CIT 251 in 15 min'), findsOneWidget);
+    await t.pumpWidget(const SizedBox()); await t.pump(const Duration(seconds: 13));
+  });
+}
+
