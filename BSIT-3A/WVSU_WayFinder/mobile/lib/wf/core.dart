@@ -18,6 +18,7 @@ import '../data/campus.dart' show CampusPaths, shortestPath;
 import '../data/faculty_repository.dart';
 import 'demo/schedule.dart';
 import 'live/student_auth.dart';
+import 'live/reminder_backend.dart';
 import 'red_walkways.dart';
 import 'services.dart';
 
@@ -252,12 +253,16 @@ class WFState extends ChangeNotifier {
   StreamSubscription<String?>? _scheduleAccount;
   String? _scheduleOwner;
   int _scheduleReadVersion = 0;
+  static const scheduleLoadTimeout = Duration(seconds: 12);
   bool scheduleLoading = false;
   String? scheduleError;
 
   void startScheduleSync() {
     final account = timetable;
-    if (account == null) return;
+    if (account == null) {
+      if (!demo) unawaited(syncClassReminders());
+      return;
+    }
     _scheduleAccount ??= account.accountChanges.distinct().listen((owner) {
       if (_scheduleOwner != owner) unawaited(refreshSchedule());
     }, onError: (Object _) {
@@ -278,18 +283,30 @@ class WFState extends ChangeNotifier {
     if (account == null) return;
     final owner = account.userId;
     final version = ++_scheduleReadVersion;
-    if (_scheduleOwner != owner) saved = null;
+    if (_scheduleOwner != owner) {
+      saved = null;
+      profile = _readAccountProfile(owner);
+      if (_scheduleOwner != null || owner == null) unawaited(syncClassReminders());
+    }
     _scheduleOwner = owner;
     scheduleLoading = owner != null;
     scheduleError = null;
     notifyListeners();
-    if (owner == null) return;
+    if (owner == null) {
+      await syncClassReminders();
+      return;
+    }
     try {
-      final rows = await account.load(owner);
+      final rows = await account.load(owner).timeout(scheduleLoadTimeout);
       if (version != _scheduleReadVersion || account.userId != owner) return;
       final schedule = <Subject>[];
       _addScheduleClasses(schedule, rows, deduplicate: false);
       saved = schedule;
+      unawaited(syncClassReminders());
+    } on TimeoutException {
+      if (version == _scheduleReadVersion) {
+        scheduleError = 'Loading your timetable took too long. Check your connection and try again.';
+      }
     } catch (_) {
       if (version == _scheduleReadVersion) {
         scheduleError = 'Your saved timetable couldn’t be loaded. Try again.';
@@ -302,6 +319,43 @@ class WFState extends ChangeNotifier {
     }
   }
 
+  late final classReminders = ClassNotifications(backend: liveReminderBackend());
+  Future<void> syncClassReminders() {
+    if (demo || !classReminders.supported) return Future.value();
+    String clock(String value) {
+      final minutes = mins(value);
+      return '${(minutes ~/ 60).toString().padLeft(2, '0')}:${(minutes % 60).toString().padLeft(2, '0')}';
+    }
+    return classReminders.sync([
+      for (final subject in saved ?? <Subject>[])
+        for (final meeting in subject.m)
+          ClassSession(id: meeting.id ?? '${subject.code}/${meeting.day}/${meeting.start}/${meeting.room}',
+            subject: subject.code, weekday: meeting.day, start: clock(meeting.start), end: clock(meeting.end),
+            roomCodeRaw: meeting.room, professor: meeting.professor, remindMinutes: 15),
+    ]);
+  }
+
+  Profile? _readAccountProfile(String? owner) {
+    if (owner == null) return null;
+    final raw = _prefs?.getString('wf-profile-v1-$owner');
+    if (raw == null) return null;
+    try {
+      return Profile.from(jsonDecode(raw) as Map);
+    } on FormatException {
+      return null;
+    }
+  }
+
+  Future<void> saveProfile(Profile value) async {
+    final owner = timetable?.userId;
+    if (timetable != null) {
+      if (owner == null) throw StateError('Sign in before saving a profile.');
+      final written = await _prefs?.setString('wf-profile-v1-$owner', jsonEncode(value.toJson()));
+      if (written == false || timetable?.userId != owner) throw StateError('Could not save this profile.');
+    }
+    update(() => profile = value.copy());
+  }
+
   final StudentAuth? studentAuth;
   void _studentAuthChanged() {
     signed = studentAuth?.email != null;
@@ -312,6 +366,7 @@ class WFState extends ChangeNotifier {
     stopScheduleSync();
     studentAuth?.removeListener(_studentAuthChanged);
     studentAuth?.dispose();
+    classReminders.dispose();
     super.dispose();
   }
   bool get demo => mode == AppMode.demo;
@@ -345,20 +400,52 @@ class WFState extends ChangeNotifier {
   Future<int> importScheduleClasses(
     List<ClassSession> sessions, {
     ScheduleDocument? document,
+    bool replace = false,
   }) async {
+    if (sessions.isEmpty) return 0;
     final account = timetable;
     if (account != null) {
       final owner = account.userId;
       if (owner == null) throw StateError('Sign in to save your timetable.');
-      final count = await account.save(owner, sessions, document: document);
+      final count = await account.save(owner, sessions, document: document, replace: replace);
       if (account.userId != owner) throw StateError('The account changed.');
       await refreshSchedule();
       return count;
     }
-    final next = saved?.map((subject) => subject.copy()).toList() ?? <Subject>[];
+    final next = replace ? <Subject>[] : saved?.map((subject) => subject.copy()).toList() ?? <Subject>[];
     final added = _addScheduleClasses(next, sessions);
     if (added != 0) await _saveDeviceTimetable(next);
     return added;
+  }
+
+  Future<void> editClassDetails(Subject subject, int index, String description, String room) async {
+    final title = description.trim();
+    final classroom = room.trim();
+    if (title.isEmpty) throw const FormatException('Enter a class description.');
+    final meeting = subject.m[index];
+    final account = timetable;
+    if (account != null) {
+      final owner = account.userId;
+      final meetingId = meeting.id;
+      if (owner == null || owner != _scheduleOwner || meetingId == null) {
+        throw StateError('Reload your timetable before editing.');
+      }
+      final hasCode = _scheduleSubjectCode.hasMatch(subject.code);
+      final label = hasCode ? '${subject.code} $title' : title;
+      await account.editClass(owner, subject.m.map((m) => m.id!).toList(), meetingId, label, classroom);
+      if (account.userId != owner) throw StateError('The account changed.');
+      await refreshSchedule();
+      return;
+    }
+    final next = saved?.map((course) => course.copy()).toList();
+    final course = next?.where((course) => course.code == subject.code).firstOrNull;
+    if (next == null || course == null || index >= course.m.length) {
+      throw StateError('Reload your timetable before editing.');
+    }
+    final meetings = course.m;
+    meetings[index] = Meeting(meeting.day, meeting.start, meeting.end, classroom, professor: meeting.professor, id: meeting.id);
+    next[next.indexOf(course)] = Subject(course.code, title, course.row, meetings);
+    await _saveDeviceTimetable(next);
   }
 
   Future<void> editProfessor(Subject subject, String name) async {
@@ -389,19 +476,21 @@ class WFState extends ChangeNotifier {
       throw StateError('The timetable could not be saved.');
     }
     saved = next;
+    unawaited(syncClassReminders());
     notifyListeners();
   }
 
+  static final _scheduleSubjectCode = RegExp(r'^[A-Za-z]{2,9}\s*[- ]?\s*\d{1,4}[A-Za-z]?\b');
+
   int _addScheduleClasses(List<Subject> next, List<ClassSession> sessions,
       {bool deduplicate = true}) {
-    final codePattern = RegExp(r'^[A-Za-z]{2,9}\s*[- ]?\s*\d{1,4}[A-Za-z]?\b');
     String roomKey(String room) => room.replaceAll(RegExp(r'\s+'), '').toUpperCase();
     final grouped = {for (final subject in next) subject.code: subject};
     var added = 0;
     for (final session in sessions) {
       session.validate();
       final name = session.subject.trim();
-      final match = codePattern.firstMatch(name);
+      final match = _scheduleSubjectCode.firstMatch(name);
       final code = match?.group(0)?.replaceAll(RegExp(r'\s+'), ' ').toUpperCase() ?? name;
       final title = match == null ? name : name.substring(match.end).trim();
       final subject = grouped.putIfAbsent(code, () {
@@ -425,10 +514,10 @@ class WFState extends ChangeNotifier {
   void reset() { signed = false; firstTime = false; notified = false; saved = null; draft = null; lastEdit = null; openSubj = []; start = null; ask = []; profile = null; notes = []; moved = null; procDone = {}; toast = null; pushStamp = 0; now = data.todayMinutes; _persist(); notifyListeners(); }
   void showToast(String t) => update(() => toast = t);
 
-  List<Item> upcoming() {
+  List<Item> upcoming({int? day}) {
     final s = saved; if (s == null) return [];
     final out = <Item>[];
-    final today = todayDay;
+    final today = day ?? todayDay;
     for (var si = 0; si < s.length; si++) { for (var mi = 0; mi < s[si].m.length; mi++) { if (s[si].m[mi].day == today) out.add(Item(s[si], si, mi, s[si].m[mi])); } }
     out.sort((a, b) => mins(a.m.start) - mins(b.m.start));
     return out;
@@ -454,7 +543,7 @@ class WFState extends ChangeNotifier {
   String _encodedState(List<Subject>? timetable) => jsonEncode({
       'signed': demo && signed, 'firstTime': firstTime, 'notified': notified, 'introPlayed': introPlayed, 'orgOpen': orgOpen,
       'saved': this.timetable == null ? timetable?.map((s) => s.toJson()).toList() : null, 'start': start?.kind == 'named' ? start?.toJson() : null, 'view': view, 'weekDay': weekDay, 'now': now,
-      'profile': profile?.toJson(), 'notes': [for (final n in notes) n.toJson()], 'procDone': procDone,
+      'profile': this.timetable == null ? profile?.toJson() : null, 'notes': [for (final n in notes) n.toJson()], 'procDone': procDone,
       'moved': moved == null ? null : {'code': moved!.code, 'mi': moved!.mi, 'from': moved!.from, 'to': moved!.to},
     });
   void _restore() {
@@ -465,7 +554,7 @@ class WFState extends ChangeNotifier {
       saved = (j['saved'] as List?)?.map((s) => Subject.from(s as Map)).toList();
       start = j['start']?['kind'] == 'named' ? Start.from(j['start'] as Map) : null;
       view = j['view'] ?? 'today'; weekDay = j['weekDay'] ?? todayDay; now = j['now'] ?? data.todayMinutes;
-      profile = j['profile'] == null ? null : Profile.from(j['profile'] as Map);
+      profile = timetable != null || j['profile'] == null ? null : Profile.from(j['profile'] as Map);
       notes = [for (final n in (j['notes'] as List? ?? [])) Note.from(n as Map)];
       procDone = {for (final e in (j['procDone'] as Map? ?? {}).entries) e.key as String: (e.value as List).cast<int>()};
       final mv = j['moved']; if (mv != null) moved = (code: mv['code'] as String, mi: mv['mi'] as int, from: mv['from'] as String, to: mv['to'] as String);

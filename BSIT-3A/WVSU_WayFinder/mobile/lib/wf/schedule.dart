@@ -51,7 +51,7 @@ class _PushHostState extends State<PushHost> {
 /* ---------- Home ---------- */
 class HomeScreen extends StatefulWidget { const HomeScreen({super.key, this.returning = false, this.first = false}); final bool returning, first; @override State<HomeScreen> createState() => _HomeState(); }
 class _HomeState extends State<HomeScreen> {
-  Timer? t; final suite = PageController(viewportFraction: .72); int card = 0;
+  Timer? t; final suite = PageController(viewportFraction: 262 / 390); int card = 0;
   @override
   void initState() {
     super.initState(); final s = context.wfr;
@@ -63,101 +63,188 @@ class _HomeState extends State<HomeScreen> {
       t = Timer.periodic(const Duration(seconds: 30), (_) => setState(() {}));
     }
   }
-  @override void dispose() { t?.cancel(); super.dispose(); }
+  @override void dispose() { t?.cancel(); suite.dispose(); super.dispose(); }
   @override
   Widget build(BuildContext context) {
     final s = context.wf, d = s.data, demo = s.demo, list = s.upcoming(), now = s.currentMinutes;
     final next = list.where((it) => mins(it.m.start) > now).firstOrNull, current = list.where((it) => mins(it.m.start) <= now && mins(it.m.end) > now).firstOrNull;
     final startsIn = next == null ? 0 : mins(next.m.start) - now, moved = next == null ? null : s.movedNote(next.x.code, next.mi);
     final hour = now ~/ 60, greet = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
-    var free = 0; List<int>? freeAt; for (var i = 1; i < list.length; i++) { final g = mins(list[i].m.start) - mins(list[i - 1].m.end); if (g > 0) { free += g; freeAt ??= [mins(list[i - 1].m.end), mins(list[i].m.start)]; } }
-    final week = s.saved?.fold<int>(0, (a, x) => a + x.m.length) ?? 0, b = next == null ? null : d.places[d.catalog.buildingFor(next.m.room)], me = demo ? s.me : s.profile;
-    final nextCard = next != null ? Container(margin: const EdgeInsets.only(top: 14), padding: const EdgeInsets.all(16), decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(22), boxShadow: const [BoxShadow(color: Color(0x47132D6B), blurRadius: 40, offset: Offset(0, 18), spreadRadius: -12)]),
+    var free = 0, lastEnd = -1;
+    int? breakStart, breakEnd;
+    var gaps = 0;
+    for (final item in list) {
+      final start = mins(item.m.start), end = mins(item.m.end);
+      if (lastEnd >= 0 && start > lastEnd) {
+        free += start - lastEnd;
+        gaps++;
+        breakStart = lastEnd;
+        breakEnd = start;
+      }
+      if (end > lastEnd) lastEnd = end;
+    }
+    final week = s.saved?.fold<int>(0, (a, x) => a + x.m.length) ?? 0, me = demo ? s.me : s.profile;
+    final tomorrow = s.todayDay % 7 + 1;
+    var nextDay = tomorrow;
+    var later = <Item>[];
+    if (week > 0) {
+      for (var offset = 1; offset <= 7; offset++) {
+        nextDay = (s.todayDay + offset - 1) % 7 + 1;
+        later = s.upcoming(day: nextDay);
+        if (later.isNotEmpty) break;
+      }
+    }
+    final laterHeading = nextDay == tomorrow
+        ? (later.length == 1 ? 'Class tomorrow' : 'Classes tomorrow')
+        : nextDay == s.todayDay ? 'Next ${d.day(nextDay)}' : d.day(nextDay);
+    final featured = next ?? current ?? later.firstOrNull;
+    final inProgress = featured != null && featured == current;
+    final futureDay = next == null && current == null && later.isNotEmpty;
+    final dayDistance = (nextDay - s.todayDay + 7) % 7;
+    final minutesLeft = current == null ? 0 : mins(current.m.end) - now;
+    final dialValue = futureDay ? (dayDistance == 0 ? 7 : dayDistance) : inProgress ? minutesLeft : startsIn;
+    final dialUnit = futureDay ? (dialValue == 1 ? 'day to start' : 'days to start')
+        : inProgress ? 'min left' : 'min to start';
+    final dialFraction = futureDay ? (8 - dialValue) / 7
+        : inProgress ? 1 - minutesLeft / (mins(featured!.m.end) - mins(featured.m.start))
+        : (1 - startsIn / 60).clamp(.06, 1.0);
+    final b = featured == null ? null : d.places[d.catalog.buildingFor(featured.m.room)];
+    final agenda = futureDay ? later : list;
+    final agendaDay = futureDay ? nextDay : s.todayDay;
+    final breakLabel = gaps == 1
+        ? 'free ${range(fmtMin(breakStart!), fmtMin(breakEnd!))}'
+        : 'free between classes';
+    final nextCard = featured != null ? Container(margin: const EdgeInsets.only(top: 14), padding: const EdgeInsets.all(16), decoration: BoxDecoration(color: Colors.white, border: Border.all(color: C.blueSoft), borderRadius: BorderRadius.circular(22), boxShadow: const [BoxShadow(color: Color(0x10132D6B), blurRadius: 14, offset: Offset(0, 4))]),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Row(children: [const Tag('NEXT CLASS', gold: true, leading: Needle(size: 14)), const Spacer(), TextButton(onPressed: () => context.go('/schedule'), child: const Row(children: [Text('My schedule', style: TextStyle(fontFamily: T.ui, fontWeight: FontWeight.w700, fontSize: 14.5, color: C.navy2)), Icon(Ic.chev, size: 18, color: C.navy2)]))]),
+        Row(children: [Tag(inProgress ? 'IN CLASS NOW' : 'NEXT CLASS', gold: true, leading: Needle(size: 14)), const Spacer(), TextButton(style: TextButton.styleFrom(minimumSize: const Size(44, 44), tapTargetSize: MaterialTapTargetSize.shrinkWrap), onPressed: () => context.go('/schedule'), child: const Row(children: [Text('My schedule', style: TextStyle(fontFamily: T.ui, fontWeight: FontWeight.w700, fontSize: 14.5, color: C.navy2)), Icon(Ic.chev, size: 18, color: C.navy2)]))]),
         const SizedBox(height: 8),
-        Row(children: [Dial(value: startsIn, frac: (1 - startsIn / 60).clamp(.06, 1)), const SizedBox(width: 14), Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(next.x.code, style: const TextStyle(fontFamily: T.display, fontWeight: FontWeight.w700, fontSize: 24, color: C.navy)), const SizedBox(height: 4),
-          Text(next.x.title, style: const TextStyle(fontFamily: T.ui, fontSize: 14.5, height: 1.3, color: C.body)), const SizedBox(height: 8),
-          Text('${d.day(next.m.day)} · ${range(next.m.start, next.m.end)}', style: const TextStyle(fontFamily: T.ui, fontSize: 14, fontWeight: FontWeight.w700, color: C.blue))]))]),
+        Row(children: [Dial(value: dialValue, unit: dialUnit, frac: dialFraction), const SizedBox(width: 14), Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(featured.x.code, style: const TextStyle(fontFamily: T.display, fontWeight: FontWeight.w700, fontSize: 24, color: C.navy)), const SizedBox(height: 4),
+          Text(featured.x.title, style: const TextStyle(fontFamily: T.ui, fontSize: 14.5, height: 1.3, color: C.body)), const SizedBox(height: 8),
+          Text('${d.day(featured.m.day)} · ${range(featured.m.start, featured.m.end)}', style: const TextStyle(fontFamily: T.ui, fontSize: 14, fontWeight: FontWeight.w700, color: C.blue))]))]),
         if (moved != null) ...[const SizedBox(height: 12), NoteBox(rich('Moved today from **${moved.from}** to **${moved.to}**', style: const TextStyle(fontFamily: T.ui, fontSize: 14, color: Color(0xFF5C3A00))), kind: NK.warn, icon: Ic.alert)],
         const SizedBox(height: 14),
-        Container(padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12), decoration: BoxDecoration(borderRadius: BorderRadius.circular(16), gradient: const LinearGradient(colors: [C.goldSoft, Color(0xFFFFF6E2)]), border: Border.all(color: C.goldLine)),
-          child: IntrinsicHeight(child: Row(children: [Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.center, children: [const Text('ROOM', style: T.label), Text(next.m.room, style: T.room())]),
-            const VerticalDivider(color: C.goldLine, width: 32), Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.center, children: [const Text('BUILDING', style: T.label), Text(b?['name'] ?? 'Not recorded', style: T.h3),
-              Text(floorLabel(resolveRoom(b as Map?, next.m.room)?['floor'] as int?), style: T.small)]))]))),
+        Container(padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10), decoration: BoxDecoration(borderRadius: BorderRadius.circular(16), gradient: const LinearGradient(colors: [C.goldSoft, Color(0xFFFFF6E2)]), border: Border.all(color: C.goldLine)),
+          child: IntrinsicHeight(child: Row(children: [Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.center, children: [
+            const Text('ROOM', style: T.label),
+            Text(featured.m.room.isEmpty ? 'TBA' : featured.m.room, style: T.room()),
+          ])),
+            const SizedBox(width: 12), Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.center, children: [const Text('BUILDING', style: T.label), Text(b?['name'] ?? 'Not recorded', style: T.h3),
+              Text(floorLabel(resolveRoom(b as Map?, featured.m.room)?['floor'] as int?), style: T.small)]))]))),
         const SizedBox(height: 14),
-        Btn('Find classroom', icon: Ic.pin, wide: true, to: '/class/${enc(next.x.code)}/${next.mi}'),
-        if (moved != null) ...[const SizedBox(height: 10), Btn('Show the way from CICT', kind: BK.outline, icon: Ic.route, wide: true, to: '/map/route?from=${d.reminder['from']}&to=${d.catalog.buildingFor(next.m.room)}&room=${enc(next.m.room)}')],
+        Btn('Find classroom', icon: Ic.pin, wide: true, to: '/class/${enc(featured.x.code)}/${featured.mi}'),
+        if (moved != null) ...[const SizedBox(height: 10), Btn('Show the way from CICT', kind: BK.outline, icon: Ic.route, wide: true, to: '/map/route?from=${d.reminder['from']}&to=${d.catalog.buildingFor(featured.m.room)}&room=${enc(featured.m.room)}')],
       ]))
-      : Container(margin: const EdgeInsets.only(top: 14), padding: const EdgeInsets.all(16), decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(22), boxShadow: const [BoxShadow(color: Color(0x47132D6B), blurRadius: 40, offset: Offset(0, 18), spreadRadius: -12)]),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [const Tag('GET STARTED', icon: Ic.cal), const SizedBox(height: 12), Text(!demo && week > 0 ? 'No upcoming classes today' : 'Add your class schedule', style: T.h2), const SizedBox(height: 6),
-          Text(demo ? 'Scan your timetable once. WayFinder shows your next class and where it meets.' : 'Upload a timetable or add classes by hand. Your schedule is saved on this device.', style: T.body), const SizedBox(height: 16),
-          if (demo) ...[const Btn('Scan timetable', icon: Ic.camera, wide: true, to: '/scan'), const Center(child: LinkBtn('Add a class by hand', to: '/manual'))]
-          else const Btn('Add a class by hand', wide: true, to: '/manual')]));
-    return Screen(tab: Tab4.home, bg: C.home2, child: ListView(padding: const EdgeInsets.only(bottom: 110), children: [
-      Container(margin: const EdgeInsets.fromLTRB(10, 10, 10, 0), padding: const EdgeInsets.fromLTRB(16, 14, 16, 16), decoration: BoxDecoration(borderRadius: BorderRadius.circular(30),
-          gradient: const LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Colors.white, Color(0xFFF2F6FD)]), border: Border.all(color: const Color(0x0F132D6B))),
+      : Container(
+          margin: const EdgeInsets.only(top: 14),
+          padding: const EdgeInsets.all(16),
+          decoration: cardDeco(color: Colors.white, border: C.blueSoft, r: 22),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            const Align(alignment: Alignment.centerLeft, child: Tag('NEXT CLASS', gold: true, leading: Needle(size: 14))),
+            const SizedBox(height: 16),
+            if (!demo && (s.scheduleLoading || s.scheduleError != null))
+              const _TimetableStatus()
+            else ...[
+              Row(children: [
+                Container(width: 76, height: 76,
+                  decoration: BoxDecoration(shape: BoxShape.circle, color: C.blueSoft, border: Border.all(color: Colors.white, width: 4)),
+                  child: const Icon(Ic.cal, size: 32, color: C.navy2)),
+                const SizedBox(width: 14),
+                const Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text('Add your class schedule', style: T.h2),
+                  SizedBox(height: 4),
+                  Text('See when and where your next class meets.', style: T.small),
+                ])),
+              ]),
+              const SizedBox(height: 16),
+              Btn(demo ? 'Scan timetable' : 'Add my schedule', icon: Ic.cal, wide: true, to: demo ? '/scan' : '/schedule'),
+              const Center(child: LinkBtn('Add a class by hand', to: '/manual')),
+            ],
+          ]),
+        );
+    return ColoredBox(color: C.home2, child: Center(child: ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 600),
+      child: Screen(tab: Tab4.home, bg: C.home2, child: ListView(padding: const EdgeInsets.only(bottom: 110), children: [
+      Padding(padding: const EdgeInsets.fromLTRB(10, 10, 10, 0), child: DecoratedBox(
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(30),
+          gradient: const LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Colors.white, Color(0xFFF2F6FD)]),
+          border: Border.all(color: const Color(0x14132D6B)),
+        ),
+        child: ClipRRect(borderRadius: BorderRadius.circular(30), child: DecoratedBox(
+          decoration: const BoxDecoration(gradient: RadialGradient(
+            center: Alignment(-1, -.56), radius: .9, colors: [Color(0x33F3B53A), Color(0x00F3B53A)],
+          )),
+          child: Container(
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
+            decoration: const BoxDecoration(gradient: RadialGradient(
+              center: Alignment.topRight, radius: .92, colors: [Color(0x423F8FD2), Color(0x003F8FD2)],
+            )),
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Row(children: [Image.asset('assets/wf/logo-lockup.png', height: 36), const Spacer(),
-            Stack(clipBehavior: Clip.none, children: [IconBtn(Ic.bell, label: 'Notifications${s.unread > 0 ? ', ${s.unread} new' : ''}', onTap: () => context.push('/notifications')),
+            Stack(clipBehavior: Clip.none, children: [DecoratedBox(decoration: BoxDecoration(color: Colors.white.withValues(alpha: .8), shape: BoxShape.circle, border: Border.all(color: C.blueSoft)), child: IconBtn(Ic.bell, label: 'Notifications${s.unread > 0 ? ', ${s.unread} new' : ''}', onTap: () => context.push('/notifications'))),
               if (s.unread > 0) Positioned(right: 6, top: 6, child: Container(width: 16, height: 16, alignment: Alignment.center, decoration: const BoxDecoration(color: C.err, shape: BoxShape.circle), child: Text('${s.unread}', style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w700))))]),
             const SizedBox(width: 6),
             Semantics(
               button: true,
-              label: me == null ? 'Profile' : 'Your profile, ${me.name}',
+              label: !demo ? 'Settings' : me == null ? 'Profile' : 'Your profile, ${me.name}',
               child: GestureDetector(
                 onTap: () => context.push('/profile?step=3&edit=1'),
                 child: Container(
                   width: 40, height: 40, alignment: Alignment.center,
                   decoration: const BoxDecoration(color: C.navy, shape: BoxShape.circle, boxShadow: [BoxShadow(color: Colors.white, spreadRadius: 3), BoxShadow(color: C.gold, spreadRadius: 4.5)]),
                   child: me == null
-                      ? const Icon(Ic.user, color: Colors.white, size: 18)
+                      ? Icon(demo ? Ic.user : Icons.settings_outlined, color: Colors.white, size: 20)
                       : Text(me.initials, style: const TextStyle(fontFamily: T.ui, fontWeight: FontWeight.w700, fontSize: 14, color: Colors.white)),
                 ),
               ),
             ),
           ]),
-          const SizedBox(height: 18),
+          const SizedBox(height: 14),
           Text('${d.day(s.todayDay).toUpperCase()} · ${fmtMin(now)}', style: T.eyebrow), const SizedBox(height: 6),
-          Text(me == null ? '$greet.' : '$greet, ${me.first}.', style: const TextStyle(fontFamily: T.display, fontWeight: FontWeight.w700, fontSize: 34, height: 1.04, letterSpacing: -.7, color: C.navy)), const SizedBox(height: 8),
-          rich(current != null && next != null ? '${current.x.code} is on now in ${current.m.room}. Next: **${next.x.code} in $startsIn minutes**.' : next != null ? '${list.length} classes today. The first starts in **$startsIn minutes**.' : 'Let’s get your classes in one place.', style: const TextStyle(fontFamily: T.ui, fontSize: 16, height: 1.45, color: C.body), bold: const TextStyle(color: C.navy, fontWeight: FontWeight.w700)),
-          const SizedBox(height: 16),
+          Text(me == null ? '$greet.' : '$greet, ${me.first}.', style: const TextStyle(fontFamily: T.display, fontWeight: FontWeight.w700, fontSize: 35.1, height: 1.04, letterSpacing: -.7, color: C.navy)), const SizedBox(height: 8),
+          rich(current != null && next != null ? '${current.x.code} is on now in ${current.m.room}. Next: **${next.x.code} in $startsIn minutes**.' : next != null ? '${list.length} ${list.length == 1 ? 'class' : 'classes'} today. ${identical(list.first, next) ? 'The first' : 'Next class'} starts in **$startsIn minutes**.' : inProgress ? '${featured!.x.code} is on now until **${featured.m.end}**.' : futureDay ? 'Your next class is **${featured!.x.code}** on ${d.day(nextDay)} at **${featured.m.start}**.' : 'Let’s get your classes in one place.', style: const TextStyle(fontFamily: T.ui, fontSize: 16, letterSpacing: 0, height: 1.45, color: C.body), bold: const TextStyle(color: C.navy, fontWeight: FontWeight.w700)),
+          const SizedBox(height: 14),
           InkWell(onTap: () => context.push('/map?focus=search'), borderRadius: BorderRadius.circular(16), child: Container(height: 50, padding: const EdgeInsets.symmetric(horizontal: 16), decoration: BoxDecoration(color: const Color(0xE6FFFFFF), borderRadius: BorderRadius.circular(16), border: Border.all(color: const Color(0x14132D6B))),
-            child: const Row(children: [Icon(Ic.search, color: C.navy2), SizedBox(width: 10), Text('Search buildings, rooms, offices', style: TextStyle(fontFamily: T.ui, fontSize: 15.5, color: Color(0xFF6B7488)))]))),
+            child: const Row(children: [Icon(Ic.search, color: C.navy2), SizedBox(width: 10), Expanded(child: Text('Search buildings, rooms, offices', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontFamily: T.ui, fontSize: 15.5, color: Color(0xFF6B7488))))]))),
           nextCard,
-        ])),
-      if (next != null) ...[
+        ])))))),
+      if (week > 0) ...[
         const SizedBox(height: 22),
         Padding(padding: const EdgeInsets.symmetric(horizontal: 12), child: Row(children: [
           _Stat('${list.length}', 'classes today'), const SizedBox(width: 10),
-          _Stat(free >= 60 ? '${(free / 60).round()}h' : '${free}m', freeAt != null ? 'free ${fmtMin(freeAt[0]).replaceAll(RegExp(r' (AM|PM)'), '')}–${fmtMin(freeAt[1])}' : 'no gaps'), const SizedBox(width: 10),
+          _Stat(free > 0 && free % 60 == 0 ? '${free ~/ 60}h' : '${free}m', breakLabel), const SizedBox(width: 10),
           _Stat('$week', 'meetings this week')])),
         const SizedBox(height: 22),
-        Padding(padding: const EdgeInsets.symmetric(horizontal: 20), child: Row(children: [const Text('Today', style: T.h2), const Spacer(), TextButton(onPressed: () => context.go('/schedule?view=week&day=${s.todayDay}'), child: const Text('Week view ›', style: TextStyle(fontWeight: FontWeight.w700, color: C.navy2)))])),
-        _Today(items: list.where((it) => mins(it.m.end) > now).toList(), next: next),
+        Padding(padding: const EdgeInsets.symmetric(horizontal: 20), child: Row(children: [
+          Expanded(child: Text(futureDay ? laterHeading : 'Today', style: T.h2)),
+          TextButton(onPressed: () => context.go('/schedule?view=week&day=$agendaDay'),
+            child: Text(futureDay ? 'View day in My Schedule' : 'Week view ›',
+              style: const TextStyle(fontWeight: FontWeight.w700, color: C.navy2))),
+        ])),
+        _Today(items: agenda, next: featured),
       ],
       const SizedBox(height: 22),
       const Padding(padding: EdgeInsets.symmetric(horizontal: 20), child: Text('Get around campus', style: T.h2)), const SizedBox(height: 10),
-      SizedBox(height: 286, child: PageView(controller: suite, padEnds: false, onPageChanged: (i) => setState(() => card = i), children: [
-        if (demo) _Suite(title: 'Walk to Quezon Hall', sub: 'Preview the path from CICT, turn by turn.', tag: 'WALK', to: '/map/route?from=cict-building&to=quezon-hall&preview=1', preview: const MiniRoute())
-        else const _Suite(title: 'Campus map', sub: 'Browse campus buildings and floor plans.', tag: 'WALK', to: '/map', preview: Center(child: Icon(Ic.map, size: 36, color: C.navy))),
+      SizedBox(height: 275 + (MediaQuery.textScalerOf(context).scale(16) - 16).clamp(0, double.infinity) * 8, child: PageView(controller: suite, padEnds: false, onPageChanged: (i) => setState(() => card = i), children: [
+        const _Suite(title: 'Walk to Quezon Hall', sub: 'Preview the path from CICT, turn by turn.', tag: 'WALK',
+          to: '/map/route?from=cict-building&to=quezon-hall&preview=1', preview: MiniRoute()),
         _Suite(title: 'Directory', sub: 'Find an office and see which building and floor.', tag: 'FIND', to: '/directory', preview: Container(color: const Color(0xFFEEF3FC), padding: const EdgeInsets.all(12), child: const Column(mainAxisAlignment: MainAxisAlignment.center, children: [
           _ScRow('Registrar', 'Admin · F1', first: true), SizedBox(height: 6), _ScRow('Admission Office', 'Admin · F1'), SizedBox(height: 6), _ScRow('CAS-SC Office', 'Student’s Center · F2')]))),
-        _Suite(title: 'Ask WayFinder', sub: demo ? 'Ask where and when your classes meet.' : 'Ask about verified places, people and processes.', tag: 'ASK', onTap: () => openAsk(context), preview: !demo ? const Center(child: Icon(Ic.ask, size: 36, color: C.navy)) : Container(color: const Color(0xFFEEF3FC), padding: const EdgeInsets.all(12), child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+        _Suite(title: 'Ask WayFinder', sub: demo ? 'Ask where and when your classes meet.' : 'Ask about verified places, people and processes.', tag: 'ASK', onTap: () => openAsk(context), preview: Container(color: const Color(0xFFEEF3FC), padding: const EdgeInsets.all(12), child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
           Align(alignment: Alignment.centerRight, child: Container(padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8), decoration: const BoxDecoration(color: C.navy2, borderRadius: BorderRadius.only(topLeft: Radius.circular(14), topRight: Radius.circular(14), bottomLeft: Radius.circular(14), bottomRight: Radius.circular(4))),
-            child: const Text('Where is my Wednesday CIT 213 class?', style: TextStyle(fontSize: 12, color: Colors.white)))),
+            child: Text(demo ? 'Where is my Wednesday CIT 213 class?' : 'Where is the Registrar?', style: const TextStyle(fontSize: 12, color: Colors.white)))),
           const SizedBox(height: 8),
           Align(alignment: Alignment.centerLeft, child: Container(padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8), decoration: const BoxDecoration(color: Colors.white, borderRadius: BorderRadius.only(topLeft: Radius.circular(14), topRight: Radius.circular(14), bottomRight: Radius.circular(14), bottomLeft: Radius.circular(4))),
-            child: const Row(mainAxisSize: MainAxisSize.min, children: [Needle(size: 12), SizedBox(width: 6), Text('ICT 306 · 7:00 AM', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: C.navy))]))),
+            child: Row(mainAxisSize: MainAxisSize.min, children: [const Needle(size: 12), const SizedBox(width: 6), Flexible(child: Text(demo ? 'ICT 306 · 7:00 AM' : 'Search the campus directory', style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: C.navy)))]))),
         ]))),
       ])),
-      Row(mainAxisAlignment: MainAxisAlignment.center, children: [for (var i = 0; i < 3; i++) AnimatedContainer(duration: const Duration(milliseconds: 300), width: i == card ? 22 : 8, height: 8, margin: const EdgeInsets.all(3), decoration: BoxDecoration(color: i == card ? C.gold : C.line2, borderRadius: BorderRadius.circular(4)))]),
-      if (s.saved != null) ...[const SizedBox(height: 22), Container(margin: const EdgeInsets.symmetric(horizontal: 12), padding: const EdgeInsets.all(14), decoration: BoxDecoration(borderRadius: BorderRadius.circular(20), gradient: const LinearGradient(colors: [Color(0xFFEAF1FC), Color(0xFFF6F1E6)]), border: Border.all(color: const Color(0x292E6FB8))),
+      Row(mainAxisAlignment: MainAxisAlignment.center, children: [for (var i = 0; i < 3; i++) AnimatedContainer(duration: const Duration(milliseconds: 300), width: i == card ? 22 : 8, height: 8, margin: const EdgeInsets.all(3), decoration: BoxDecoration(color: i == card ? C.navy2 : C.line2, borderRadius: BorderRadius.circular(4)))]),
+      if (week > 0) ...[const SizedBox(height: 22), Container(margin: const EdgeInsets.symmetric(horizontal: 12), padding: const EdgeInsets.all(14), decoration: BoxDecoration(borderRadius: BorderRadius.circular(20), gradient: const LinearGradient(colors: [Color(0xFFEAF1FC), Color(0xFFF6F1E6)]), border: Border.all(color: const Color(0x292E6FB8))),
         child: Row(children: [Container(width: 44, height: 44, decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14)), child: const Icon(Ic.cal, color: C.navy2)), const SizedBox(width: 12),
-          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(demo ? 'SY 2026–2027 · 1ST SEMESTER' : 'LOCAL SCHEDULE', style: const TextStyle(fontFamily: T.ui, fontSize: 10.5, fontWeight: FontWeight.w800, letterSpacing: 1.2, color: C.blue)), Text('${s.saved!.length} subjects saved', style: T.h3), Text(demo ? 'Read from your timetable photo.' : 'Saved on this device.', style: T.small)])),
-          Btn(demo ? 'Rescan' : 'Open schedule', kind: BK.outline, small: true, to: demo ? '/scan' : '/schedule')]))],
-    ]));
+          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(demo ? 'SY 2026–2027 · 1ST SEMESTER' : 'MY TIMETABLE', style: const TextStyle(fontFamily: T.ui, fontSize: 10.5, fontWeight: FontWeight.w800, letterSpacing: 1.2, color: C.blue)), Text('${s.saved!.length} subjects saved', style: T.h3), Text(demo ? 'Read from your timetable photo.' : later.isNotEmpty && nextDay == tomorrow ? '${later.length} ${later.length == 1 ? 'class' : 'classes'} tomorrow · ${later.first.m.start}' : '$week weekly meetings', style: T.small)])),
+          Btn(demo ? 'Rescan' : 'View week', kind: BK.outline, small: true, to: demo ? '/scan' : '/schedule?view=week&day=$nextDay')]))],
+    ])))));
   }
 }
 class _Today extends StatelessWidget {
@@ -169,7 +256,7 @@ class _Today extends StatelessWidget {
       final dot = Container(width: 10, height: 10, margin: const EdgeInsets.symmetric(horizontal: 8),
           decoration: BoxDecoration(shape: BoxShape.circle, color: isNext ? C.gold : Colors.white, border: Border.all(color: isNext ? C.gold : C.line2, width: 2.5)));
       final code = Row(children: [
-        Text(it.x.code, style: const TextStyle(fontFamily: T.ui, fontWeight: FontWeight.w700, fontSize: 15.5, color: C.ink)),
+        Flexible(child: Text(it.x.code, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontFamily: T.ui, fontWeight: FontWeight.w700, fontSize: 15.5, color: C.ink))),
         if (isNext) ...[const SizedBox(width: 6), const Tag('Next', gold: true)],
       ]);
       return InkWell(
@@ -182,7 +269,7 @@ class _Today extends StatelessWidget {
             SizedBox(width: 62, child: Text(it.m.start, style: TextStyle(fontFamily: T.ui, fontSize: 13, fontWeight: FontWeight.w700, color: isNext ? C.warn : C.muted))),
             dot,
             Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [code, Text(it.x.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: T.small)])),
-            Text(it.m.room, style: T.room(22)),
+            ConstrainedBox(constraints: const BoxConstraints(maxWidth: 84), child: Text(it.m.room.isEmpty ? 'TBA' : it.m.room, textAlign: TextAlign.end, maxLines: 2, overflow: TextOverflow.ellipsis, style: T.room(22))),
           ]),
         ),
       );
@@ -197,7 +284,7 @@ class _Today extends StatelessWidget {
 class _Stat extends StatelessWidget {
   const _Stat(this.n, this.l); final String n, l;
   @override
-  Widget build(BuildContext context) => Expanded(child: Container(padding: const EdgeInsets.fromLTRB(10, 14, 10, 12), decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(18), border: Border.all(color: const Color(0x0F132D6B)), boxShadow: const [BoxShadow(color: Color(0x59132D6B), blurRadius: 24, offset: Offset(0, 10), spreadRadius: -14)]),
+  Widget build(BuildContext context) => Expanded(child: Container(constraints: const BoxConstraints(minHeight: 94), padding: const EdgeInsets.fromLTRB(8, 14, 8, 12), decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(18), border: Border.all(color: const Color(0x0F132D6B)), boxShadow: const [BoxShadow(color: Color(0x59132D6B), blurRadius: 24, offset: Offset(0, 10), spreadRadius: -14)]),
       child: Column(children: [Text(n, style: const TextStyle(fontFamily: T.display, fontWeight: FontWeight.w700, fontSize: 30, height: 1, color: C.blue)), const SizedBox(height: 6), Text(l, textAlign: TextAlign.center, style: const TextStyle(fontFamily: T.ui, fontSize: 12, fontWeight: FontWeight.w600, color: C.muted))])));
 }
 class _ScRow extends StatelessWidget {
@@ -216,7 +303,7 @@ class _Suite extends StatelessWidget {
   Widget build(BuildContext context) => Padding(padding: const EdgeInsets.fromLTRB(12, 4, 0, 14), child: Material(color: Colors.white, borderRadius: BorderRadius.circular(22), clipBehavior: Clip.antiAlias, elevation: 0,
       child: InkWell(onTap: onTap ?? () => context.push(to!), child: Container(decoration: BoxDecoration(borderRadius: BorderRadius.circular(22), border: Border.all(color: const Color(0x12132D6B))), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         SizedBox(height: 124, width: double.infinity, child: preview),
-        Padding(padding: const EdgeInsets.fromLTRB(16, 14, 16, 16), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Padding(padding: const EdgeInsets.fromLTRB(16, 12, 16, 10), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Row(children: [Flexible(child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontFamily: T.display, fontWeight: FontWeight.w700, fontSize: 18, color: C.navy))), const Icon(Ic.chev, size: 18, color: C.navy)]),
           const SizedBox(height: 6), Text(sub, style: T.small, maxLines: 2), const SizedBox(height: 8), Tag(tag)])),
       ])))));
@@ -425,11 +512,7 @@ class ScheduleScreen extends StatelessWidget {
     state.weekDay = selectedDay;
     final showDay = week ? selectedDay : state.todayDay;
     final schedule = state.saved ?? <Subject>[];
-    final items = [
-      for (final (si, subject) in schedule.indexed)
-        for (final (mi, meeting) in subject.m.indexed)
-          if (meeting.day == showDay) Item(subject, si, mi, meeting),
-    ]..sort((a, b) => mins(a.m.start).compareTo(mins(b.m.start)));
+    final items = state.upcoming(day: showDay);
     final total = schedule.fold<int>(0, (count, subject) => count + subject.m.length);
     final account = state.timetable;
     final showTimeline = state.demo || total > 0;
@@ -443,55 +526,24 @@ class ScheduleScreen extends StatelessWidget {
             Text('My schedule', style: T.h1()),
             const SizedBox(height: 8),
             Text(
-              total == 0
-                  ? 'Your timetable is empty'
-                  : '${schedule.length} ${schedule.length == 1 ? 'subject' : 'subjects'} · $total weekly ${total == 1 ? 'meeting' : 'meetings'}',
+              total > 0
+                  ? '${schedule.length} ${schedule.length == 1 ? 'subject' : 'subjects'} · $total weekly ${total == 1 ? 'meeting' : 'meetings'}'
+                  : (state.scheduleLoading || state.scheduleError != null)
+                      ? 'Saved timetable'
+                      : 'Your timetable is empty',
               style: T.small,
             ),
             const SizedBox(height: 12),
             if (state.demo && saved)
               const NoteBox(Text('Schedule saved.'), kind: NK.ok, icon: Ic.check),
             if (!state.demo) ...[
-              if (account != null)
-                Row(children: [
-                  Expanded(child: Text(
-                    account.email ?? 'Sign in to save and access your timetable on other devices.',
-                    style: T.small,
-                    overflow: TextOverflow.ellipsis,
-                    maxLines: 2,
-                  )),
-                  TextButton(
-                    onPressed: () async {
-                      if (account.userId == null) {
-                        await signInForTimetable(context, account);
-                      } else {
-                        try {
-                          await account.signOut();
-                        } catch (_) {
-                          if (context.mounted) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(content: Text('Couldn’t sign out. Try again.')),
-                            );
-                          }
-                        }
-                      }
-                    },
-                    child: Text(account.userId == null ? 'Sign in' : 'Sign out'),
-                  ),
-                ]),
-              if (state.scheduleLoading) const LinearProgressIndicator(),
-              if (state.scheduleError case final message?) ...[
-                NoteBox(Text(message), kind: NK.warn),
-                TextButton(onPressed: state.refreshSchedule, child: const Text('Reload timetable')),
+              const _TimetableStatus(),
+              if (total == 0 && !state.scheduleLoading && state.scheduleError == null) ...[
+                const Text('Upload a PDF or image to add your classes.', style: T.body),
+                const SizedBox(height: 12),
+                const Btn('Upload timetable', icon: Ic.photo, wide: true, to: '/scan'),
+                const Center(child: LinkBtn('Add a class by hand', to: '/manual')),
               ],
-              if (total == 0 && !state.scheduleLoading)
-                const Padding(
-                  padding: EdgeInsets.only(bottom: 10),
-                  child: Text('Upload a PDF or image to add your classes.', style: T.body),
-                ),
-              const Btn('Upload timetable', icon: Ic.photo, wide: true, to: '/scan'),
-              const Center(child: LinkBtn('Add a class by hand', to: '/manual')),
-              const SizedBox(height: 16),
             ],
             if (showTimeline) ...[
               Seg(
@@ -516,15 +568,63 @@ class ScheduleScreen extends StatelessWidget {
                 const SizedBox(height: 16),
               ],
               Text(week ? data.day(showDay) : 'Today · ${data.day(showDay)}', style: T.h2),
-              const SizedBox(height: 8),
-              if (items.isNotEmpty)
-                _Rail(items: items, isToday: !week)
-              else
+              if (!state.demo && items.isNotEmpty)
+                Text('${items.length} ${items.length == 1 ? 'class' : 'classes'}', style: T.small),
+              const SizedBox(height: 10),
+              if (items.isNotEmpty) ...[
+                if (state.demo)
+                  _Rail(items: items, isToday: !week)
+                else
+                  for (final item in items)
+                    Card(
+                      margin: const EdgeInsets.only(bottom: 8),
+                      color: Colors.white,
+                      clipBehavior: Clip.antiAlias,
+                      child: ListTile(
+                        leading: const Icon(Ic.cal, color: C.blue),
+                        title: Text(item.x.title, style: T.h3),
+                        subtitle: Text(
+                          '${item.x.code} · ${range(item.m.start, item.m.end)}\n'
+                          '${item.m.room.isEmpty ? 'Room to be confirmed' : item.m.room}',
+                          style: T.small,
+                        ),
+                        trailing: const Icon(Ic.chev, color: C.navy),
+                        onTap: () => context.push('/class/${enc(item.x.code)}/${item.mi}'),
+                      ),
+                    ),
+              ] else
                 Container(
                   padding: const EdgeInsets.all(18),
                   decoration: cardDeco(color: C.sand, border: C.line2),
                   child: const Center(child: Text('No classes scheduled for this day.', style: T.body)),
                 ),
+            ],
+            if (!state.demo && (total > 0 || account != null)) ...[
+              const SizedBox(height: 24),
+              Material(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(18),
+                clipBehavior: Clip.antiAlias,
+                child: ExpansionTile(
+                  leading: const Icon(Icons.tune, color: C.navy),
+                  title: const Text('Manage timetable', style: T.h3),
+                  childrenPadding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
+                  expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (total > 0 || state.scheduleError != null) ...[
+                      const Btn('Upload additional classes', icon: Ic.photo, wide: true, to: '/scan'),
+                      const SizedBox(height: 8),
+                      const Btn('Replace timetable', icon: Icons.swap_horiz, kind: BK.outline, wide: true, to: '/scan?replace=1'),
+                      const Center(child: LinkBtn('Add a class by hand', to: '/manual')),
+                    ],
+                    if (account != null && account.userId == null)
+                      TextButton(
+                        onPressed: () => signInForTimetable(context, account),
+                        child: const Text('Sign in to sync your classes'),
+                      ),
+                  ],
+                ),
+              ),
             ],
             if (state.demo) const Center(child: LinkBtn('Scan a new timetable', to: '/scan')),
           ],
@@ -533,6 +633,37 @@ class ScheduleScreen extends StatelessWidget {
     );
   }
 }
+class _TimetableStatus extends StatelessWidget {
+  const _TimetableStatus();
+
+  @override
+  Widget build(BuildContext context) {
+    final state = context.wf;
+    if (state.scheduleLoading) {
+      return const Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text('Loading your saved timetable…', style: T.small),
+          SizedBox(height: 8),
+          LinearProgressIndicator(),
+        ],
+      );
+    }
+    final message = state.scheduleError;
+    if (message == null) return const SizedBox.shrink();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        NoteBox(Text(message), kind: NK.warn),
+        TextButton(
+          onPressed: state.refreshSchedule,
+          child: const Text('Retry timetable'),
+        ),
+      ],
+    );
+  }
+}
+
 class _WeekDay extends StatelessWidget {
   const _WeekDay(this.k, {required this.on, required this.ms}); final int k; final bool on; final List<Meeting> ms;
   @override
@@ -614,6 +745,19 @@ class ClassScreen extends StatelessWidget {
         if (!s.demo) ...[
           const SizedBox(height: 12),
           Card(child: ListTile(
+            leading: const Icon(Icons.edit_outlined),
+            title: const Text('Edit class details'),
+            subtitle: const Text('Description and classroom code'),
+            trailing: const Icon(Ic.chev),
+            onTap: () async {
+              final edited = await showDialog<bool>(
+                context: context,
+                builder: (_) => _ClassDetailsDialog(state: s, subject: x, index: mi),
+              );
+              if (edited == true && context.mounted) context.go('/schedule');
+            },
+          )),
+          Card(child: ListTile(
             leading: const Icon(Icons.person_outline),
             title: Text(m.professor ?? 'Add a professor'),
             subtitle: const Text('Professor for this subject'),
@@ -629,6 +773,74 @@ class ClassScreen extends StatelessWidget {
         Btn(s.demo ? 'Ask about this class' : 'Ask about campus', kind: BK.outline, wide: true, onTap: () => openAsk(context)),
       ]))]));
   }
+}
+
+class _ClassDetailsDialog extends StatefulWidget {
+  const _ClassDetailsDialog({required this.state, required this.subject, required this.index});
+  final WFState state;
+  final Subject subject;
+  final int index;
+
+  @override
+  State<_ClassDetailsDialog> createState() => _ClassDetailsDialogState();
+}
+
+class _ClassDetailsDialogState extends State<_ClassDetailsDialog> {
+  final form = GlobalKey<FormState>();
+  late final description = TextEditingController(text: widget.subject.title);
+  late final room = TextEditingController(text: widget.subject.m[widget.index].room);
+  bool saving = false;
+  String? error;
+
+  @override
+  void dispose() {
+    description.dispose();
+    room.dispose();
+    super.dispose();
+  }
+
+  Future<void> save() async {
+    if (saving || !form.currentState!.validate()) return;
+    setState(() { saving = true; error = null; });
+    try {
+      await widget.state.editClassDetails(widget.subject, widget.index, description.text, room.text);
+      if (mounted) Navigator.pop(context, true);
+    } catch (_) {
+      if (mounted) setState(() {
+        saving = false;
+        error = 'Couldn’t save the class. Reload your timetable and try again.';
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: const Text('Edit class details'),
+    scrollable: true,
+    content: Form(
+      key: form,
+      child: Column(mainAxisSize: MainAxisSize.min, children: [
+        TextFormField(
+          controller: description,
+          enabled: !saving,
+          maxLength: 150,
+          decoration: const InputDecoration(labelText: 'Class description', helperText: 'Applies to this subject'),
+          validator: (value) => value == null || value.trim().isEmpty ? 'Enter a description' : null,
+        ),
+        TextFormField(
+          controller: room,
+          enabled: !saving,
+          maxLength: 60,
+          decoration: const InputDecoration(labelText: 'Classroom code', helperText: 'Applies to this meeting'),
+        ),
+        if (error != null) NoteBox(Text(error!), kind: NK.warn),
+      ]),
+    ),
+    actions: [
+      TextButton(onPressed: saving ? null : () => Navigator.pop(context), child: const Text('Cancel')),
+      FilledButton(onPressed: saving ? null : save, child: Text(saving ? 'Saving…' : 'Save changes')),
+    ],
+  );
 }
 
 class _ProfessorDialog extends StatefulWidget {

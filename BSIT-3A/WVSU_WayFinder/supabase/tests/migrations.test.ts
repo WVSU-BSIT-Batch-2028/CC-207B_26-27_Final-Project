@@ -29,7 +29,7 @@ beforeAll(async () => {
     grant usage on schema storage to authenticated; grant all on storage.objects to authenticated; grant usage, select on all sequences in schema storage to authenticated;
     insert into auth.users values ('${A}'), ('${B}');
   `);
-  for (const f of ["0001_places.sql", "0002_faculty.sql", "0003_schedule.sql", "0004_processes.sql", "0005_campus_paths.sql", "0006_building_features.sql", "0007_rooms_on_blueprints.sql", "0012_student_timetable.sql"]) await db.exec(sql(f));
+  for (const f of ["0001_places.sql", "0002_faculty.sql", "0003_schedule.sql", "0004_processes.sql", "0005_campus_paths.sql", "0006_building_features.sql", "0007_rooms_on_blueprints.sql", "0012_student_timetable.sql", "0013_manage_student_timetable.sql"]) await db.exec(sql(f));
   await db.exec(`grant select on public.places to anon, authenticated;`);
   await db.exec(`
     insert into places (id, kind, name, status, source, verified_by, verified_at) values ('office-reg', 'office', 'Registrar', 'verified', 's', 'v', now());
@@ -143,6 +143,40 @@ describe("private schedules", () => {
     await expect(as("authenticated", A, `insert into class_sessions (user_id, subject, weekday, start_time, end_time, room_code_raw) values ('${B}', 'x', 1, '08:00', '09:00', 'x')`)).rejects.toThrow(/row-level security/);
     await expect(as("authenticated", A, "insert into class_sessions (subject, weekday, start_time, end_time, room_code_raw, tz) values ('x', 1, '08:00', '09:00', 'x', 'UTC')")).rejects.toThrow(/check/);
   });
+  it("edits a selected room, rolls back a failed replacement and preserves other accounts", async () => {
+    const first = "924fd658-f924-4a16-acc1-61751e897142";
+    const second = "924fd658-f924-4a16-acc1-61751e897143";
+    const replacement = "924fd658-f924-4a16-acc1-61751e897144";
+    await as("authenticated", A, `
+      insert into class_sessions (id, subject, weekday, start_time, end_time, room_code_raw)
+      values ('${first}', 'IT 102 Networks', 1, '10:00', '11:00', 'ICT 103'),
+             ('${second}', 'IT 102 Networks', 2, '10:00', '11:00', 'ICT 104')
+    `);
+    const edit = (owner: string) => `select public.edit_timetable_class(
+      '${owner}', array['${first}', '${second}']::uuid[], '${first}', 'IT 102 Network Design', 'ICT 107'
+    )`;
+    await expect(as("authenticated", B, edit(B))).rejects.toThrow(/schedule changed/);
+    await as("authenticated", A, edit(A));
+    const rows = () => as("authenticated", A, `
+      select subject, room_code_raw from class_sessions where id in ('${first}', '${second}') order by id
+    `);
+    const edited = [
+      { subject: "IT 102 Network Design", room_code_raw: "ICT 107" },
+      { subject: "IT 102 Network Design", room_code_raw: "ICT 104" },
+    ];
+    expect(await rows()).toEqual(edited);
+    const replace = (owner: string, meetings: unknown[]) =>
+      `select public.replace_student_timetable('${owner}', null, null, '${JSON.stringify(meetings)}') as added`;
+    await expect(as("authenticated", A, replace(A, []))).rejects.toThrow(/between 1 and 500/);
+    expect(await rows()).toEqual(edited);
+    const otherBefore = await as("authenticated", B, "select id from class_sessions order by id");
+    const valid = [{ id: replacement, subject: "New class", weekday: 4, start_time: "08:00", end_time: "09:00", room_code_raw: "QH 1" }];
+    await expect(as("authenticated", B, replace(A, valid))).rejects.toThrow(/same account/);
+    expect(await as("authenticated", A, replace(A, valid))).toEqual([{ added: 1 }]);
+    expect(await as("authenticated", A, "select id from class_sessions")).toEqual([{ id: replacement }]);
+    expect(await as("authenticated", B, "select id from class_sessions order by id")).toEqual(otherBefore);
+  });
+
   it("0007: room spots are fractions of the image, readable only when verified; prefixes are upper-case letters", async () => {
     await db.exec(`
       insert into places (id, kind, name, status) values ('bldg-cict', 'building', 'CICT Building', 'verified');

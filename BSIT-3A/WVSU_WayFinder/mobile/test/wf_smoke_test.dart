@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -9,10 +10,12 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:wvsu_wayfinder/core/config.dart';
 import 'package:wvsu_wayfinder/core/mode.dart';
 import 'package:wvsu_wayfinder/data/faculty_repository.dart';
+import 'package:wvsu_wayfinder/data/schedule.dart' show ClassSession;
 import 'package:wvsu_wayfinder/data/schedule_import.dart';
 import 'package:wvsu_wayfinder/screens/import_schedule_screen.dart';
 import 'package:wvsu_wayfinder/wf/app.dart';
 import 'package:wvsu_wayfinder/wf/core.dart';
+import 'package:wvsu_wayfinder/wf/live/student_timetable.dart';
 import 'package:wvsu_wayfinder/wf/map_catalog.dart';
 import 'package:wvsu_wayfinder/wf/ui.dart';
 
@@ -23,6 +26,27 @@ Future<WFData> open(WidgetTester t, String route, {Map? paths, FacultyRepository
   await t.pumpWidget(WFApp(state: WFState(data!, facultyRepository: faculty, mode: mode), initial: route));
   await t.pump(const Duration(milliseconds: 600));
   return data;
+}
+
+class _StalledTimetable implements StudentTimetable {
+  final firstRead = Completer<List<ClassSession>>();
+  int reads = 0;
+
+  @override
+  String get userId => 'student';
+  @override
+  Stream<String?> get accountChanges => const Stream.empty();
+  @override
+  Future<List<ClassSession>> load(String owner) async {
+    if (reads++ == 0) return firstRead.future;
+    return parseScheduleText(
+      'Subject Code | Description | Day | Time | Room\n'
+      'BIO 210 | Ecology | Monday | 10:00-12:00 | QH 1',
+    ).sessions;
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 class _VerifiedFaculty implements FacultyRepository {
@@ -128,6 +152,63 @@ void main() {
     });
   }
 
+  testWidgets('Live Home can retry a stalled timetable fetch', (t) async {
+    final data = await t.runAsync(WFData.load);
+    final account = _StalledTimetable();
+    final state = WFState(data!, mode: AppMode.live, timetable: account);
+    await t.pumpWidget(WFApp(state: state, initial: '/home'));
+    expect(find.text('Loading your saved timetable…'), findsOneWidget);
+    await t.pump(WFState.scheduleLoadTimeout);
+    expect(find.text('Loading your saved timetable…'), findsNothing);
+    expect(find.text('Retry timetable'), findsOneWidget);
+
+    await t.tap(find.text('Retry timetable'));
+    await t.pumpAndSettle();
+    expect(state.saved?.single.code, 'BIO 210');
+    expect(state.scheduleError, isNull);
+    account.firstRead.complete([]);
+    await t.pump();
+    expect(state.saved?.single.code, 'BIO 210');
+    await t.pumpWidget(const SizedBox());
+    state.dispose();
+  });
+
+  testWidgets('Live Home summarizes tomorrow and keeps timetable tools below the schedule', (t) async {
+    await open(t, '/home', mode: AppMode.live);
+    final app = t.widget<WFApp>(find.byType(WFApp));
+    final state = app.state;
+    final tomorrow = state.todayDay % 7 + 1;
+    state.update(() {
+      state.saved = [
+        Subject('BIO 210', 'Ecology', null, [
+          Meeting(tomorrow, '7:00 AM', '8:00 AM', 'QH 1'),
+        ]),
+      ];
+    });
+    await t.pumpAndSettle();
+    expect(find.text('Ecology'), findsWidgets);
+    expect(find.text('1'), findsWidgets);
+    expect(find.text('day to start'), findsOneWidget);
+    expect(find.text('Find classroom'), findsOneWidget);
+    expect(find.textContaining('7:00', skipOffstage: true), findsWidgets);
+    expect(find.text('Add a class by hand'), findsNothing);
+
+    final openDay = find.text('View day in My Schedule');
+    await t.scrollUntilVisible(openDay, 180, scrollable: find.byType(Scrollable).first);
+    expect(find.text('Class tomorrow'), findsOneWidget);
+    await t.tap(openDay);
+    await t.pumpAndSettle();
+    expect(state.weekDay, tomorrow);
+    expect(find.text('Upload additional classes'), findsNothing);
+    final manage = find.text('Manage timetable');
+    await t.ensureVisible(manage);
+    await t.tap(manage);
+    await t.pumpAndSettle();
+    expect(find.text('Upload additional classes'), findsOneWidget);
+    expect(find.text('Replace timetable'), findsOneWidget);
+    expect(find.text('Sign out'), findsNothing);
+  });
+
   testWidgets('Live imports and confirms a timetable in its own schedule', (t) async {
     ImportScheduleScreen.debugImport = () async => parseScheduleText(
       'Subject Code | Description | Day | Time | Room | Faculty\n'
@@ -171,6 +252,34 @@ void main() {
     await t.pumpAndSettle();
     expect(state.saved!.single.m.single.professor, 'Prof Updated');
     expect(find.text('Prof Updated'), findsOneWidget);
+    final router = GoRouter.of(t.element(find.text('Prof Updated')));
+    final edit = find.text('Edit class details');
+    await t.ensureVisible(edit);
+    await t.tap(edit);
+    await t.pumpAndSettle();
+    await t.enterText(find.widgetWithText(TextFormField, 'Class description'), 'Applied Biochemistry');
+    await t.enterText(find.widgetWithText(TextFormField, 'Classroom code'), 'QH 1');
+    await t.tap(find.text('Save changes'));
+    await t.pumpAndSettle();
+    expect(state.saved!.single.title, 'Applied Biochemistry');
+    expect(state.saved!.single.m.single.room, 'QH 1');
+
+    ImportScheduleScreen.debugImport = () async => parseScheduleText(
+      'Subject Code | Description | Day | Time | Room\n'
+      'BIO 210 | Ecology | Monday | 10:00-12:00 | QH 2',
+    );
+    router.go('/scan?replace=1');
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const Key('choose-schedule')));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const Key('save-import')));
+    await t.pumpAndSettle();
+    expect(find.text('Replace your timetable?'), findsOneWidget);
+    expect(state.saved!.single.code, 'CHEM 272');
+    await t.tap(find.widgetWithText(FilledButton, 'Replace timetable'));
+    await t.pumpAndSettle();
+    expect(state.saved!.single.code, 'BIO 210');
+
   });
 
   testWidgets('redesigned faculty search opens a verified profile and links to its room', (t) async {

@@ -46,6 +46,7 @@ class StudentTimetable {
     String owner,
     List<ClassSession> meetings, {
     ScheduleDocument? document,
+    bool replace = false,
   }) async {
     _requireAccount(owner);
     String? path;
@@ -73,7 +74,7 @@ class StudentTimetable {
     }
     _requireAccount(owner);
     return await _client.rpc<int>(
-      'import_student_timetable',
+      replace ? 'replace_student_timetable' : 'import_student_timetable',
       params: {
         'expected_user': owner,
         'import_upload': document?.id,
@@ -81,6 +82,20 @@ class StudentTimetable {
         'meetings': meetings.map((meeting) => meeting.toJson()).toList(),
       },
     );
+  }
+
+  Future<void> editClass(
+    String owner, List<String> meetingIds, String roomMeeting,
+    String subject, String classroom,
+  ) async {
+    _requireAccount(owner);
+    await _client.rpc<void>('edit_timetable_class', params: {
+      'expected_user': owner,
+      'meeting_ids': meetingIds,
+      'room_meeting': roomMeeting,
+      'description': subject,
+      'classroom': classroom,
+    });
   }
 
   Future<void> setProfessor(

@@ -195,17 +195,32 @@ class LiveAccountScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final auth = context.wf.studentAuth;
-    final email = auth?.email;
+    final state = context.wf;
+    final auth = state.studentAuth;
+    final timetable = state.timetable;
+    final email = timetable?.email ?? auth?.email;
     return Screen(child: Column(children: [
-      const TopBar(title: 'Your account', back: '/home'),
+      const TopBar(title: 'Settings', back: '/home'),
       Expanded(child: ListView(padding: const EdgeInsets.all(20), children: [
+        const Text('Account', style: T.h2),
+        const SizedBox(height: 12),
         if (email == null) const Btn('Go to sign-in', to: '/login', wide: true)
         else ...[
           Text('Signed in as $email', style: T.body),
           const SizedBox(height: 16),
-          Btn('Log out', wide: true, kind: BK.danger, onTap: () async {
-            if (await auth!.signOut() && context.mounted) context.go('/login?out=1');
+          Btn('Sign out', wide: true, kind: BK.danger, onTap: () async {
+            try {
+              if (timetable != null) {
+                await timetable.signOut();
+              } else if (!await auth!.signOut()) {
+                return;
+              }
+              if (context.mounted) context.go('/login?out=1');
+            } catch (_) {
+              if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(content: Text('Couldn’t sign out. Try again.')),
+              );
+            }
           }),
         ],
         if (auth?.error case final message?) ...[const SizedBox(height: 8), NoteBox(Text(message), kind: NK.warn)],
