@@ -9,11 +9,9 @@ import 'package:websupark/screens/guard/recent_checks_screen.dart';
 import 'package:websupark/screens/guard/report_submitted_screen.dart';
 import 'package:websupark/screens/guard/report_violation_screen.dart';
 import 'package:websupark/screens/guard/scan_vehicle_pass_screen.dart';
-import 'package:websupark/screens/guard/vehicle_record_screen.dart';
-import 'package:websupark/screens/guard/verify_parking_screen.dart';
+import 'package:websupark/screens/guard/services/vehicle_record_screen.dart';
+import 'package:websupark/screens/guard/services/verify_parking_screen.dart';
 
-/// Route name of the Recent Checks page. It has no entry in AppRoutes, so it
-/// is defined here. It only exists inside the guard shell.
 const String guardRecentChecksRoute = 'guard-recent-checks';
 
 /// Reads the arguments given to Navigator.pushNamed, if they have type T.

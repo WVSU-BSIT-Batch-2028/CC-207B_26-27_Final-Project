@@ -3,9 +3,11 @@ import 'dart:async';
 import 'package:camera/camera.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:websupark/models/pass_type.dart';
 import 'package:websupark/routes/app_routes.dart';
 import 'package:websupark/screens/guard/data/guard_log.dart';
 import 'package:websupark/screens/guard/data/sample_guard_data.dart';
+import 'package:websupark/screens/guard/services/pass_classifier_service.dart';
 import 'package:websupark/screens/guard/services/pass_recognition_service.dart';
 import 'package:websupark/screens/guard/utils/pass_number_validator.dart';
 import 'package:websupark/screens/guard/widgets/dashed_rrect_painter.dart';
@@ -17,11 +19,72 @@ import 'package:websupark/theme/app_colors.dart';
 /// scans. Set it to 2 for extra caution.
 const int _requiredAgreeingReads = 1;
 
-/// Time between two automatic scans.
-const Duration _scanInterval = Duration(milliseconds: 1500);
+/// Short pause between two scans. The next scan only starts after the
+/// previous one has FINISHED (or timed out), so scans never pile up.
+const Duration _scanInterval = Duration(milliseconds: 300);
 
 /// What the camera is doing.
 enum _CameraMode { starting, on, error, off }
+
+/// The color model must be at least this sure before its answer is used.
+const double _minColorConfidence = 0.70;
+
+/// Time limits: a scan that gets stuck can never keep the screen on
+/// "Scanning..." forever.
+const Duration _colorTimeout = Duration(seconds: 10);
+const Duration _ocrTimeout = Duration(seconds: 15);
+
+/// The number read from the pass belongs to another pass color than the one
+/// the camera sees. When the SAME number is read this many scans in a row,
+/// the guard is asked anyway (with a warning), so a wrong color guess can
+/// never block a pass forever.
+const int _mismatchReadsBeforeAsking = 3;
+
+/// Size of the yellow scan frame (width : height) and its maximum width.
+const double _frameAspect = 1.15;
+const double _frameMaxWidth = 560;
+
+/// "Navy Blue", "White", "WVSU Blue" or "Yellow".
+String _colorName(PassType type) {
+  if (type == PassType.studentWithParking) return 'Navy Blue';
+  if (type == PassType.parentGuardianWithParking) return 'White';
+  if (type == PassType.facultyStaffWithParking) return 'WVSU Blue';
+  return 'Yellow';
+}
+
+/// Color used for the scan frame once a pass color is detected.
+Color _passColor(PassType type) {
+  if (type == PassType.studentWithParking) return const Color(0xFF5B7CFF);
+  if (type == PassType.parentGuardianWithParking) return Colors.white;
+  if (type == PassType.facultyStaffWithParking) return const Color(0xFF38BDF8);
+  return const Color(0xFFFFC53D);
+}
+
+/// Turns a Teachable Machine class name into a pass type. Forgiving about
+/// the exact wording ("Yellow", "Yellow Pass", "yellow pass 1" all work).
+PassType? _passTypeFromLabel(String? label) {
+  if (label == null) return null;
+  final l = label.toLowerCase();
+  if (l.contains('no pass') || l.contains('nopass') || l.contains('none')) {
+    return null;
+  }
+  if (l.contains('yellow') || l.contains('without')) {
+    return PassType.withoutParking;
+  }
+  if (l.contains('navy') || l.contains('student')) {
+    return PassType.studentWithParking;
+  }
+  if (l.contains('white') || l.contains('parent') || l.contains('guardian')) {
+    return PassType.parentGuardianWithParking;
+  }
+  if (l.contains('wvsu') ||
+      l.contains('faculty') ||
+      l.contains('staff') ||
+      l.contains('light blue')) {
+    return PassType.facultyStaffWithParking;
+  }
+  return null;
+}
 
 class ScanVehiclePassScreen extends StatefulWidget {
   const ScanVehiclePassScreen({super.key});
@@ -30,9 +93,9 @@ class ScanVehiclePassScreen extends StatefulWidget {
   State<ScanVehiclePassScreen> createState() => _ScanVehiclePassScreenState();
 }
 
-class _ScanVehiclePassScreenState extends State<ScanVehiclePassScreen> {
+class _ScanVehiclePassScreenState extends State<ScanVehiclePassScreen>
+    with SingleTickerProviderStateMixin {
   Timer? _elapsedTimer;
-  Timer? _scanTimer;
 
   int _seconds = 0;
 
@@ -72,9 +135,27 @@ class _ScanVehiclePassScreenState extends State<ScanVehiclePassScreen> {
   String? _cameraError;
   String _scanStatus = 'Starting the camera...';
 
+  // ---- Pass color (Teachable Machine), read together with the number ----
+
+  /// The pass color seen in the last photo (null when not sure). It tints the
+  /// scan frame and is checked against the pass number that was read.
+  PassType? _detectedType;
+
+  // A number whose pass color does not match the color the camera sees.
+  String? _mismatchNumber;
+  int _mismatchReads = 0;
+
+  /// Moves the scan line up and down while the camera is scanning.
+  late final AnimationController _scanAnim;
+
   @override
   void initState() {
     super.initState();
+
+    _scanAnim = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1800),
+    )..repeat(reverse: true);
 
     // Started after the first frame, so setState inside it is safe.
     Future.microtask(_startCamera);
@@ -92,8 +173,8 @@ class _ScanVehiclePassScreenState extends State<ScanVehiclePassScreen> {
   @override
   void dispose() {
     _elapsedTimer?.cancel();
+    _scanAnim.dispose();
     _session++;
-    _scanTimer?.cancel();
     _cameraController?.dispose();
     _cameraController = null;
     super.dispose();
@@ -135,10 +216,12 @@ class _ScanVehiclePassScreenState extends State<ScanVehiclePassScreen> {
         orElse: () => cameras.first,
       );
 
-      // A high resolution matters: the printed digits are small.
+      // 'high' (720p) is much faster than 'veryHigh' and still sharp enough
+      // for the printed digits. Use ResolutionPreset.veryHigh if numbers
+      // are not read well from far away.
       controller = CameraController(
         selectedCamera,
-        ResolutionPreset.veryHigh,
+        ResolutionPreset.high,
         enableAudio: false,
       );
 
@@ -181,11 +264,12 @@ class _ScanVehiclePassScreenState extends State<ScanVehiclePassScreen> {
     // Invalidate any start-up or scan that is still running.
     _session++;
 
-    _scanTimer?.cancel();
-    _scanTimer = null;
     _lastCandidate = null;
     _agreeingReads = 0;
     _isCapturing = false;
+    _detectedType = null;
+    _mismatchNumber = null;
+    _mismatchReads = 0;
 
     final controller = _cameraController;
     _cameraController = null;
@@ -236,85 +320,71 @@ class _ScanVehiclePassScreenState extends State<ScanVehiclePassScreen> {
       return;
     }
 
-    _scanTimer?.cancel();
-
-    // Perform an initial scan immediately.
-    _captureAndRecognize();
-
-    _scanTimer = Timer.periodic(_scanInterval, (_) {
-      _captureAndRecognize();
-    });
+    unawaited(_scanLoop(_session));
   }
 
-  Future<void> _captureAndRecognize() async {
+  /// One scan at a time: the next scan starts only after the previous one
+  /// has finished (or timed out). The loop ends by itself when the camera is
+  /// stopped (the session number changes).
+  Future<void> _scanLoop(int session) async {
+    while (mounted && session == _session && !_hasNavigated) {
+      await _scanOnce(session);
+      if (!mounted || session != _session) return;
+      await Future<void>.delayed(_scanInterval);
+    }
+  }
+
+  /// One scan. The pass color and the pass number are read from the SAME
+  /// photo at the same time (the color model runs in the page, the number
+  /// reading runs in a web worker) and are checked against each other.
+  Future<void> _scanOnce(int session) async {
     final controller = _cameraController;
 
     if (controller == null ||
         !controller.value.isInitialized ||
-        _isCapturing ||
         _hasNavigated) {
       return;
     }
 
-    final session = _session;
-
     setState(() {
       _isCapturing = true;
-      _scanStatus = 'Reading vehicle pass...';
+      _scanStatus = 'Scanning the vehicle pass...';
     });
 
     try {
-      // Take the photo. The camera is free again as soon as this finishes,
-      // so manual entry never has to wait for the (slower) OCR below.
       final shot = controller.takePicture();
       _pendingShot = shot.then<void>((_) {}, onError: (_) {});
       final image = await shot;
       if (!mounted || session != _session) return;
 
       final imageBytes = await image.readAsBytes();
-      final recognizedText =
-          await PassRecognitionService.recognizeText(imageBytes);
+      if (!mounted || session != _session) return;
+
+      // Color and number start at the same time.
+      final colorFuture = _readColor(imageBytes, session);
+      final ocrFuture = PassRecognitionService.recognizeText(imageBytes)
+          .timeout(_ocrTimeout);
+      ocrFuture.ignore(); // an error is handled where the result is awaited
+
+      final color = await colorFuture;
+      if (!mounted || _hasNavigated || session != _session) return;
+
+      final String recognizedText;
+      try {
+        recognizedText = await ocrFuture;
+      } on TimeoutException {
+        if (!mounted || session != _session) return;
+        setState(() =>
+            _scanStatus = 'Reading the pass took too long. Trying again...');
+        return;
+      }
 
       // The camera may have been switched off while the OCR was running.
       if (!mounted || _hasNavigated || session != _session) return;
 
-      // Only numbers that belong to a registered vehicle pass count.
-      final candidates =
-          PassNumberValidator.extractCandidates(recognizedText);
-      final registered = candidates
-          .where((number) =>
-              findVehicleByPassNumber(number) != null &&
-              !_isRejected(number))
-          .toList();
-
-      if (registered.isEmpty) {
-        _lastCandidate = null;
-        _agreeingReads = 0;
-        setState(() {
-          _scanStatus = candidates.isEmpty
-              ? 'Looking for vehicle pass...'
-              : 'Read ${PassNumberValidator.display(candidates.first)}: no vehicle pass found. Keep scanning...';
-        });
-        return;
-      }
-
-      final number = registered.first;
-      if (number == _lastCandidate) {
-        _agreeingReads++;
-      } else {
-        _lastCandidate = number;
-        _agreeingReads = 1;
-      }
-
-      if (_agreeingReads < _requiredAgreeingReads) {
-        setState(() => _scanStatus =
-            'Read ${PassNumberValidator.display(number)}. Checking...');
-        return;
-      }
-
-      // Same number on consecutive scans: open the vehicle record.
-      await _openRecord(number, fromCamera: true);
+      await _checkReading(recognizedText, color);
     } catch (error) {
+      debugPrint('Scan error: $error');
       if (!mounted || session != _session) return;
 
       setState(() {
@@ -328,6 +398,134 @@ class _ScanVehiclePassScreenState extends State<ScanVehiclePassScreen> {
         });
       }
     }
+  }
+
+  /// Which pass color is in the photo? (Teachable Machine)
+  /// The model has one class per pass (3 per color), so the answers are added
+  /// up per COLOR. Returns null when it is not sure. It never throws: if the
+  /// color model fails, the number is still read and used alone.
+  Future<PassType?> _readColor(Uint8List imageBytes, int session) async {
+    if (!PassClassifierService.isAvailable) return null;
+
+    try {
+      final predictions = await PassClassifierService.classifyAll(imageBytes)
+          .timeout(_colorTimeout);
+      if (!mounted || session != _session) return null;
+
+      final sums = <PassType, double>{};
+      for (final p in predictions) {
+        final t = _passTypeFromLabel(p.label);
+        if (t != null) sums[t] = (sums[t] ?? 0) + p.confidence;
+      }
+
+      PassType? best;
+      var bestSum = 0.0;
+      for (final e in sums.entries) {
+        if (e.value > bestSum) {
+          best = e.key;
+          bestSum = e.value;
+        }
+      }
+      final PassType? top = best;
+
+      debugPrint(
+          'Pass color: ${top == null ? '-' : _colorName(top)} ${(bestSum * 100).toStringAsFixed(0)}%');
+
+      final PassType? sure =
+          (top != null && bestSum >= _minColorConfidence) ? top : null;
+
+      setState(() => _detectedType = sure);
+      return sure;
+    } catch (error) {
+      debugPrint('Pass color error: $error');
+      return null;
+    }
+  }
+
+  /// Checks what was read: the number must belong to a registered pass and,
+  /// when the color is known, to a pass of that color. Then the guard is
+  /// asked to confirm the number.
+  Future<void> _checkReading(String recognizedText, PassType? color) async {
+    final candidates = PassNumberValidator.extractCandidates(recognizedText);
+
+    final registered = <String>[];
+    String? mismatch;
+
+    for (final number in candidates) {
+      final vehicle = findVehicleByPassNumber(number);
+      if (vehicle == null || _isRejected(number)) continue;
+
+      if (color != null && vehicle.passType != color) {
+        mismatch ??= number;
+        continue;
+      }
+      registered.add(number);
+    }
+
+    if (registered.isEmpty) {
+      _lastCandidate = null;
+      _agreeingReads = 0;
+
+      final wrong = mismatch;
+      if (wrong != null && color != null) {
+        if (wrong == _mismatchNumber) {
+          _mismatchReads++;
+        } else {
+          _mismatchNumber = wrong;
+          _mismatchReads = 1;
+        }
+
+        if (_mismatchReads >= _mismatchReadsBeforeAsking) {
+          _mismatchNumber = null;
+          _mismatchReads = 0;
+
+          final vehicle = findVehicleByPassNumber(wrong);
+          final owner =
+              vehicle == null ? '' : ' (${_colorName(vehicle.passType)} pass)';
+          await _openRecord(
+            wrong,
+            fromCamera: true,
+            colorWarning: 'Warning: the pass looks ${_colorName(color)}, '
+                'but ${PassNumberValidator.display(wrong)} is registered as '
+                'a different pass$owner.',
+          );
+          return;
+        }
+
+        setState(() => _scanStatus =
+            'Read ${PassNumberValidator.display(wrong)}, but the pass color does not match. Keep scanning...');
+        return;
+      }
+
+      _mismatchNumber = null;
+      _mismatchReads = 0;
+      setState(() {
+        _scanStatus = candidates.isEmpty
+            ? 'Looking for vehicle pass...'
+            : 'Read ${PassNumberValidator.display(candidates.first)}: no vehicle pass found. Keep scanning...';
+      });
+      return;
+    }
+
+    _mismatchNumber = null;
+    _mismatchReads = 0;
+
+    final number = registered.first;
+    if (number == _lastCandidate) {
+      _agreeingReads++;
+    } else {
+      _lastCandidate = number;
+      _agreeingReads = 1;
+    }
+
+    if (_agreeingReads < _requiredAgreeingReads) {
+      setState(() => _scanStatus =
+          'Read ${PassNumberValidator.display(number)}. Checking...');
+      return;
+    }
+
+    // Same number on consecutive scans: ask the guard to confirm it.
+    await _openRecord(number, fromCamera: true);
   }
 
   // ------------------------------------------------------------
@@ -430,7 +628,8 @@ class _ScanVehiclePassScreenState extends State<ScanVehiclePassScreen> {
 
   /// Asks whether the number read by the camera matches the pass.
   /// Returns true only when the guard taps "Yes".
-  Future<bool> _confirmPassNumber(String passNumber) async {
+  Future<bool> _confirmPassNumber(String passNumber,
+      {String? passTypeLabel, String? warning}) async {
     final result = await showDialog<bool>(
       context: context,
       barrierDismissible: false,
@@ -468,6 +667,30 @@ class _ScanVehiclePassScreenState extends State<ScanVehiclePassScreen> {
               'Compare it with the number printed on the pass.',
               style: TextStyle(fontSize: 12.5, color: AppColors.textMuted),
             ),
+            if (warning != null) ...[
+              const SizedBox(height: 10),
+              Text(
+                warning,
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.danger,
+                ),
+              ),
+            ],
+            if (passTypeLabel != null) ...[
+              const SizedBox(height: 10),
+              Text(
+                'Pass type: $passTypeLabel',
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.textPrimary,
+                ),
+              ),
+            ],
           ],
         ),
         actions: [
@@ -493,6 +716,7 @@ class _ScanVehiclePassScreenState extends State<ScanVehiclePassScreen> {
   Future<void> _openRecord(
     String passNumber, {
     required bool fromCamera,
+    String? colorWarning,
   }) async {
     if (!mounted || _hasNavigated) return;
 
@@ -522,8 +746,13 @@ class _ScanVehiclePassScreenState extends State<ScanVehiclePassScreen> {
     // The pass number was read by the camera, not typed: ask the guard to
     // confirm it before any owner details are shown.
     if (fromCamera) {
-      _scanTimer?.cancel(); // no new scans while the question is open
-      final correct = await _confirmPassNumber(passNumber);
+      // No new scans while the question is open: the scan loop is waiting
+      // for this method to finish.
+      final correct = await _confirmPassNumber(
+        passNumber,
+        passTypeLabel: '${_colorName(found.passType)} · ${found.passType.label}',
+        warning: colorWarning,
+      );
 
       if (!mounted) return;
 
@@ -534,7 +763,6 @@ class _ScanVehiclePassScreenState extends State<ScanVehiclePassScreen> {
         _lastCandidate = null;
         _agreeingReads = 0;
         setState(() => _scanStatus = 'Looking for vehicle pass...');
-        _startAutomaticScanning();
         return;
       }
 
@@ -632,7 +860,7 @@ class _ScanVehiclePassScreenState extends State<ScanVehiclePassScreen> {
                               _buildHintBanner(),
                               const Spacer(),
                               _buildScanFrame(),
-                              const Spacer(flex: 2),
+                              const Spacer(),
                               _buildBottomPanel(),
                             ],
                           ),
@@ -747,7 +975,7 @@ class _ScanVehiclePassScreenState extends State<ScanVehiclePassScreen> {
           const SizedBox(width: 10),
           const Expanded(
             child: Text(
-              'Align the complete pass inside the frame',
+              'Keep the vehicle pass and its number inside the frame',
               style: TextStyle(
                 color: Colors.white,
                 fontSize: 13,
@@ -781,54 +1009,126 @@ class _ScanVehiclePassScreenState extends State<ScanVehiclePassScreen> {
   // ------------------------------------------------------------
 
   Widget _buildScanFrame() {
+    final type = _detectedType;
+    final frameColor = type == null ? AppColors.warning : _passColor(type);
+    final cameraOn = _mode == _CameraMode.on;
+
+    const String title = 'VEHICLE PASS AREA';
+
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 22),
+      padding: const EdgeInsets.symmetric(horizontal: 10),
       child: Center(
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 320),
+          constraints: const BoxConstraints(maxWidth: _frameMaxWidth),
           child: AspectRatio(
-            aspectRatio: 300 / 220,
+            aspectRatio: _frameAspect,
             child: CustomPaint(
-              painter: const DashedRRectPainter(
-                color: AppColors.warning,
+              painter: DashedRRectPainter(
+                color: frameColor,
+                strokeWidth: 4,
+                dash: 14,
+                gap: 9,
               ),
               child: Stack(
+                fit: StackFit.expand,
                 clipBehavior: Clip.none,
-                alignment: Alignment.center,
                 children: [
+                  // Scan line: it moves up and down while the camera scans.
+                  if (cameraOn)
+                    AnimatedBuilder(
+                      animation: _scanAnim,
+                      builder: (context, _) => Align(
+                        alignment:
+                            Alignment(0, -0.92 + 1.84 * _scanAnim.value),
+                        child: Container(
+                          height: 3,
+                          margin: const EdgeInsets.symmetric(horizontal: 14),
+                          decoration: BoxDecoration(
+                            color: frameColor,
+                            borderRadius: BorderRadius.circular(2),
+                            boxShadow: [
+                              BoxShadow(
+                                color: frameColor.withValues(alpha: 0.8),
+                                blurRadius: 12,
+                                spreadRadius: 1,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
                   Positioned(
                     top: -14,
-                    child: Container(
-                      padding:
-                          const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-                      decoration: BoxDecoration(
-                        color: AppColors.warning,
-                        borderRadius: BorderRadius.circular(20),
-                      ),
-                      child: const Text(
-                        'VEHICLE PASS AREA',
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: 0.4,
-                          color: AppColors.sidebar,
+                    left: 0,
+                    right: 0,
+                    child: Center(
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 14, vertical: 6),
+                        decoration: BoxDecoration(
+                          color: frameColor,
+                          borderRadius: BorderRadius.circular(20),
+                        ),
+                        child: Text(
+                          title,
+                          style: const TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: 0.4,
+                            color: AppColors.sidebar,
+                          ),
                         ),
                       ),
                     ),
                   ),
-                  const Icon(
-                    Icons.crop_free,
-                    color: Colors.white,
-                    size: 38,
-                  ),
-                  const Positioned(
-                    bottom: 16,
-                    child: Text(
-                      'Hold steady · 15–25 cm away',
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
+                  // Tells the guard that scanning is happening.
+                  Positioned(
+                    bottom: 14,
+                    left: 0,
+                    right: 0,
+                    child: Center(
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 12, vertical: 7),
+                        decoration: BoxDecoration(
+                          color: Colors.black.withValues(alpha: 0.6),
+                          borderRadius: BorderRadius.circular(20),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (_isCapturing)
+                              const SizedBox(
+                                width: 12,
+                                height: 12,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: Colors.white,
+                                ),
+                              )
+                            else
+                              Icon(
+                                Icons.circle,
+                                size: 10,
+                                color: cameraOn
+                                    ? AppColors.success
+                                    : AppColors.textMuted,
+                              ),
+                            const SizedBox(width: 8),
+                            Text(
+                              !cameraOn
+                                  ? 'Camera off'
+                                  : _isCapturing
+                                      ? 'Scanning...'
+                                      : 'Ready · hold steady, 15–25 cm away',
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                     ),
                   ),
