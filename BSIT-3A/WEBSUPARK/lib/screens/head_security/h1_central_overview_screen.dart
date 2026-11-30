@@ -11,6 +11,12 @@ import 'package:websupark/screens/head_security/live_guard_feed.dart';
 import 'package:websupark/services/app_services.dart';
 import 'package:websupark/theme/app_colors.dart';
 
+String _timeGreeting(DateTime time) {
+  if (time.hour < 12) return 'Good Morning';
+  if (time.hour < 18) return 'Good Afternoon';
+  return 'Good Evening';
+}
+
 class CentralOverviewScreen extends StatefulWidget {
   const CentralOverviewScreen({super.key});
 
@@ -118,6 +124,8 @@ class _CentralOverviewScreenState extends State<CentralOverviewScreen> {
     return HeadPage(
       title: 'Central Overview',
       children: [
+        const _CommandWelcomeBanner(),
+        const SizedBox(height: 16),
         StatRow(
           cards: [
             StatCard(
@@ -323,6 +331,74 @@ class _CentralOverviewScreenState extends State<CentralOverviewScreen> {
           },
         ),
       ],
+    );
+  }
+}
+
+class _CommandWelcomeBanner extends StatelessWidget {
+  const _CommandWelcomeBanner();
+
+  @override
+  Widget build(BuildContext context) {
+    final fullName = AppServices.auth.currentUser?.fullName.trim();
+    final displayName = (fullName == null || fullName.isEmpty)
+        ? 'Alfaro'
+        : fullName
+              .replaceFirst(
+                RegExp(
+                  r'^(?:Chief Security Officer|Chief)\s+',
+                  caseSensitive: false,
+                ),
+                '',
+              )
+              .trim();
+    final name = 'Chief ${displayName.isEmpty ? 'Alfaro' : displayName}';
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(24),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          colors: [Color(0xFF174F70), Color(0xFF2586AD)],
+        ),
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'CHIEF SECURITY COMMAND CENTER',
+                  style: TextStyle(
+                    color: Colors.white70,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                    letterSpacing: 1.5,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Text(
+                  '${_timeGreeting(HeadClock.now.value)}, $name!',
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 24,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                const Text(
+                  'Monitor campus parking, vehicles, and security activity.',
+                  style: TextStyle(color: Colors.white, fontSize: 12),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 12),
+          const Icon(Icons.shield_outlined, color: Colors.white70, size: 54),
+        ],
+      ),
     );
   }
 }

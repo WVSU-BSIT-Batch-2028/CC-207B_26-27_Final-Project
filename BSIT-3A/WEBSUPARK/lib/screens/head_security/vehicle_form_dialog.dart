@@ -92,9 +92,10 @@ class _VehicleFormDialogState extends State<VehicleFormDialog> {
       text: v == null || v.passNumber == '-' ? '' : v.passNumber,
     );
     _purpose = TextEditingController(text: v?.purpose ?? '');
-    _type = (v?.passType != null && _allowedTypes.contains(v!.passType))
-        ? v!.passType!
-        : _allowedTypes.first;
+    _type = (v?.passType != null &&
+        _allowedTypes.contains(v?.passType))
+    ? v!.passType!
+    : _allowedTypes.first;
     _areaId = v?.assignedAreaId;
     _slotId = v?.assignedSlot;
     _validUntil =
