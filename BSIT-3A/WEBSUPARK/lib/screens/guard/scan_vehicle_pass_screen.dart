@@ -5,18 +5,29 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:websupark/models/pass_type.dart';
 import 'package:websupark/routes/app_routes.dart';
 import 'package:websupark/screens/guard/guard_vehicle.dart';
 import 'package:websupark/screens/guard/models/past_violation.dart';
 import 'package:websupark/screens/guard/models/violation_type.dart';
 import 'package:websupark/screens/guard/ocr/pass_ocr_service.dart';
+import 'package:websupark/screens/guard/services/pass_classifier_service.dart';
 import 'package:websupark/screens/guard/utils/time_format.dart';
 import 'package:websupark/screens/guard/widgets/dashed_rrect_painter.dart';
 import 'package:websupark/services/app_services.dart';
 import 'package:websupark/theme/app_colors.dart';
 import 'package:websupark/utils/pass_number.dart';
 
+const double _minimumColorConfidence = 0.70;
+
 enum _CameraState { starting, ready, unavailable }
+
+Color _passColor(PassType type) => switch (type) {
+  PassType.studentWithParking => const Color(0xFF5B7CFF),
+  PassType.parentGuardianWithParking => Colors.white,
+  PassType.facultyStaffWithParking => const Color(0xFF38BDF8),
+  PassType.withoutParking => const Color(0xFFFFC53D),
+};
 
 class ScanVehiclePassScreen extends StatefulWidget {
   const ScanVehiclePassScreen({super.key});
@@ -40,6 +51,7 @@ class _ScanVehiclePassScreenState extends State<ScanVehiclePassScreen>
   bool _reading = false; // OCR is running
   bool _opening = false; // loading the vehicle record
   bool _torchOn = false;
+  PassType? _detectedType;
 
   @override
   void initState() {
@@ -77,7 +89,10 @@ class _ScanVehiclePassScreenState extends State<ScanVehiclePassScreen>
     try {
       final cameras = await availableCameras();
       if (cameras.isEmpty) {
-        throw CameraException('noCamera', 'No camera was found on this device.');
+        throw CameraException(
+          'noCamera',
+          'No camera was found on this device.',
+        );
       }
 
       // Prefer the back camera (the pass is read from outside the car).
@@ -144,7 +159,8 @@ class _ScanVehiclePassScreenState extends State<ScanVehiclePassScreen>
     } catch (_) {
       if (!mounted) return;
       setState(
-        () => _setFeedback('Flash is not available on this device.', error: true),
+        () =>
+            _setFeedback('Flash is not available on this device.', error: true),
       );
     }
   }
@@ -193,11 +209,13 @@ class _ScanVehiclePassScreenState extends State<ScanVehiclePassScreen>
     if (mounted) {
       setState(() {
         _reading = true;
+        _detectedType = null;
         _setFeedback('Reading the pass number...');
       });
     }
 
     List<String> numbers;
+    final colorFuture = _readPassColor(image);
     try {
       final text = await _ocr.recognize(image);
       numbers = extractPassNumbers(text);
@@ -210,34 +228,100 @@ class _ScanVehiclePassScreenState extends State<ScanVehiclePassScreen>
       return;
     }
 
+    final detectedType = await colorFuture;
     if (!mounted) return;
-    setState(() => _reading = false);
+    setState(() {
+      _reading = false;
+      _detectedType = detectedType;
+    });
 
     if (numbers.isEmpty) {
       setState(
         () => _setFeedback(
-          'No pass number recognized. Hold the pass 15-25 cm away, avoid '
-          'glare, keep it steady and try again, or enter the number manually.',
+          detectedType == null
+              ? 'No pass number recognized and the pass color could not be '
+                    'confirmed. Hold the pass 15-25 cm away, avoid glare, '
+                    'keep it steady and try again, or enter the number manually.'
+              : 'Detected a ${detectedType.colorName} pass, but no pass number '
+                    'was recognized. Try again or enter the number manually.',
           error: true,
         ),
       );
       return;
     }
 
+    final colorFeedback = detectedType == null
+        ? 'Pass color could not be confirmed. Verify it manually. '
+        : 'Detected ${detectedType.colorName} pass. ';
     setState(
       () => _setFeedback(
-        numbers.length == 1
-            ? 'Recognized ${numbers.first}. Please confirm.'
-            : 'Recognized ${numbers.length} possible numbers. Please choose one.',
+        '$colorFeedback${numbers.length == 1 ? 'Recognized ${numbers.first}. Please confirm.' : 'Recognized ${numbers.length} possible numbers. Please choose one.'}',
       ),
     );
-    await _askForPassNumber(candidates: numbers);
+    await _askForPassNumber(candidates: numbers, detectedType: detectedType);
+  }
+
+  Future<PassType?> _readPassColor(XFile image) async {
+    if (!kIsWeb) return null;
+
+    try {
+      if (!PassClassifierService.isAvailable) return null;
+
+      final predictions = await PassClassifierService.classifyAll(
+        await image.readAsBytes(),
+        mimeType: image.mimeType ?? 'image/jpeg',
+      ).timeout(const Duration(seconds: 10));
+
+      final totals = <PassType, double>{};
+      for (final prediction in predictions) {
+        final label = prediction.label.toLowerCase();
+        final type = switch (label) {
+          _ when label.contains('yellow') || label.contains('without') =>
+            PassType.withoutParking,
+          _ when label.contains('navy') || label.contains('student') =>
+            PassType.studentWithParking,
+          _
+              when label.contains('white') ||
+                  label.contains('parent') ||
+                  label.contains('guardian') =>
+            PassType.parentGuardianWithParking,
+          _
+              when label.contains('wvsu') ||
+                  label.contains('faculty') ||
+                  label.contains('staff') ||
+                  label.contains('light blue') =>
+            PassType.facultyStaffWithParking,
+          _ => null,
+        };
+        if (type != null) {
+          totals[type] = (totals[type] ?? 0) + prediction.confidence;
+        }
+      }
+
+      PassType? bestType;
+      var bestConfidence = 0.0;
+      for (final entry in totals.entries) {
+        if (entry.value > bestConfidence) {
+          bestType = entry.key;
+          bestConfidence = entry.value;
+        }
+      }
+      return bestConfidence >= _minimumColorConfidence ? bestType : null;
+    } catch (error) {
+      debugPrint('Pass color recognition failed: $error');
+      return null;
+    }
   }
 
   /// Bottom sheet used for BOTH "confirm what was read" and manual entry.
   Future<void> _askForPassNumber({
     List<String> candidates = const [],
+    PassType? detectedType,
   }) async {
+    if (candidates.isEmpty && detectedType == null && _detectedType != null) {
+      setState(() => _detectedType = null);
+    }
+
     final result = await showModalBottomSheet<String>(
       context: context,
       isScrollControlled: true,
@@ -245,7 +329,8 @@ class _ScanVehiclePassScreenState extends State<ScanVehiclePassScreen>
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
-      builder: (_) => _PassNumberSheet(candidates: candidates),
+      builder: (_) =>
+          _PassNumberSheet(candidates: candidates, detectedType: detectedType),
     );
 
     if (result == null) {
@@ -254,12 +339,12 @@ class _ScanVehiclePassScreenState extends State<ScanVehiclePassScreen>
       }
       return;
     }
-    await _openRecord(result);
+    await _openRecord(result, detectedType: detectedType);
   }
 
   // ---------- Opening the vehicle record ----------
 
-  Future<void> _openRecord(String passNumber) async {
+  Future<void> _openRecord(String passNumber, {PassType? detectedType}) async {
     if (!mounted || _opening) return;
     setState(() {
       _opening = true;
@@ -278,6 +363,40 @@ class _ScanVehiclePassScreenState extends State<ScanVehiclePassScreen>
           ),
         );
         return;
+      }
+
+      if (detectedType != null && found.pass.passType != detectedType) {
+        final proceed = await showDialog<bool>(
+          context: context,
+          builder: (dialogContext) => AlertDialog(
+            title: const Text('Pass color mismatch'),
+            content: Text(
+              'The pass looks ${detectedType.colorName}, but pass '
+              '$passNumber is registered as ${found.pass.passType.colorName}. '
+              'Check the printed pass before continuing.',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext, false),
+                child: const Text('Check pass'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(dialogContext, true),
+                child: const Text('Open record anyway'),
+              ),
+            ],
+          ),
+        );
+        if (!mounted) return;
+        if (proceed != true) {
+          setState(
+            () => _setFeedback(
+              'Check the printed pass and scan again.',
+              error: true,
+            ),
+          );
+          return;
+        }
       }
 
       // The vehicle's earlier violations decide the offense number.
@@ -308,7 +427,10 @@ class _ScanVehiclePassScreenState extends State<ScanVehiclePassScreen>
     } catch (error) {
       if (!mounted) return;
       setState(
-        () => _setFeedback('Could not load pass $passNumber: $error', error: true),
+        () => _setFeedback(
+          'Could not load pass $passNumber: $error',
+          error: true,
+        ),
       );
     } finally {
       if (mounted) setState(() => _opening = false);
@@ -479,12 +601,21 @@ class _ScanVehiclePassScreenState extends State<ScanVehiclePassScreen>
   }
 
   Widget _buildScanFrame() {
+    final frameColor = _detectedType == null
+        ? AppColors.warning
+        : _passColor(_detectedType!);
+
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 22),
       child: AspectRatio(
         aspectRatio: 300 / 220,
         child: CustomPaint(
-          painter: const DashedRRectPainter(color: AppColors.warning),
+          painter: DashedRRectPainter(
+            color: frameColor,
+            strokeWidth: 4,
+            dash: 14,
+            gap: 9,
+          ),
           child: Stack(
             clipBehavior: Clip.none,
             alignment: Alignment.center,
@@ -497,12 +628,13 @@ class _ScanVehiclePassScreenState extends State<ScanVehiclePassScreen>
                     vertical: 6,
                   ),
                   decoration: BoxDecoration(
-                    color: AppColors.warning,
+                    color: frameColor,
                     borderRadius: BorderRadius.circular(20),
                   ),
-                  child: const Text(
-                    'VEHICLE PASS AREA',
-                    style: TextStyle(
+                  child: Text(
+                    _detectedType?.colorName.toUpperCase() ??
+                        'VEHICLE PASS AREA',
+                    style: const TextStyle(
                       fontSize: 11,
                       fontWeight: FontWeight.w800,
                       letterSpacing: 0.4,
@@ -514,7 +646,7 @@ class _ScanVehiclePassScreenState extends State<ScanVehiclePassScreen>
               if (_reading)
                 const CircularProgressIndicator(color: Colors.white)
               else
-                const Icon(Icons.crop_free, color: Colors.white, size: 38),
+                Icon(Icons.crop_free, color: frameColor, size: 38),
               const Positioned(
                 bottom: 16,
                 child: Text(
@@ -680,9 +812,10 @@ class _GlassIconButton extends StatelessWidget {
 /// With [candidates] it is the CONFIRM step after OCR: the officer can pick
 /// one of the recognized numbers, fix a digit, or scan again.
 class _PassNumberSheet extends StatefulWidget {
-  const _PassNumberSheet({this.candidates = const []});
+  const _PassNumberSheet({this.candidates = const [], this.detectedType});
 
   final List<String> candidates;
+  final PassType? detectedType;
 
   @override
   State<_PassNumberSheet> createState() => _PassNumberSheetState();
@@ -707,8 +840,7 @@ class _PassNumberSheetState extends State<_PassNumberSheet> {
     final value = normalizePassNumber(_controller.text);
     if (!isValidPassNumber(value)) {
       setState(
-        () => _error =
-            'Use a letter and 3 digits (e.g. S124), or 3 digits for a Yellow pass (e.g. 124).',
+        () => _error = 'Use a letter and 3 digits (e.g. S124), or 3 digits for a Yellow pass (e.g. 124).',
       );
       return;
     }
@@ -760,6 +892,17 @@ class _PassNumberSheetState extends State<_PassNumberSheet> {
                 ],
               ),
             ],
+          ],
+          if (widget.detectedType != null) ...[
+            const SizedBox(height: 10),
+            Text(
+              'Detected pass color: ${widget.detectedType!.colorName}',
+              style: const TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                color: AppColors.textPrimary,
+              ),
+            ),
           ],
           const SizedBox(height: 12),
           TextField(

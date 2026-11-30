@@ -16,6 +16,55 @@ import 'package:websupark/screens/guard/utils/time_format.dart';
 ParkingArea _area(String id) =>
     sampleParkingAreas.firstWhere((a) => a.id == id);
 
+/// One test vehicle for a physical vehicle pass. The pass colors:
+///   Navy Blue  = Student                 S + 3 digits
+///   White      = Parent / Guardian       S + 3 digits
+///   Blue       = Faculty / Staff         E + 3 digits
+///   Yellow     = No parking privilege    3 digits
+/// Names, plates and cars are made-up placeholders: replace them with the
+/// real owner details. Only the pass numbers and pass types are real.
+GuardVehicle _passVehicle({
+  required String passNumber,
+  required PassType passType,
+  required String fullName,
+  required String mobile,
+  required String plate,
+  required String makeModel,
+  required String carColor,
+  String? areaId,
+}) {
+  final driver = Driver(
+    id: 'drv-$passNumber',
+    fullName: fullName,
+    mobileNumber: mobile,
+  );
+  final vehicle = Vehicle(
+    id: 'veh-$passNumber',
+    plateNumber: plate,
+    makeModel: makeModel,
+    color: carColor,
+    driverId: 'drv-$passNumber',
+  );
+  final pass = areaId == null
+      ? VehiclePass(
+          passNumber: passNumber,
+          vehicleId: 'veh-$passNumber',
+          passType: passType,
+          validUntil: DateTime(2027, 10, 31),
+        )
+      : VehiclePass(
+          passNumber: passNumber,
+          vehicleId: 'veh-$passNumber',
+          passType: passType,
+          validUntil: DateTime(2027, 10, 31),
+          assignedAreaId: areaId,
+        );
+
+  return GuardVehicle(
+    base: VehicleRecord(driver: driver, vehicle: vehicle, pass: pass),
+  );
+}
+
 /// Starting content of "Recent checks" (fictional). New checks are added on top.
 const sampleRecentChecks = [
   VehicleCheck(
@@ -186,6 +235,132 @@ final List<GuardVehicle> sampleVehicles = [
         assignedAreaId: 'P-13',
       ),
     ),
+  ),
+
+  // ---- Passes used with the Teachable Machine color model ----------------
+  // Navy Blue · Student
+  _passVehicle(
+    passNumber: 'S105',
+    passType: PassType.studentWithParking,
+    fullName: 'Angela Ramos',
+    mobile: '+63 917 555 0105',
+    plate: 'NVY-105',
+    makeModel: 'Toyota Vios',
+    carColor: 'Silver',
+    areaId: 'P-6',
+  ),
+  _passVehicle(
+    passNumber: 'S127',
+    passType: PassType.studentWithParking,
+    fullName: 'Joshua Villanueva',
+    mobile: '+63 917 555 0127',
+    plate: 'NVY-127',
+    makeModel: 'Honda Jazz',
+    carColor: 'Black',
+    areaId: 'P-6',
+  ),
+  _passVehicle(
+    passNumber: 'S143',
+    passType: PassType.studentWithParking,
+    fullName: 'Kristine Flores',
+    mobile: '+63 917 555 0143',
+    plate: 'NVY-143',
+    makeModel: 'Mitsubishi Mirage',
+    carColor: 'White',
+    areaId: 'P-6',
+  ),
+
+  // Blue · Faculty / Staff
+  _passVehicle(
+    passNumber: 'E490',
+    passType: PassType.facultyStaffWithParking,
+    fullName: 'Dr. Ramon Cruz',
+    mobile: '+63 918 555 0490',
+    plate: 'FAC-490',
+    makeModel: 'Toyota Fortuner',
+    carColor: 'Gray',
+    areaId: 'P-14',
+  ),
+  _passVehicle(
+    passNumber: 'E427',
+    passType: PassType.facultyStaffWithParking,
+    fullName: 'Prof. Elena Garcia',
+    mobile: '+63 918 555 0427',
+    plate: 'FAC-427',
+    makeModel: 'Nissan Almera',
+    carColor: 'Blue',
+    areaId: 'P-14',
+  ),
+  _passVehicle(
+    passNumber: 'E461',
+    passType: PassType.facultyStaffWithParking,
+    fullName: 'Mark Tan',
+    mobile: '+63 918 555 0461',
+    plate: 'FAC-461',
+    makeModel: 'Suzuki Swift',
+    carColor: 'Red',
+    areaId: 'P-14',
+  ),
+
+  // Yellow · No parking privilege
+  _passVehicle(
+    passNumber: '368',
+    passType: PassType.withoutParking,
+    fullName: 'Carlo Mendoza',
+    mobile: '+63 920 555 0368',
+    plate: 'YLW-368',
+    makeModel: 'Hyundai Accent',
+    carColor: 'Silver',
+  ),
+  _passVehicle(
+    passNumber: '107',
+    passType: PassType.withoutParking,
+    fullName: 'Jenny Lim',
+    mobile: '+63 920 555 0107',
+    plate: 'YLW-107',
+    makeModel: 'Kia Picanto',
+    carColor: 'Orange',
+  ),
+  _passVehicle(
+    passNumber: '513',
+    passType: PassType.withoutParking,
+    fullName: 'Rey Alvarez',
+    mobile: '+63 920 555 0513',
+    plate: 'YLW-513',
+    makeModel: 'Toyota Wigo',
+    carColor: 'White',
+  ),
+
+  // White · Parent / Guardian
+  _passVehicle(
+    passNumber: 'S217',
+    passType: PassType.parentGuardianWithParking,
+    fullName: 'Teresita Aquino',
+    mobile: '+63 919 555 0217',
+    plate: 'PRT-217',
+    makeModel: 'Honda City',
+    carColor: 'Gray',
+    areaId: 'P-13',
+  ),
+  _passVehicle(
+    passNumber: 'S294',
+    passType: PassType.parentGuardianWithParking,
+    fullName: 'Roberto Dizon',
+    mobile: '+63 919 555 0294',
+    plate: 'PRT-294',
+    makeModel: 'Toyota Innova',
+    carColor: 'Black',
+    areaId: 'P-13',
+  ),
+  _passVehicle(
+    passNumber: 'S258',
+    passType: PassType.parentGuardianWithParking,
+    fullName: 'Cynthia Navarro',
+    mobile: '+63 919 555 0258',
+    plate: 'PRT-258',
+    makeModel: 'Mitsubishi Xpander',
+    carColor: 'Blue',
+    areaId: 'P-13',
   ),
 ];
 
