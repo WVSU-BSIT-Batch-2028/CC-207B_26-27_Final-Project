@@ -1,22 +1,21 @@
+
 /// Result shown in the "Recent checks" list.
 enum CheckStatus { cleared, mismatch, reported, noEntry }
 
 class VehicleCheck {
   final String id;
   final String plate;
-  final String time; // "10:36"
-  final String location; // "P-6 · CICT"
+  final String time;
+  final String location;
   final CheckStatus status;
-  final String? incidentRef; // set once a violation was reported
+  final String? incidentRef;
   final String? driverName;
   final String? passTypeLabel;
 
-  /// When the guard saved the check (server time).
+  // Additional fields required by the current Firestore integration.
   final DateTime? createdAt;
-
-  // Extra details shown on the Check Details page.
   final String? passNumber;
-  final String? assignedAreaLabel; // "P-6 · CICT · Slot P-6-01"
+  final String? assignedAreaLabel;
   final String? guardName;
 
   const VehicleCheck({
@@ -34,7 +33,10 @@ class VehicleCheck {
     this.guardName,
   });
 
-  VehicleCheck copyWith({CheckStatus? status, String? incidentRef}) =>
+  VehicleCheck copyWith({
+    CheckStatus? status,
+    String? incidentRef,
+  }) =>
       VehicleCheck(
         id: id,
         plate: plate,

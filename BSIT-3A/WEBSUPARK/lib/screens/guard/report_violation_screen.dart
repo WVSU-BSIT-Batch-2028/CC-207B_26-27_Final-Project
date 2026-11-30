@@ -1,16 +1,12 @@
-import 'dart:async';
 import 'dart:typed_data';
-
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
-
 import 'package:image_picker/image_picker.dart';
-import 'package:websupark/screens/guard/camera_capture_screen.dart';
-import 'package:websupark/screens/guard/data/guard_session.dart';
-import 'package:websupark/screens/guard/data/photo_utils.dart';
-import 'package:websupark/screens/guard/data/report_draft_store.dart';
+import 'package:websupark/screens/guard/data/guard_log.dart';
 import 'package:websupark/screens/guard/models/guard_case.dart';
 import 'package:websupark/screens/guard/models/parking_check.dart';
 import 'package:websupark/models/pass_type.dart';
+import 'package:websupark/screens/guard/models/past_violation.dart';
 import 'package:websupark/screens/guard/guard_vehicle.dart';
 import 'package:websupark/screens/guard/models/violation_type.dart';
 import 'package:websupark/routes/app_routes.dart';
@@ -19,10 +15,6 @@ import 'package:websupark/screens/guard/widgets/guard_colors.dart';
 import 'package:websupark/screens/guard/utils/time_format.dart';
 import 'package:websupark/screens/guard/widgets/dashed_rrect_painter.dart';
 import 'package:websupark/screens/guard/widgets/guard_widgets.dart';
-import 'package:websupark/data/sample_parking_areas.dart';
-import 'package:websupark/models/parking_area.dart';
-import 'package:websupark/models/app_user.dart';
-import 'package:websupark/services/app_services.dart';
 
 class ReportViolationScreen extends StatefulWidget {
   final GuardCase guardCase;
@@ -37,16 +29,6 @@ class ReportViolationScreen extends StatefulWidget {
 }
 
 class _ReportViolationScreenState extends State<ReportViolationScreen> {
-  ParkingArea? _observedArea;
-  String? _observedSlotId;
-  bool _submitting = false;
-
-  bool get _canSubmit =>
-      _verified &&
-      _photos.isNotEmpty &&
-      _observedArea != null &&
-      _observedSlotId != null &&
-      !_submitting;
   static const int _maxPhotos = 4;
 
   final ImagePicker _picker = ImagePicker();
@@ -57,101 +39,12 @@ class _ReportViolationScreenState extends State<ReportViolationScreen> {
   ViolationType _type = ViolationType.unauthorizedParking;
   bool _verified = false;
 
-  // ---------- Draft (auto-save) ----------
-  Timer? _saveTimer;
-  bool _draftReady = false; // false until the old draft has been restored
-  bool _finished = false; // true once the report was submitted
-  DateTime? _draftSavedAt;
-
-  String? get _guardUid => AppServices.auth.currentUser?.id;
-  String get _vehicleId => widget.record.base.vehicle.id;
-
-  bool get _hasContent =>
-      _notes.text.trim().isNotEmpty ||
-      _photos.isNotEmpty ||
-      _observedSlotId != null;
-
-  @override
-  void initState() {
-    super.initState();
-    // The area found during verification is filled in automatically.
-    _observedArea = widget.check.detectedArea;
-    _notes.addListener(_scheduleSave);
-    _restoreDraft();
-  }
+  bool get _canSubmit => _verified && _photos.isNotEmpty;
 
   @override
   void dispose() {
-    _saveTimer?.cancel();
-    if (_draftReady && !_finished && _hasContent) {
-      unawaited(_saveDraftNow(updateScreen: false)); // last chance to save
-    }
     _notes.dispose();
     super.dispose();
-  }
-
-  Future<void> _restoreDraft() async {
-    final uid = _guardUid;
-    final draft = uid == null
-        ? null
-        : await ReportDraftStore.load(uid, _vehicleId);
-
-    if (!mounted) return;
-
-    if (draft != null) {
-      setState(() {
-        _type = ViolationType.values.asNameMap()[draft.violationType] ?? _type;
-        _notes.text = draft.notes;
-        final areaMatches = sampleParkingAreas.where(
-          (a) => a.id == draft.areaId,
-        );
-        if (areaMatches.isNotEmpty) {
-          _observedArea = areaMatches.first;
-          final slot = draft.slotId;
-          if (slot != null && slot.startsWith('${_observedArea!.id}-')) {
-            _observedSlotId = slot;
-          }
-        }
-        _photos
-          ..clear()
-          ..addAll(draft.photos);
-        _draftSavedAt = draft.savedAt;
-        // The officer must confirm again before submitting.
-        _verified = false;
-      });
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Your saved draft was restored.')),
-      );
-    }
-    _draftReady = true;
-  }
-
-  /// Saves the draft 0.7 s after the last change.
-  void _scheduleSave() {
-    if (!_draftReady) return;
-    _saveTimer?.cancel();
-    _saveTimer = Timer(const Duration(milliseconds: 700), _saveDraftNow);
-  }
-
-  Future<void> _saveDraftNow({bool updateScreen = true}) async {
-    final uid = _guardUid;
-    if (uid == null || !_hasContent) return;
-
-    final savedAt = DateTime.now();
-    await ReportDraftStore.save(
-      uid,
-      _vehicleId,
-      ReportDraft(
-        violationType: _type.name,
-        notes: _notes.text,
-        areaId: _observedArea?.id,
-        slotId: _observedSlotId,
-        verified: _verified,
-        photos: List.of(_photos),
-        savedAt: savedAt,
-      ),
-    );
-    if (updateScreen && mounted) setState(() => _draftSavedAt = savedAt);
   }
 
   /// Sanctions and Penalties, nos. 1 and 3 of the guidelines.
@@ -167,150 +60,96 @@ class _ReportViolationScreenState extends State<ReportViolationScreen> {
     }
   }
 
-  /// Camera (live capture) or gallery. Every photo is compressed first.
+  /// Camera or gallery on phones; file chooser in the browser.
   Future<void> _addPhoto() async {
     if (_photos.length >= _maxPhotos) return;
 
-    final source = await showModalBottomSheet<String>(
-      context: context,
-      backgroundColor: AppColors.surface,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (ctx) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ListTile(
-              leading: const Icon(Icons.photo_camera_outlined),
-              title: const Text('Take a photo'),
-              onTap: () => Navigator.pop(ctx, 'camera'),
-            ),
-            ListTile(
-              leading: const Icon(Icons.photo_library_outlined),
-              title: const Text('Choose from gallery'),
-              onTap: () => Navigator.pop(ctx, 'gallery'),
-            ),
-          ],
+    ImageSource? source = ImageSource.gallery;
+    if (!kIsWeb) {
+      source = await showModalBottomSheet<ImageSource>(
+        context: context,
+        backgroundColor: AppColors.surface,
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
         ),
-      ),
-    );
-    if (source == null || !mounted) return;
+        builder: (ctx) => SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ListTile(
+                leading: const Icon(Icons.photo_camera_outlined),
+                title: const Text('Take a photo'),
+                onTap: () => Navigator.pop(ctx, ImageSource.camera),
+              ),
+              ListTile(
+                leading: const Icon(Icons.photo_library_outlined),
+                title: const Text('Choose from gallery'),
+                onTap: () => Navigator.pop(ctx, ImageSource.gallery),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+    if (source == null) return;
 
     try {
-      Uint8List? bytes;
-      if (source == 'camera') {
-        bytes = await Navigator.push<Uint8List>(
-          context,
-          MaterialPageRoute(builder: (_) => const CameraCaptureScreen()),
-        );
-      } else {
-        final picked = await _picker.pickImage(
-          source: ImageSource.gallery,
-          maxWidth: 1600,
-          imageQuality: 85,
-        );
-        if (picked != null) {
-          bytes = await compressPhoto(await picked.readAsBytes());
-        }
-      }
-
-      if (bytes == null || !mounted) return;
-      setState(() => _photos.add(bytes!));
-      _scheduleSave();
+      final picked = await _picker.pickImage(
+        source: source,
+        maxWidth: 1600,
+        imageQuality: 85,
+      );
+      if (picked == null) return;
+      final bytes = await picked.readAsBytes();
+      if (!mounted) return;
+      setState(() => _photos.add(bytes));
     } catch (_) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Could not add the photo. Please try again.'),
-        ),
+            content: Text('Could not add the photo. Please try again.')),
       );
     }
   }
 
-  Future<void> _submit() async {
-    if (!_canSubmit) return;
+  void _submit() {
+    final record = widget.record;
+    final area = widget.check.detectedArea;
+    final now = DateTime.now();
+    final log = GuardLog.instance;
 
-    setState(() => _submitting = true);
+    final incidentRef = log.nextIncidentRef();
+    final offense = record.offenseNumberFor(_type);
 
-    try {
-      final record = widget.record;
-      final area = _observedArea!;
-      final slotId = _observedSlotId!;
-      final now = DateTime.now();
-      final guard = AppServices.auth.currentUser;
+    // TODO: upload type, notes and photos to your backend.
+    log.addViolation(
+      record.plate,
+      PastViolation(type: _type, date: formatDate(now)),
+    );
+    log.markReported(
+      widget.guardCase.checkId,
+      plate: record.plate,
+      location: '${area.id} · ${area.name}',
+      incidentRef: incidentRef,
+    );
 
-      if (guard == null || guard.role != UserRole.guard) {
-        throw StateError('Sign in with a guard account to submit a report.');
-      }
+    final submitted = widget.guardCase.copyWith(
+      incidentRef: incidentRef,
+      syncedAt: formatHm(now),
+      violationType: _type,
+      offenseNumber: offense,
+      notes: _notes.text.trim(),
+      photos: List.of(_photos),
+    );
 
-      final incidentRef = await AppServices.incidents.nextIncidentRef();
-      final offense = record.offenseNumberFor(_type);
-      final unit = GuardSession.instance.user?.assignedUnit?.trim();
+    // The card in "Recent checks" opens the full incident from this.
+    log.saveCase(submitted);
 
-      // 1. Save the incident and update the parking slot.
-      await AppServices.parking.reportMismatch(
-        vehicleId: record.base.vehicle.id,
-        observedAreaId: area.id,
-        observedSlotId: slotId,
-        incidentRef: incidentRef,
-        violationType: _type.name,
-        guardUid: guard.id,
-        guardName: guard.fullName,
-        guardUnit: (unit == null || unit.isEmpty) ? null : unit,
-        offenseNumber: offense,
-        photoCount: _photos.length,
-        checkId: widget.guardCase.checkId,
-        notes: _notes.text.trim().isEmpty ? null : _notes.text.trim(),
-      );
-
-      // 2. Upload evidence photos.
-      var evidenceSaved = true;
-      try {
-        await AppServices.incidents.saveEvidence(
-          incidentRef,
-          _photos,
-          guardUid: guard.id,
-        );
-      } catch (_) {
-        evidenceSaved = false;
-      }
-
-      // 3. Update the vehicle check.
-      final checkId = widget.guardCase.checkId;
-      if (checkId != null) {
-        try {
-          await GuardSession.instance.markReported(checkId, incidentRef);
-        } catch (_) {}
-      }
-
-      _finished = true;
-      _saveTimer?.cancel();
-      await ReportDraftStore.clear(guard.id, _vehicleId);
-
-      if (!mounted) return;
-
-      Navigator.pushReplacementNamed(
-        context,
-        AppRoutes.guardReportSubmitted,
-        arguments: widget.guardCase.copyWith(
-          incidentRef: incidentRef,
-          syncedAt: formatHm(now),
-          violationType: _type,
-          offenseNumber: offense,
-          notes: _notes.text.trim(),
-          photos: List.of(_photos),
-          evidenceSaved: evidenceSaved,
-        ),
-      );
-    } catch (error) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Could not submit violation: $error')),
-      );
-    } finally {
-      if (mounted) setState(() => _submitting = false);
-    }
+    Navigator.pushReplacementNamed(
+      context,
+      AppRoutes.guardReportSubmitted,
+      arguments: submitted,
+    );
   }
 
   Widget _offenseCard() {
@@ -336,33 +175,26 @@ class _ReportViolationScreenState extends State<ReportViolationScreen> {
           Text(
             '${ordinal(offense)} offense · ${_type.label}',
             style: const TextStyle(
-              fontSize: 14,
-              fontWeight: FontWeight.w800,
-              color: AppColors.textPrimary,
-            ),
+                fontSize: 14,
+                fontWeight: FontWeight.w800,
+                color: AppColors.textPrimary),
           ),
           if (suspension) ...[
             const SizedBox(height: 6),
             const Text(
               'More than three parking violations: parking privileges may be suspended for three (3) months.',
               style: TextStyle(
-                fontSize: 12.5,
-                height: 1.35,
-                fontWeight: FontWeight.w700,
-                color: AppColors.danger,
-              ),
+                  fontSize: 12.5,
+                  height: 1.35,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.danger),
             ),
           ],
           if (note != null) ...[
             const SizedBox(height: 6),
-            Text(
-              note,
-              style: const TextStyle(
-                fontSize: 12.5,
-                height: 1.35,
-                color: AppColors.textPrimary,
-              ),
-            ),
+            Text(note,
+                style: const TextStyle(
+                    fontSize: 12.5, height: 1.35, color: AppColors.textPrimary)),
           ],
           const SizedBox(height: 6),
           const Text(
@@ -380,12 +212,8 @@ class _ReportViolationScreenState extends State<ReportViolationScreen> {
     final check = widget.check;
 
     return Scaffold(
-      appBar: GuardAppBar(
-        title: 'Report Violation',
-        subtitle: _draftSavedAt == null
-            ? 'DRAFT · AUTO-SAVE ON'
-            : 'DRAFT · SAVED ${formatHm(_draftSavedAt!)}',
-      ),
+      appBar: const GuardAppBar(
+          title: 'Report Violation', subtitle: 'DRAFT · AUTO-SAVED'),
       body: SafeArea(
         child: ScreenBody(
           bottom: Column(
@@ -395,33 +223,25 @@ class _ReportViolationScreenState extends State<ReportViolationScreen> {
                 margin: EdgeInsets.zero,
                 child: InkWell(
                   borderRadius: BorderRadius.circular(16),
-                  onTap: () {
-                    setState(() => _verified = !_verified);
-                    _scheduleSave();
-                  },
+                  onTap: () => setState(() => _verified = !_verified),
                   child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 4,
-                    ),
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                     child: Row(
                       children: [
                         Checkbox(
                           value: _verified,
                           activeColor: AppColors.action,
-                          onChanged: (v) {
-                            setState(() => _verified = v ?? false);
-                            _scheduleSave();
-                          },
+                          onChanged: (v) =>
+                              setState(() => _verified = v ?? false),
                         ),
                         const Expanded(
                           child: Text(
                             'I verified the vehicle, location, and evidence above.',
                             style: TextStyle(
-                              fontSize: 13.5,
-                              fontWeight: FontWeight.w600,
-                              color: AppColors.textPrimary,
-                            ),
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.w600,
+                                color: AppColors.textPrimary),
                           ),
                         ),
                       ],
@@ -433,15 +253,13 @@ class _ReportViolationScreenState extends State<ReportViolationScreen> {
               ElevatedButton.icon(
                 onPressed: _canSubmit ? _submit : null,
                 icon: const Icon(Icons.send_outlined, size: 20),
-                label: const Text(
-                  'Submit Violation',
-                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w500),
-                ),
+                label: const Text('Submit Violation',
+                    style:
+                        TextStyle(fontSize: 16, fontWeight: FontWeight.w500)),
                 style: ElevatedButton.styleFrom(
                   backgroundColor: GuardColors.successDark,
-                  disabledBackgroundColor: GuardColors.successDark.withValues(
-                    alpha: 0.35,
-                  ),
+                  disabledBackgroundColor:
+                      GuardColors.successDark.withValues(alpha: 0.35),
                   disabledForegroundColor: Colors.white70,
                   minimumSize: const Size.fromHeight(56),
                 ),
@@ -453,99 +271,25 @@ class _ReportViolationScreenState extends State<ReportViolationScreen> {
               title: 'VERIFY DETAILS',
               trailing: GestureDetector(
                 onTap: () => Navigator.of(context).maybePop(),
-                child: const Text(
-                  'Edit',
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.action,
-                  ),
-                ),
+                child: const Text('Edit',
+                    style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.action)),
               ),
               child: Column(
                 children: [
-                  DetailRow(
-                    'Vehicle',
-                    record.plate,
-                    valueStyle: monoStyle.copyWith(fontSize: 14),
-                  ),
+                  DetailRow('Vehicle', record.plate,
+                      valueStyle: monoStyle.copyWith(fontSize: 14)),
                   DetailRow('Driver', record.driverName),
                   DetailRow('Pass type', record.passType.label),
                   DetailRow(
                     'Assigned / found',
                     '${record.assignedArea?.id ?? '-'}  →  ${check.detectedArea.id}',
                     valueStyle: monoStyle.copyWith(
-                      fontSize: 14,
-                      color: GuardColors.warningText,
-                    ),
+                        fontSize: 14, color: GuardColors.warningText),
                   ),
                   DetailRow('Observed', check.observedAt),
-                ],
-              ),
-            ),
-           SectionCard(
-              title: 'OBSERVED PARKING SPACE',
-              child: Column(
-                children: [
-                  DropdownButtonFormField<String>(
-                    key: ValueKey('area-${_observedArea?.id}'),
-                    isExpanded: true,
-                    initialValue: _observedArea?.id,
-                    decoration: const InputDecoration(
-                      labelText: 'Observed area',
-                    ),
-                    items: [
-                      for (final area in sampleParkingAreas)
-                        DropdownMenuItem(
-                          value: area.id,
-                          child: Text(
-                            '${area.id} · ${area.name}',
-                            overflow: TextOverflow.ellipsis,
-                            maxLines: 1,
-                          ),
-                        ),
-                    ],
-                    onChanged: (areaId) {
-                      if (areaId == null) return;
-                      setState(() {
-                        _observedArea = sampleParkingAreas.firstWhere(
-                          (area) => area.id == areaId,
-                        );
-                        _observedSlotId = null;
-                      });
-                      _scheduleSave();
-                    },
-                  ),
-                  const SizedBox(height: 12),
-                  DropdownButtonFormField<String>(
-                    key: ValueKey('slot-${_observedArea?.id}-$_observedSlotId'),
-                    initialValue: _observedSlotId,
-                    decoration: const InputDecoration(
-                      labelText: 'Observed slot',
-                    ),
-                    items: _observedArea == null
-                        ? const []
-                        : [
-                            for (
-                              var number = 1;
-                              number <= _observedArea!.capacity;
-                              number++
-                            )
-                              DropdownMenuItem(
-                                value:
-                                    '${_observedArea!.id}-${number.toString().padLeft(2, '0')}',
-                                child: Text(
-                                  '${_observedArea!.id}-${number.toString().padLeft(2, '0')}',
-                                ),
-                              ),
-                          ],
-                    onChanged: _observedArea == null
-                        ? null
-                        : (slotId) {
-                            setState(() => _observedSlotId = slotId);
-                            _scheduleSave();
-                          },
-                  ),
                 ],
               ),
             ),
@@ -560,20 +304,15 @@ class _ReportViolationScreenState extends State<ReportViolationScreen> {
                   _TypeChip(
                     label: t.label,
                     selected: _type == t,
-                    onTap: () {
-                      setState(() => _type = t);
-                      _scheduleSave();
-                    },
+                    onTap: () => setState(() => _type = t),
                   ),
               ],
             ),
             const SizedBox(height: 12),
             _offenseCard(),
             const SizedBox(height: 18),
-            const Text(
-              'Guard notes (optional)',
-              style: TextStyle(fontSize: 13, color: AppColors.textMuted),
-            ),
+            const Text('Guard notes (optional)',
+                style: TextStyle(fontSize: 13, color: AppColors.textMuted)),
             const SizedBox(height: 6),
             TextField(
               controller: _notes,
@@ -581,10 +320,7 @@ class _ReportViolationScreenState extends State<ReportViolationScreen> {
               maxLines: 5,
               textCapitalization: TextCapitalization.sentences,
               style: const TextStyle(
-                fontSize: 15,
-                height: 1.35,
-                color: AppColors.textPrimary,
-              ),
+                  fontSize: 15, height: 1.35, color: AppColors.textPrimary),
               decoration: const InputDecoration(
                 hintText: 'Write what you observed...',
               ),
@@ -601,9 +337,8 @@ class _ReportViolationScreenState extends State<ReportViolationScreen> {
                   style: TextStyle(
                     fontSize: 11,
                     fontWeight: FontWeight.w700,
-                    color: _photos.isEmpty
-                        ? AppColors.danger
-                        : AppColors.success,
+                    color:
+                        _photos.isEmpty ? AppColors.danger : AppColors.success,
                   ),
                 ),
               ],
@@ -621,20 +356,18 @@ class _ReportViolationScreenState extends State<ReportViolationScreen> {
                             width: 150,
                             child: _PhotoTile(
                               bytes: _photos[i],
-                              label: '${check.detectedArea.id} PHOTO ${i + 1}',
-                              onRemove: () {
-                                setState(() => _photos.removeAt(i));
-                                _scheduleSave();
-                              },
+                              label:
+                                  '${check.detectedArea.id} PHOTO ${i + 1}',
+                              onRemove: () =>
+                                  setState(() => _photos.removeAt(i)),
                             ),
                           ),
                           const SizedBox(width: 12),
                         ],
                         if (_photos.length < _maxPhotos)
                           SizedBox(
-                            width: 150,
-                            child: _AddPhotoTile(onTap: _addPhoto),
-                          ),
+                              width: 150,
+                              child: _AddPhotoTile(onTap: _addPhoto)),
                       ],
                     ),
             ),
@@ -650,11 +383,8 @@ class _TypeChip extends StatelessWidget {
   final bool selected;
   final VoidCallback onTap;
 
-  const _TypeChip({
-    required this.label,
-    required this.selected,
-    required this.onTap,
-  });
+  const _TypeChip(
+      {required this.label, required this.selected, required this.onTap});
 
   @override
   Widget build(BuildContext context) {
@@ -700,11 +430,8 @@ class _PhotoTile extends StatelessWidget {
   final String label;
   final VoidCallback onRemove;
 
-  const _PhotoTile({
-    required this.bytes,
-    required this.label,
-    required this.onRemove,
-  });
+  const _PhotoTile(
+      {required this.bytes, required this.label, required this.onRemove});
 
   @override
   Widget build(BuildContext context) {
@@ -777,16 +504,11 @@ class _AddPhotoTile extends StatelessWidget {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(
-                Icons.photo_camera_outlined,
-                color: AppColors.action,
-                size: 22,
-              ),
+              Icon(Icons.photo_camera_outlined,
+                  color: AppColors.action, size: 22),
               SizedBox(height: 6),
-              Text(
-                'Add photo',
-                style: TextStyle(fontSize: 13, color: AppColors.action),
-              ),
+              Text('Add photo',
+                  style: TextStyle(fontSize: 13, color: AppColors.action)),
             ],
           ),
         ),

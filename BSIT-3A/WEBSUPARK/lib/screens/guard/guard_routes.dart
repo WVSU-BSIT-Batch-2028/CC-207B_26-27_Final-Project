@@ -12,7 +12,6 @@ import 'package:websupark/screens/guard/scan_vehicle_pass_screen.dart';
 import 'package:websupark/screens/guard/vehicle_record_screen.dart';
 import 'package:websupark/screens/guard/verify_parking_screen.dart';
 
-/// Route name of the Recent Checks page.
 const String guardRecentChecksRoute = 'guard-recent-checks';
 
 /// Reads the arguments given to Navigator.pushNamed, if they have type T.
@@ -21,24 +20,33 @@ T? _args<T>(BuildContext context) {
   return a is T ? a : null;
 }
 
-/// Falls back to sample data if a screen is opened without arguments.
+/// If a screen is opened directly (e.g. from the sidebar before any vehicle
+/// was scanned) it falls back to sample data instead of crashing.
 GuardCase _guardCase(BuildContext context) =>
     _args<GuardCase>(context) ??
     GuardCase(record: sampleVehicleRecord, check: sampleParkingCheck);
 
-/// The app-level route table exposes the GuardShell only.
+/// App-level route table. In AppRouter.routes keep:  ...guardRoutes,
+///
+/// There is ONE app-level route for the guard: the shell. It holds the
+/// sidebar / bottom bar and its own Navigator, and all the screens below open
+/// inside it, so the navigation stays in place.
 final Map<String, WidgetBuilder> guardRoutes = {
   AppRoutes.guardConsole: (_) => const GuardShell(),
 };
 
-/// Routes opened by the Navigator inside GuardShell.
+/// The guard screens S1 to S6. They are opened by the Navigator INSIDE the
+/// shell (see GuardShell), never by the app-level Navigator.
+/// (Check Details and Incident Details are opened directly with
+/// MaterialPageRoute, so they need no entry here.)
 final Map<String, WidgetBuilder> guardPageRoutes = {
   AppRoutes.guardConsole: (_) => const PatrolHomeScreen(),
   AppRoutes.guardScan: (_) => const ScanVehiclePassScreen(),
+  // embedded: true hides the Back arrow; Recent Checks is a main page.
   guardRecentChecksRoute: (_) => const RecentChecksScreen(embedded: true),
   AppRoutes.guardVehicleRecord: (context) => VehicleRecordScreen(
-    record: _args<GuardVehicle>(context) ?? sampleVehicleRecord,
-  ),
+        record: _args<GuardVehicle>(context) ?? sampleVehicleRecord,
+      ),
   AppRoutes.guardVerifyParking: (context) =>
       VerifyParkingScreen(guardCase: _guardCase(context)),
   AppRoutes.guardReportViolation: (context) =>

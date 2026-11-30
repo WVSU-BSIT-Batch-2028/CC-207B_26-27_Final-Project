@@ -1,11 +1,6 @@
 import 'dart:typed_data';
 
-class PassPrediction {
-  final String label;
-  final double confidence;
-
-  const PassPrediction(this.label, this.confidence);
-}
+import 'pass_prediction.dart';
 
 class PassClassifierService {
   PassClassifierService._();
@@ -13,9 +8,12 @@ class PassClassifierService {
   static bool get isAvailable => false;
 
   static Future<List<PassPrediction>> classifyAll(
-    Uint8List imageBytes, {
-    String mimeType = 'image/jpeg',
-  }) async => const [];
+    Uint8List imageBytes,
+  ) async {
+    return const [];
+  }
 
-  static Future<PassPrediction?> classify(Uint8List imageBytes) async => null;
+  static Future<PassPrediction?> classify(Uint8List imageBytes) async {
+    return null;
+  }
 }
