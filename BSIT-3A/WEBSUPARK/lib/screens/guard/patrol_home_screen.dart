@@ -1,82 +1,18 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
-import 'package:websupark/routes/app_routes.dart';
-import 'package:websupark/screens/guard/data/guard_session.dart';
-import 'package:websupark/screens/guard/widgets/guard_widgets.dart';
-import 'package:websupark/services/app_services.dart';
-import 'package:websupark/theme/app_colors.dart';
-import 'package:websupark/widgets/status_chip.dart';
+import 'package:websupark/screens/guard/data/guard_log.dart';
 import 'package:websupark/screens/guard/widgets/recent_check_tile.dart';
-/// Officer name, unit, duty schedule, patrol status and shift counters.
-class PatrolHomeScreen extends StatefulWidget {
-  const PatrolHomeScreen({super.key});
+import 'package:websupark/routes/app_routes.dart';
+import 'package:websupark/screens/guard/guard_routes.dart';
+import 'package:websupark/theme/app_colors.dart';
+import 'package:websupark/screens/guard/widgets/guard_widgets.dart';
+import 'package:websupark/widgets/status_chip.dart';
 
-  @override
-  State<PatrolHomeScreen> createState() => _PatrolHomeScreenState();
-}
+class PatrolHomeScreen extends StatelessWidget {
+  const PatrolHomeScreen({super.key, this.onViewAll});
 
-class _PatrolHomeScreenState extends State<PatrolHomeScreen> {
-  Timer? _clock;
-
-  @override
-  void initState() {
-    super.initState();
-    GuardSession.instance.start();
-
-    // Refreshes shift progress and patrol status every 30 seconds.
-    _clock = Timer.periodic(const Duration(seconds: 30), (_) {
-      if (mounted) setState(() {});
-    });
-  }
-
-  @override
-  void dispose() {
-    _clock?.cancel();
-    super.dispose();
-  }
-
-  Future<void> _confirmSignOut() async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      barrierDismissible: false,
-      builder: (dialogContext) => AlertDialog(
-        icon: const Icon(Icons.logout, color: AppColors.danger, size: 32),
-        title: const Text('Sign out?'),
-        content: const Text(
-          'You will return to the login screen. '
-          'Unsent report drafts stay saved on this device.',
-          textAlign: TextAlign.center,
-        ),
-        actionsAlignment: MainAxisAlignment.center,
-        actions: [
-          OutlinedButton(
-            onPressed: () => Navigator.pop(dialogContext, false),
-            child: const Text('Stay signed in'),
-          ),
-          FilledButton(
-            style: FilledButton.styleFrom(
-              backgroundColor: AppColors.danger,
-            ),
-            onPressed: () => Navigator.pop(dialogContext, true),
-            child: const Text('Sign out'),
-          ),
-        ],
-      ),
-    );
-
-    if (!mounted || confirmed != true) return;
-
-    GuardSession.instance.stop();
-    await AppServices.auth.signOut();
-
-    if (!mounted) return;
-
-    Navigator.of(context).pushNamedAndRemoveUntil(
-      AppRoutes.login,
-      (_) => false,
-    );
-  }
+  /// Called by "View all". GuardShell uses it to switch to the Checks tab.
+  /// When null, Recent Checks opens as a separate page.
+  final VoidCallback? onViewAll;
 
   @override
   Widget build(BuildContext context) {
@@ -85,78 +21,21 @@ class _PatrolHomeScreenState extends State<PatrolHomeScreen> {
         title: 'Patrol Console',
         subtitle: 'WVSU MAIN CAMPUS',
         showBack: false,
-        actions: [
-          SquareIconButton(
-            icon: Icons.logout,
-            onTap: _confirmSignOut,
-          ),
-        ],
       ),
       body: SafeArea(
         child: SingleChildScrollView(
           padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
-          child: ListenableBuilder(
-            listenable: GuardSession.instance,
-            builder: (context, _) {
-              final session = GuardSession.instance;
-              final now = DateTime.now();
-              final recent = session.checksThisShift(now).take(3).toList();
-
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  _ShiftCard(session: session, now: now),
-                  const SizedBox(height: 20),
-                  _VerifyCard(
-                    onScan: () =>
-                        Navigator.pushNamed(context, AppRoutes.guardScan),
-                  ),
-                  const SizedBox(height: 24),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      const Text(
-                        'RECENT CHECKS',
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: 0.6,
-                          color: AppColors.textPrimary,
-                        ),
-                      ),
-                      GestureDetector(
-                        onTap: () => Navigator.pushNamed(
-                          context,
-                          'guard-recent-checks',
-                        ),
-                        child: const Text(
-                          'View all',
-                          style: TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w700,
-                            color: AppColors.action,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  if (recent.isEmpty)
-                    const Padding(
-                      padding: EdgeInsets.symmetric(vertical: 12),
-                      child: Text(
-                        'No checks yet this shift.',
-                        style: TextStyle(color: AppColors.textMuted),
-                      ),
-                    )
-                  else
-                    for (final check in recent) ...[
-                      RecentCheckTile(check: check),
-                      const SizedBox(height: 10),
-                    ],
-                ],
-              );
-            },
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const _ShiftCard(),
+              const SizedBox(height: 20),
+              _VerifyCard(
+                onScan: () => Navigator.pushNamed(context, AppRoutes.guardScan),
+              ),
+              const SizedBox(height: 24),
+              _RecentSection(onViewAll: onViewAll),
+            ],
           ),
         ),
       ),
@@ -164,26 +43,74 @@ class _PatrolHomeScreenState extends State<PatrolHomeScreen> {
   }
 }
 
-/// Displays officer details, shift status and activity counters.
-class _ShiftCard extends StatelessWidget {
-  const _ShiftCard({required this.session, required this.now});
-
-  final GuardSession session;
-  final DateTime now;
+/// "RECENT CHECKS" header and the latest 5 checks.
+class _RecentSection extends StatelessWidget {
+  final VoidCallback? onViewAll;
+  const _RecentSection({this.onViewAll});
 
   @override
   Widget build(BuildContext context) {
-    final shift = session.shiftAt(now);
-    final status = shift.statusAt(now);
-    final reported = session.reportedThisShift(now);
-    final checked = session.checksThisShift(now).length;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            const Text(
+              'RECENT CHECKS',
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w800,
+                letterSpacing: 0.6,
+                color: AppColors.textPrimary,
+              ),
+            ),
+            GestureDetector(
+              onTap: onViewAll ??
+                  () => Navigator.pushNamed(context, guardRecentChecksRoute),
+              child: const Text(
+                'View all',
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.action,
+                ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        ListenableBuilder(
+          listenable: GuardLog.instance,
+          builder: (context, _) {
+            final checks = GuardLog.instance.checks.take(5).toList();
+            if (checks.isEmpty) {
+              return const Padding(
+                padding: EdgeInsets.symmetric(vertical: 12),
+                child: Text('No checks yet.',
+                    style: TextStyle(color: AppColors.textMuted)),
+              );
+            }
+            return Column(
+              children: [
+                for (final check in checks) ...[
+                  RecentCheckTile(check: check),
+                  const SizedBox(height: 10),
+                ],
+              ],
+            );
+          },
+        ),
+      ],
+    );
+  }
+}
 
-    final (label, kind) = switch (status) {
-      PatrolStatus.onPatrol => ('ON PATROL', StatusKind.success),
-      PatrolStatus.beforeShift => ('OFF DUTY', StatusKind.warning),
-      PatrolStatus.shiftEnded => ('SHIFT ENDED', StatusKind.neutral),
-    };
+class _ShiftCard extends StatelessWidget {
+  const _ShiftCard();
 
+  @override
+  Widget build(BuildContext context) {
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
@@ -192,7 +119,7 @@ class _ShiftCard extends StatelessWidget {
       ),
       child: Column(
         children: [
-          Row(
+          const Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Expanded(
@@ -200,40 +127,40 @@ class _ShiftCard extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      session.officerName,
-                      style: const TextStyle(
+                      'Officer M. Reyes',
+                      style: TextStyle(
                         color: Colors.white,
                         fontSize: 18,
                         fontWeight: FontWeight.w600,
                       ),
                     ),
-                    const SizedBox(height: 4),
+                    SizedBox(height: 4),
                     Text(
-                      'Duty ${shift.scheduleLabel} · ${session.unitLabel}',
-                      style: const TextStyle(
-                        color: Colors.white70,
-                        fontSize: 12,
-                      ),
+                      'Shift 07:00–15:00 · Unit 12',
+                      style: TextStyle(color: Colors.white70, fontSize: 12),
                     ),
                   ],
                 ),
               ),
-              StatusChip(label: label, kind: kind),
+              StatusChip(label: 'ON PATROL', kind: StatusKind.success),
             ],
           ),
           const SizedBox(height: 14),
-          Container(height: 1, color: Colors.white12),
-          const SizedBox(height: 12),
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              _Stat(value: '$reported', label: 'violations reported'),
-              _Stat(value: '$checked', label: 'vehicles checked'),
-              _Stat(
-                value: shift.progressLabel(now),
-                label: 'shift',
-                wide: true,
+              ListenableBuilder(
+                listenable: GuardLog.instance,
+                builder: (context, _) {
+                  final n = GuardLog.instance.reportedCount;
+                  return Text(
+                    '$n violation${n == 1 ? '' : 's'} reported',
+                    style: const TextStyle(color: Colors.white70, fontSize: 12),
+                  );
+                },
               ),
+              const Text('3h 42m left',
+                  style: TextStyle(color: Colors.white70, fontSize: 12)),
             ],
           ),
         ],
@@ -242,42 +169,9 @@ class _ShiftCard extends StatelessWidget {
   }
 }
 
-class _Stat extends StatelessWidget {
-  const _Stat({required this.value, required this.label, this.wide = false});
-
-  final String value;
-  final String label;
-  final bool wide;
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment:
-          wide ? CrossAxisAlignment.end : CrossAxisAlignment.start,
-      children: [
-        Text(
-          value,
-          style: TextStyle(
-            color: Colors.white,
-            fontSize: wide ? 14 : 20,
-            fontWeight: FontWeight.w600,
-          ),
-        ),
-        const SizedBox(height: 2),
-        Text(
-          label,
-          style: const TextStyle(color: Colors.white60, fontSize: 11),
-        ),
-      ],
-    );
-  }
-}
-
-/// Quick access to vehicle verification.
 class _VerifyCard extends StatelessWidget {
-  const _VerifyCard({required this.onScan});
-
   final VoidCallback onScan;
+  const _VerifyCard({required this.onScan});
 
   @override
   Widget build(BuildContext context) {
@@ -295,10 +189,8 @@ class _VerifyCard extends StatelessWidget {
                     color: AppColors.action.withValues(alpha: 0.1),
                     borderRadius: BorderRadius.circular(12),
                   ),
-                  child: const Icon(
-                    Icons.center_focus_strong_outlined,
-                    color: AppColors.action,
-                  ),
+                  child: const Icon(Icons.center_focus_strong_outlined,
+                      color: AppColors.action),
                 ),
                 const SizedBox(width: 12),
                 const Expanded(
@@ -317,9 +209,7 @@ class _VerifyCard extends StatelessWidget {
                       Text(
                         'Scan the windshield pass or enter its number.',
                         style: TextStyle(
-                          fontSize: 12,
-                          color: AppColors.textMuted,
-                        ),
+                            fontSize: 12, color: AppColors.textMuted),
                       ),
                     ],
                   ),
@@ -327,6 +217,7 @@ class _VerifyCard extends StatelessWidget {
               ],
             ),
             const SizedBox(height: 16),
+            // Uses ElevatedButtonTheme (action blue, full width); only height overridden.
             ElevatedButton.icon(
               onPressed: onScan,
               icon: const Icon(Icons.crop_free, size: 20),

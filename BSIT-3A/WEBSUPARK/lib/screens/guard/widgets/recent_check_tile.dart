@@ -1,4 +1,3 @@
-
 import 'package:flutter/material.dart';
 import 'package:websupark/screens/guard/check_details_screen.dart';
 import 'package:websupark/screens/guard/models/vehicle_check.dart';
@@ -8,7 +7,6 @@ import 'package:websupark/theme/app_colors.dart';
 import 'package:websupark/widgets/status_chip.dart';
 
 /// One row of the "Recent checks" list (Patrol Home and Recent Checks).
-/// Tapping it opens the appropriate details page.
 class RecentCheckTile extends StatelessWidget {
   final VehicleCheck check;
 
@@ -54,61 +52,52 @@ class RecentCheckTile extends StatelessWidget {
       child: InkWell(
         onTap: () => openCheckDetails(context, check),
         child: Padding(
-          padding: const EdgeInsets.all(12),
-          child: Row(
-            children: [
-              Container(
-                width: 44,
-                height: 44,
-                decoration: BoxDecoration(
-                  color: soft,
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Icon(icon, color: strong, size: 22),
+        padding: const EdgeInsets.all(12),
+        child: Row(
+          children: [
+            Container(
+              width: 44,
+              height: 44,
+              decoration: BoxDecoration(
+                color: soft,
+                borderRadius: BorderRadius.circular(10),
               ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(check.plate, style: monoStyle.copyWith(fontSize: 15)),
-                    const SizedBox(height: 2),
+              child: Icon(icon, color: strong, size: 22),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(check.plate, style: monoStyle.copyWith(fontSize: 15)),
+                  const SizedBox(height: 2),
+                  Text(
+                    '${check.time} · ${check.location}',
+                    style: const TextStyle(
+                        fontSize: 11, color: AppColors.textMuted),
+                  ),
+                  if (check.driverName != null)
                     Text(
-                      '${check.time} · ${check.location}',
+                      '${check.driverName} · ${check.passTypeLabel ?? ''}',
                       style: const TextStyle(
-                        fontSize: 11,
-                        color: AppColors.textMuted,
-                      ),
+                          fontSize: 11, color: AppColors.textMuted),
                     ),
-                    if (check.driverName != null)
-                      Text(
-                        '${check.driverName} · ${check.passTypeLabel ?? ''}',
-                        style: const TextStyle(
-                          fontSize: 11,
-                          color: AppColors.textMuted,
-                        ),
-                      ),
-                    if (check.incidentRef != null)
-                      Text(
-                        check.incidentRef!,
-                        style: monoStyle.copyWith(
-                          fontSize: 10.5,
-                          color: AppColors.danger,
-                        ),
-                      ),
-                  ],
-                ),
+                  if (check.incidentRef != null)
+                    Text(
+                      check.incidentRef!,
+                      style: monoStyle.copyWith(
+                          fontSize: 10.5, color: AppColors.danger),
+                    ),
+                ],
               ),
-              chip,
-              const SizedBox(width: 4),
-              const Icon(
-                Icons.chevron_right,
-                size: 20,
-                color: AppColors.textMuted,
-              ),
-            ],
-          ),
+            ),
+            chip,
+            const SizedBox(width: 4),
+            const Icon(Icons.chevron_right,
+                size: 20, color: AppColors.textMuted),
+          ],
         ),
+      ),
       ),
     );
   }

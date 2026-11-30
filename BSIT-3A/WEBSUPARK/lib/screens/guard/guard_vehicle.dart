@@ -21,9 +21,7 @@ class GuardVehicle {
   String get driverName => base.driver.fullName;
   String get mobile => base.driver.mobileNumber;
   String get vehicleColor => base.vehicle.color;
-  String get vehicleModel => base.vehicle.makeModel;
-  String get vehicleSummary =>
-      '${base.vehicle.color} ${base.vehicle.makeModel}';
+  String get vehicleSummary => '${base.vehicle.color} ${base.vehicle.makeModel}';
   String get passNumber => base.pass.passNumber;
   PassType get passType => base.pass.passType;
   String? get assignedSlot => base.pass.assignedSlot;
@@ -58,9 +56,7 @@ class GuardVehicle {
     final a = assignedArea;
     if (a == null) return 'None';
     final slot = assignedSlot;
-    return slot == null
-        ? '${a.id} · ${a.name}'
-        : '${a.id} · ${a.name} · Slot $slot';
+    return slot == null ? '${a.id} · ${a.name}' : '${a.id} · ${a.name} · Slot $slot';
   }
 
   // ---- violation history (guard-only for now) ----
@@ -80,7 +76,7 @@ class GuardVehicle {
       pastViolations.where((v) => v.type == type).length + 1;
 
   GuardVehicle copyWith({List<PastViolation>? pastViolations}) => GuardVehicle(
-    base: base,
-    pastViolations: pastViolations ?? this.pastViolations,
-  );
+        base: base,
+        pastViolations: pastViolations ?? this.pastViolations,
+      );
 }

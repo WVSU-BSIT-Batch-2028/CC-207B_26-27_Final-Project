@@ -3,16 +3,10 @@ import 'dart:js_interop';
 import 'dart:js_interop_unsafe';
 import 'dart:typed_data';
 
-/// Connects Flutter Web to the Teachable Machine helper in web/tm_helper.js.
+import 'pass_prediction.dart';
+
 @JS('classifyPassImage')
 external JSPromise<JSString> _classifyPassImage(JSString imageDataUrl);
-
-class PassPrediction {
-  final String label;
-  final double confidence;
-
-  const PassPrediction(this.label, this.confidence);
-}
 
 class PassClassifierService {
   PassClassifierService._();
@@ -20,26 +14,28 @@ class PassClassifierService {
   static bool get isAvailable => globalContext.has('classifyPassImage');
 
   static Future<List<PassPrediction>> classifyAll(
-    Uint8List imageBytes, {
-    String mimeType = 'image/jpeg',
-  }) async {
+    Uint8List imageBytes,
+  ) async {
     if (imageBytes.isEmpty || !isAvailable) return const [];
 
-    final dataUrl = 'data:$mimeType;base64,${base64Encode(imageBytes)}';
+    final dataUrl = 'data:image/jpeg;base64,${base64Encode(imageBytes)}';
     final json = (await _classifyPassImage(dataUrl.toJS).toDart).toDart;
 
     final result = <PassPrediction>[];
+
     for (final item in jsonDecode(json) as List) {
       final label = item['label'];
       final probability = item['probability'];
 
       if (label is! String || probability is! num) continue;
+
       result.add(PassPrediction(label, probability.toDouble()));
     }
 
     if (result.isEmpty) {
       throw Exception('The color model returned no valid result.');
     }
+
     return result;
   }
 
@@ -52,6 +48,7 @@ class PassClassifierService {
         best = prediction;
       }
     }
+
     return best;
   }
 }
