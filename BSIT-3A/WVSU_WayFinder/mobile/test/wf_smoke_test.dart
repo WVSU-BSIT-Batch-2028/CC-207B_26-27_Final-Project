@@ -206,6 +206,24 @@ void main() {
     await t.pumpAndSettle();
     expect(find.text('Arrive at Quezon Hall'), findsOneWidget);
   });
+  testWidgets('Live can browse campus and route to a building outside the map shortcuts', (t) async {
+    await open(t, '/map?routeFrom=main-gate', mode: AppMode.live);
+    final map = t.widget<CampusMap>(find.byType(CampusMap));
+    expect(map.cover, isFalse);
+    expect(map.vb!.width, 390);
+    await t.tap(find.text('Browse all'));
+    await t.pumpAndSettle();
+    final dentistry = find.widgetWithText(Row2, 'College of Dentistry');
+    await t.ensureVisible(dentistry);
+    await t.tap(dentistry);
+    await t.pumpAndSettle();
+    expect(find.textContaining('Follows the red-line map'), findsOneWidget);
+    await t.tap(find.text('Walking steps'));
+    await t.pumpAndSettle();
+    final arrival = find.text('Arrive at College of Dentistry');
+    await t.dragUntilVisible(arrival, find.byType(ListView).last, const Offset(0, -180));
+    expect(arrival, findsOneWidget);
+  });
   testWidgets('synthetic route ends at the documented entrance and returns from QH 1', (t) async {
     final paths = jsonDecode(File('test/fixtures/wf_cict_route.json').readAsStringSync()) as Map;
     await open(t, '/map/start?for=quezon-hall&room=QH%201&places=1', paths: paths);

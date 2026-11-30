@@ -42,19 +42,22 @@ Widget backPill(BuildContext context, String label, {String? to}) => Material(co
 class MapHomeScreen extends StatefulWidget { const MapHomeScreen({super.key, this.q = '', this.guest = false, this.focus = false, this.routeFrom, this.routePreview = false}); final String? routeFrom; final bool routePreview; final String q; final bool guest, focus; @override State<MapHomeScreen> createState() => _MapHomeState(); }
 class _MapHomeState extends State<MapHomeScreen> {
   late final tc = TextEditingController(text: widget.q);
+  bool browsing = false;
   @override void initState() { super.initState(); final s = context.wfr; if (s.demo && widget.guest) s.signed = false; }
+  @override void dispose() { tc.dispose(); super.dispose(); }
   @override
   Widget build(BuildContext context) {
     final s = context.wf, d = s.data, q = widget.q.trim().toLowerCase();
     final results = <(String, String, String, bool)>[];
     final routeFrom = widget.routeFrom;
     final preview = widget.routePreview ? '&preview=1' : '';
+    String placeLink(String id) => routeFrom == null ? '/map/place/$id' : '${_routeHref(routeFrom, id)}$preview';
     if (q.isNotEmpty) {
       final needle = normalizePlace(q);
       d.places.forEach((id, pl) {
         final name = pl['name'] as String;
         if ([name, ...(pl['aka'] as List? ?? [])].whereType<String>().any((v) => normalizePlace(v).contains(needle))) {
-          results.add((name, 'Building', routeFrom == null ? '/map/place/$id' : '${_routeHref(routeFrom, id)}$preview', normalizePlace(name) == needle));
+          results.add((name, 'Building', placeLink(id), normalizePlace(name) == needle));
         }
         (pl['rooms'] as Map? ?? {}).forEach((k, r) {
           if (matchesPlace(r as Map, pl as Map, q)) {
@@ -65,7 +68,19 @@ class _MapHomeState extends State<MapHomeScreen> {
       });
     }
     final hits = [...results.where((r) => r.$4), ...results.where((r) => !r.$4)];
-    return _MapFrame(map: CampusMap(startPt: _startPt(s), startShape: s.start?.shape, onTapShape: (n) => _tapShape(context, n)),
+    final places = d.places.entries.where((entry) => d.shapeBy(entry.value['shape'] as String?) != null).toList()
+      ..sort((a, b) => (a.value['name'] as String).toLowerCase().compareTo((b.value['name'] as String).toLowerCase()));
+    return _MapFrame(map: CampusMap(
+      vb: const Rect.fromLTWH(0, 40, 390, 560),
+      cover: false,
+      startPt: _startPt(s),
+      startShape: s.start?.shape,
+      onTapShape: (name) {
+        final id = d.placeByShape(name);
+        if (id != null) context.push(placeLink(id));
+        else _tapShape(context, name);
+      },
+    ),
       top: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         if (!s.signed) ...[Row(children: [backPill(context, 'Welcome', to: '/login'), const Spacer(), Btn(s.demo ? 'Sign in' : 'Home', small: true, to: s.demo ? '/google' : '/home')]), const SizedBox(height: 8)],
         Material(elevation: 6, shadowColor: const Color(0x3C3C2800), borderRadius: BorderRadius.circular(16), child: TextField(controller: tc, autofocus: widget.focus, textInputAction: TextInputAction.search,
@@ -74,8 +89,25 @@ class _MapHomeState extends State<MapHomeScreen> {
           ? [Padding(padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text('No place called “${widget.q}” yet', style: T.h3), const Text('Try a building name, a room like QH 1, or an office like Registrar.', style: T.small)]))]
           : [for (final h in hits) Row2(title: h.$1, sub: h.$2, to: h.$3)])))],
       ]),
-      sheet: q.isNotEmpty ? null : Column(crossAxisAlignment: CrossAxisAlignment.start, children: [const Text('Explore campus', style: T.h2), const SizedBox(height: 4), const Text('Tap a building, or search for a room or office.', style: T.small), const SizedBox(height: 12),
-        Wrap(spacing: 8, children: [Pill('Quezon Hall', kind: PK.navy, onTap: () => context.push('/map/place/quezon-hall')), Pill('CICT Building', onTap: () => context.push('/map/place/cict-building')), Pill('Administration', onTap: () => context.push('/map/place/administration'))])]),
+      sheet: q.isNotEmpty ? null : Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          const Expanded(child: Text('Explore campus', style: T.h2)),
+          Btn(browsing ? 'Show map' : 'Browse all', small: true, kind: BK.outline,
+            onTap: () => setState(() => browsing = !browsing)),
+        ]),
+        const SizedBox(height: 4),
+        const Text('Tap a place on the map, or browse the campus list.', style: T.small),
+        const SizedBox(height: 12),
+        if (browsing) ListBox([
+          for (final entry in places) Row2(title: entry.value['name'] as String,
+            sub: (entry.value['plans'] as Map?)?.isNotEmpty == true ? 'Floor plan' : 'Campus map',
+            to: placeLink(entry.key)),
+        ]) else Wrap(spacing: 8, children: [
+          Pill('Quezon Hall', kind: PK.navy, onTap: () => context.push(placeLink('quezon-hall'))),
+          Pill('CICT Building', onTap: () => context.push(placeLink('cict-building'))),
+          Pill('Administration', onTap: () => context.push(placeLink('administration'))),
+        ]),
+      ]),
     );
   }
 }
