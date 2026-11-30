@@ -22,3 +22,26 @@ Future<void> removeBrowserFile(String id) async {
 
 Future<String> recognizeBrowserImage(Uint8List bytes) async =>
     (await _recognize(bytes.toJS).toDart).toDart;
+
+@JS('wayfinderSchedule.recognizeCells')
+external JSPromise<JSString> _recognizeCells(
+  JSUint8Array bytes,
+  JSNumber columns,
+  JSNumber width,
+  JSNumber height,
+  JSNumber count,
+);
+
+Future<String> recognizeBrowserCells(
+  Uint8List bytes,
+  int columns,
+  int width,
+  int height,
+  int count,
+) async => (await _recognizeCells(
+  bytes.toJS,
+  columns.toJS,
+  width.toJS,
+  height.toJS,
+  count.toJS,
+).toDart).toDart;

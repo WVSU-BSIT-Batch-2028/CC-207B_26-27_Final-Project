@@ -5,6 +5,188 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:wvsu_wayfinder/data/schedule_import.dart';
 
 void main() {
+  test('separate faculty columns carry the instructor across meeting rows', () {
+    ScheduleTextPiece word(String text, double x, double y) =>
+        ScheduleTextPiece(text, ui.Rect.fromLTWH(x, y, 20, 10));
+    final table = readIuisScheduleTable([
+      word('Subject', 20, 10),
+      word('Lec', 300, 10),
+      word('Schedule', 410, 10),
+      word('Room', 650, 10),
+      word('Faculty', 760, 10),
+      word('DM 224', 20, 35),
+      word('Prosthodontics 2', 125, 35),
+      word('M', 400, 35),
+      word('13:00-16:00', 438, 35),
+      word('AB 109', 640, 35),
+      word('Instructor Name', 760, 35),
+      word('T/TH', 400, 60),
+      word('07:00-09:00', 438, 60),
+      word('AB 110', 640, 60),
+    ]);
+    expect(table, isNotNull);
+    final result = parseScheduleText(table!);
+    expect(result.sessions.map((c) => c.weekday), [1, 2, 4]);
+    expect(result.sessions.map((c) => c.roomCodeRaw), [
+      'AB 109',
+      'AB 110',
+      'AB 110',
+    ]);
+    expect(
+      result.sessions.every((c) => c.professor == 'Instructor Name'),
+      isTrue,
+    );
+  });
+
+  test('IUIS keeps overlapping clinical meetings with printed long hours', () {
+    final result = parseScheduleText(
+      '# | Subject Code | Description | Schedule\n'
+      '1 | NCM 201A | Clinical A | TH 07:00AM-05:00PM WVSU MC\n'
+      '2 | NCM 201B | Clinical B | TH 07:00AM-05:00PM AMPHI THEA',
+    );
+    expect(result.sessions, hasLength(2));
+    expect(result.sessions.map((c) => c.end), ['17:00', '17:00']);
+    expect(result.warnings.single, contains('overlap'));
+  });
+
+  test('a cropped grid reads times from its clock axis and borders', () async {
+    final recorder = ui.PictureRecorder();
+    final canvas = ui.Canvas(recorder);
+    canvas.drawColor(const ui.Color(0xFFFFFFFF), ui.BlendMode.src);
+    for (final y in [30.0, 120.0, 210.0]) {
+      canvas.drawRect(ui.Rect.fromLTWH(100, y, 100, 2), ui.Paint());
+    }
+    final picture = recorder.endRecording();
+    final image = await picture.toImage(400, 220);
+    final png = (await image.toByteData(format: ui.ImageByteFormat.png))!;
+    image.dispose();
+    picture.dispose();
+    ScheduleTextPiece word(String text, double x, double y) =>
+        ScheduleTextPiece(
+          text,
+          ui.Rect.fromCenter(center: ui.Offset(x, y), width: 40, height: 10),
+        );
+    final source = await readIuisImageGrid(png.buffer.asUint8List(), [
+      word('Monday', 150, 20),
+      word('Tuesday', 250, 20),
+      word('Wednesday', 350, 20),
+      word('07:30 AM', 50, 60),
+      word('08:30 AM', 50, 120),
+      word('09:30 AM', 50, 180),
+      word('CC 207B', 150, 62),
+      word('BSIT 3-A', 150, 77),
+      word('ICT 307;', 150, 92),
+    ]);
+    expect(source, isNotNull);
+    final result = parseScheduleText(source!);
+    final meeting = result.sessions.single;
+    expect(meeting.subject, 'CC 207B');
+    expect(meeting.weekday, 1);
+    expect(meeting.start, '07:00');
+    expect(meeting.end, '08:30');
+    expect(meeting.roomCodeRaw, 'ICT 307');
+    expect(result.warnings.single, contains('weekly grid'));
+  });
+
+  test('re-reads a populated grid cell missed by full-page OCR', () async {
+    final recorder = ui.PictureRecorder();
+    final canvas = ui.Canvas(recorder);
+    final ink = ui.Paint();
+    canvas.drawColor(const ui.Color(0xFFFFFFFF), ui.BlendMode.src);
+    for (final y in [30.0, 120.0, 210.0]) {
+      canvas.drawRect(ui.Rect.fromLTWH(100, y, 100, 2), ink);
+    }
+    canvas.drawRect(const ui.Rect.fromLTWH(140, 64, 20, 8), ink);
+    final picture = recorder.endRecording();
+    final image = await picture.toImage(400, 220);
+    final png = (await image.toByteData(format: ui.ImageByteFormat.png))!;
+    image.dispose();
+    picture.dispose();
+    ScheduleTextPiece word(String text, double x, double y) =>
+        ScheduleTextPiece(
+          text,
+          ui.Rect.fromCenter(center: ui.Offset(x, y), width: 40, height: 10),
+        );
+    final source = await readIuisImageGrid(
+      png.buffer.asUint8List(),
+      [
+        word('Monday', 150, 20),
+        word('Tuesday', 250, 20),
+        word('Wednesday', 350, 20),
+        word('07:30 AM', 50, 60),
+        word('08:30 AM', 50, 120),
+        word('09:30 AM', 50, 180),
+      ],
+      readCrops: (bytes, columns, width, height, count) async {
+        expect(count, 1);
+        return [word('CC 207B', 150, 30), word('ICT 307;', 150, 85)];
+      },
+    );
+    final meeting = parseScheduleText(source!).sessions.single;
+    expect(meeting.subject, 'CC 207B');
+    expect(meeting.start, '07:00');
+    expect(meeting.end, '08:30');
+    expect(meeting.roomCodeRaw, 'ICT 307');
+  });
+
+  test(
+    'IUIS uses subject row anchors and stops at the printed weekly grid',
+    () {
+      ScheduleTextPiece word(String value, double x, double y) =>
+          ScheduleTextPiece(value, ui.Rect.fromLTWH(x, y, 20, 10));
+      final table = readIuisScheduleTable([
+        word('Subject', 20, 7),
+        word('Description', 120, 12),
+        word('Lec', 300, 12),
+        word('Schedule', 400, 12),
+        word('TH', 400, 35),
+        word('01:00PM-04:00PM', 430, 35),
+        word('TV', 535, 35),
+        word('ROOM/', 560, 35),
+        word('T', 630, 35),
+        word('01:00PM-03:00PM', 660, 35),
+        word('NAB', 765, 35),
+        word('Learner-Centered', 120, 35),
+        word('ED', 20, 41),
+        word('204', 50, 41),
+        word('Teaching', 120, 48),
+        word('302', 400, 48),
+        word('PATHFIT', 20, 85),
+        word('3', 75, 85),
+        word('Movement', 120, 85),
+        word('W', 400, 85),
+        word('01:00PM-03:00PM', 430, 85),
+        word('Monday', 120, 106),
+        word('Tuesday', 275, 106),
+        word('Wednesday', 400, 106),
+        word('NAB', 400, 118),
+        word('209', 440, 118),
+      ]);
+      expect(table, isNotNull);
+      final result = parseScheduleText(table!);
+      expect(result.sessions.map((c) => c.weekday), [4, 2, 3]);
+      expect(result.sessions.map((c) => c.end), ['16:00', '15:00', '15:00']);
+      expect(result.sessions.map((c) => c.roomCodeRaw), [
+        'TV ROOM',
+        'NAB 302',
+        '',
+      ]);
+      expect(result.sessions.first.subject, 'ED 204 Learner-Centered Teaching');
+      expect(result.sessions.every((c) => c.professor == null), isTrue);
+      expect(result.warnings.single, contains('classroom'));
+    },
+  );
+
+  test('IUIS keeps valid meetings and flags an unreadable weekday', () {
+    final result = parseScheduleText(
+      '# | Subject Code | Description | Schedule\n'
+      '1 | CM 206A | Community Development | M 10:00AM-11:30AM QH 15 / 10:00AM-11:30AM QH 15',
+    );
+    expect(result.sessions.single.weekday, 1);
+    expect(result.sessions.single.roomCodeRaw, 'QH 15');
+    expect(result.warnings.single, contains('unreadable meetings'));
+  });
+
   test('restores rows from column-ordered PDF/OCR text positions', () {
     final text = assembleScheduleRows(const [
       ScheduleTextPiece('CC 207 Web Systems', ui.Rect.fromLTRB(0, 0, 130, 10)),
@@ -159,17 +341,14 @@ void main() {
       expect(result.sessions.map((c) => c.id).toSet(), hasLength(3));
     });
 
-    test(
-      'rejects invalid, overnight, TBA, missing-day and oversized ranges',
-      () {
-        final result = parseScheduleText(
-          'GE 1 Ethics Mon 25:00-26:00 CB203\nGE 2 Culture Tue 23:00-01:00 CB203\nCIT 210 Databases TBA CB203\nMATH 1 Algebra 08:00-09:00 CB203\nCC 207 Networks F 06:00-20:00 CB203',
-        );
-        expect(result.sessions, isEmpty);
-        expect(result.warnings, isNotEmpty);
-        expect(result.warnings.any((w) => w.contains('CIT 210')), isTrue);
-      },
-    );
+    test('rejects invalid, overnight, TBA, missing-day and oversized ranges', () {
+      final result = parseScheduleText(
+        'GE 1 Ethics Mon 25:00-26:00 CB203\nGE 2 Culture Tue 23:00-01:00 CB203\nCIT 210 Databases TBA CB203\nMATH 1 Algebra 08:00-09:00 CB203\nCC 207 Networks F 06:00-20:00 CB203',
+      );
+      expect(result.sessions, isEmpty);
+      expect(result.warnings, isNotEmpty);
+      expect(result.warnings.any((w) => w.contains('CIT 210')), isTrue);
+    });
 
     test(
       'missing room and professor are warnings with no invented metadata',

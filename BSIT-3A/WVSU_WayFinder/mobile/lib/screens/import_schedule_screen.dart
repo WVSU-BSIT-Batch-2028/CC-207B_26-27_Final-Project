@@ -15,7 +15,19 @@ import '../widgets/schedule_document_preview.dart';
 import '../widgets/common.dart';
 
 class ImportScheduleScreen extends StatefulWidget {
-  const ImportScheduleScreen({super.key, this.uploadId});
+  const ImportScheduleScreen({
+    super.key,
+    this.uploadId,
+    this.documents,
+    this.saveClasses,
+    this.knowsRoom,
+    this.savesToAccount = false,
+  });
+  final ScheduleDocumentStore? documents;
+  final Future<int?> Function(List<ClassSession>, ScheduleDocument?)?
+  saveClasses;
+  final bool Function(String)? knowsRoom;
+  final bool savesToAccount;
   final String? uploadId;
 
   /// Supplies extracted rows without opening a native picker in widget tests.
@@ -33,6 +45,10 @@ class _ImportScheduleScreenState extends State<ImportScheduleScreen> {
   int? _savedCount;
   final _roomSuggestions = <String, String>{};
   int _reviewVersion = 0;
+  bool get _usesLiveTimetable => widget.saveClasses != null;
+  ScheduleDocumentStore get _documents =>
+      widget.documents ?? AppScope.of(context).documents;
+  String get _home => _usesLiveTimetable ? '/home' : '/';
   static const _sampleRows = [
     'IT 311 | Web Systems and Technologies | M | 10:00-11:30 | C8203 | Prof. Ramon Villaflor',
     'IT 311 | Web Systems and Technologies | WF | 10:00-11:30 | CB203 | Prof. Ramon Villaflor',
@@ -54,20 +70,27 @@ class _ImportScheduleScreenState extends State<ImportScheduleScreen> {
   }
 
   Future<void> _checkRooms(int version) async {
-    final places = AppScope.of(context).places;
+    final known = widget.knowsRoom;
+    final places = known == null ? AppScope.of(context).places : null;
+    Future<bool> hasRoom(String code) async =>
+        known?.call(code) ??
+        (await places!.search(
+              code,
+            )).where((p) => p.place.roomCode == code).length ==
+            1;
     final corrections = <String, String>{};
     for (final room in _rows.map((r) => r.roomCodeRaw).toSet()) {
       final code = normalizeRoomCode(room);
-      if (!RegExp(r'^[A-Z]+8\d{2,3}$').hasMatch(code)) continue;
-      final candidate = code.replaceFirst('8', 'B');
+      final String candidate;
+      if (RegExp(r'^OH\d{1,3}$').hasMatch(code)) {
+        candidate = code.replaceFirst('OH', 'QH');
+      } else if (RegExp(r'^[A-Z]+8\d{2,3}$').hasMatch(code)) {
+        candidate = code.replaceFirst('8', 'B');
+      } else {
+        continue;
+      }
       try {
-        if ((await places.search(code)).any((p) => p.place.roomCode == code)) {
-          continue;
-        }
-        if ((await places.search(
-              candidate,
-            )).where((p) => p.place.roomCode == candidate).length ==
-            1) {
+        if (!await hasRoom(code) && await hasRoom(candidate)) {
           corrections[room] = candidate;
         }
       } catch (_) {
@@ -118,7 +141,7 @@ class _ImportScheduleScreenState extends State<ImportScheduleScreen> {
   }
 
   Future<void> _openSaved(String id) async {
-    final documents = AppScope.of(context).documents;
+    final documents = _documents;
     setState(() => _busy = true);
     try {
       await documents.load();
@@ -178,7 +201,7 @@ class _ImportScheduleScreenState extends State<ImportScheduleScreen> {
 
   Future<void> _readText() async {
     setState(() => _error = null);
-    final documents = AppScope.of(context).documents;
+    final documents = _documents;
     final result = parseScheduleText(_recognized.text);
     _showResult(result);
     if (_document != null) {
@@ -207,7 +230,7 @@ class _ImportScheduleScreenState extends State<ImportScheduleScreen> {
   String? _filename;
 
   Future<void> _pick() async {
-    final documents = AppScope.of(context).documents;
+    final documents = _documents;
     setState(() {
       _busy = true;
       _error = null;
@@ -285,7 +308,7 @@ class _ImportScheduleScreenState extends State<ImportScheduleScreen> {
   bool _valid(ClassSession c) {
     try {
       c.validate();
-      return true;
+      return c.subject != unreadScheduleSubject;
     } on FormatException {
       return false;
     }
@@ -300,7 +323,7 @@ class _ImportScheduleScreenState extends State<ImportScheduleScreen> {
       );
       return;
     }
-    final scope = AppScope.of(context);
+    final scope = _usesLiveTimetable ? null : AppScope.of(context);
     setState(() {
       _busy = true;
       _error = null;
@@ -313,7 +336,7 @@ class _ImportScheduleScreenState extends State<ImportScheduleScreen> {
         final room = c.roomCodeRaw.trim();
         if (!resolved.containsKey(room)) {
           String? placeId;
-          if (looksLikeRoomCode(room)) {
+          if (scope != null && looksLikeRoomCode(room)) {
             try {
               final hits = (await scope.places.search(room))
                   .where((p) => p.place.roomCode == normalizeRoomCode(room))
@@ -338,12 +361,17 @@ class _ImportScheduleScreenState extends State<ImportScheduleScreen> {
             professor: c.professor?.trim().isEmpty == true
                 ? null
                 : c.professor?.trim(),
-            remindMinutes: _enableReminders ? 15 : null,
+            remindMinutes: !_usesLiveTimetable && _enableReminders ? 15 : null,
           ),
         );
       }
-      final count = await scope.schedule.importClasses(classes);
-      if (_enableReminders &&
+      final saveClasses = widget.saveClasses;
+      final count = saveClasses == null
+          ? await scope!.schedule.importClasses(classes)
+          : await saveClasses(classes, _document);
+      if (count == null) return;
+      if (scope != null &&
+          _enableReminders &&
           scope.notifications.supported &&
           !scope.notifications.enabled) {
         await scope.notifications.enable();
@@ -361,12 +389,30 @@ class _ImportScheduleScreenState extends State<ImportScheduleScreen> {
     }
   }
 
-  Future<void> _edit(int i) async {
+  Future<void> _edit([int? i]) async {
+    final session = i == null
+        ? ClassSession(
+            id: newScheduleId(),
+            subject: '',
+            weekday: DateTime.now().weekday,
+            start: '',
+            end: '',
+            roomCodeRaw: '',
+          )
+        : _rows[i];
     final edited = await showDialog<ClassSession>(
       context: context,
-      builder: (_) => _ReviewClassDialog(session: _rows[i]),
+      builder: (_) => _ReviewClassDialog(session: session),
     );
-    if (edited != null && mounted) setState(() => _rows[i] = edited);
+    if (edited != null && mounted) {
+      setState(() {
+        if (i == null) {
+          _rows.add(edited);
+        } else {
+          _rows[i] = edited;
+        }
+      });
+    }
   }
 
   @override
@@ -377,13 +423,16 @@ class _ImportScheduleScreenState extends State<ImportScheduleScreen> {
         : reviewing
         ? 1
         : 0;
-    final next = nextClass(AppScope.of(context).schedule.classes, appClock());
+    final next = _usesLiveTimetable
+        ? null
+        : nextClass(AppScope.of(context).schedule.classes, appClock());
     final days = _rows.map((c) => c.weekday).toSet().length;
     final flagged = _rows
         .where(
           (c) =>
               _roomSuggestions.containsKey(c.roomCodeRaw) ||
-              c.roomCodeRaw.isEmpty,
+              c.roomCodeRaw.isEmpty ||
+              c.subject == unreadScheduleSubject,
         )
         .length;
     const titleStyle = TextStyle(
@@ -406,14 +455,14 @@ class _ImportScheduleScreenState extends State<ImportScheduleScreen> {
                     child: TextButton.icon(
                       onPressed: _busy
                           ? null
-                          : () => context.go(step == 2 ? '/' : '/schedule'),
+                          : () => context.go(step == 2 ? _home : '/schedule'),
                       icon: const Icon(Icons.chevron_left),
                       label: Text(step == 2 ? 'Home' : 'My Schedule'),
                     ),
                   ),
-                  const Text(
-                    'Add my Schedule',
-                    style: TextStyle(
+                  Text(
+                    _usesLiveTimetable ? 'Import timetable' : 'Add my Schedule',
+                    style: const TextStyle(
                       fontSize: 24,
                       fontWeight: FontWeight.w800,
                       color: navy,
@@ -482,8 +531,14 @@ class _ImportScheduleScreenState extends State<ImportScheduleScreen> {
                   const SizedBox(height: 18),
                   if (step == 0) ...[
                     const Text(
-                      'Upload a screenshot of your IUIS timetable or your Certificate of Registration. You’ll check every class before anything is saved.',
+                      'Choose your IUIS timetable or Certificate of Registration. Review the meetings before saving.',
                     ),
+                    if (widget.savesToAccount) ...[
+                      const SizedBox(height: 8),
+                      const Text(
+                        'Sign in to save the confirmed timetable to your private account.',
+                      ),
+                    ],
                     const SizedBox(height: 12),
                     Card(
                       child: ListTile(
@@ -499,32 +554,34 @@ class _ImportScheduleScreenState extends State<ImportScheduleScreen> {
                         ),
                       ),
                     ),
-                    const SizedBox(height: 18),
-                    const Text('Or use a sample file', style: titleStyle),
-                    for (final cor in [false, true])
-                      Card(
-                        child: ListTile(
-                          onTap: _busy ? null : () => _sample(cor),
-                          leading: const Icon(
-                            Icons.description_outlined,
-                            color: navy,
-                          ),
-                          title: Text(
-                            cor
-                                ? 'Certificate of Registration (COR)'
-                                : 'IUIS timetable screenshot',
-                          ),
-                          subtitle: Text(
-                            cor
-                                ? 'Sample PDF timetable'
-                                : 'Sample image timetable',
-                          ),
-                          trailing: const Text(
-                            'Use file',
-                            style: TextStyle(color: navy),
+                    if (!_usesLiveTimetable) ...[
+                      const SizedBox(height: 18),
+                      const Text('Or use a sample file', style: titleStyle),
+                      for (final cor in [false, true])
+                        Card(
+                          child: ListTile(
+                            onTap: _busy ? null : () => _sample(cor),
+                            leading: const Icon(
+                              Icons.description_outlined,
+                              color: navy,
+                            ),
+                            title: Text(
+                              cor
+                                  ? 'Certificate of Registration (COR)'
+                                  : 'IUIS timetable screenshot',
+                            ),
+                            subtitle: Text(
+                              cor
+                                  ? 'Sample PDF timetable'
+                                  : 'Sample image timetable',
+                            ),
+                            trailing: const Text(
+                              'Use file',
+                              style: TextStyle(color: navy),
+                            ),
                           ),
                         ),
-                      ),
+                    ],
                   ],
                   if (_busy) const LinearProgressIndicator(),
                   if (_error != null) Notice(_error!),
@@ -687,28 +744,37 @@ class _ImportScheduleScreenState extends State<ImportScheduleScreen> {
                         ],
                       ),
                     ),
-                    Material(
-                      color: Colors.transparent,
-                      child: SwitchListTile.adaptive(
-                        contentPadding: EdgeInsets.zero,
-                        title: const Text('Enable class reminders'),
-                        subtitle: const Text(
-                          'Allow notifications when prompted to get a reminder 15 minutes before each class.',
+                    if (!_usesLiveTimetable)
+                      Material(
+                        color: Colors.transparent,
+                        child: SwitchListTile.adaptive(
+                          contentPadding: EdgeInsets.zero,
+                          title: const Text('Enable class reminders'),
+                          subtitle: const Text(
+                            'Allow notifications when prompted to get a reminder 15 minutes before each class.',
+                          ),
+                          value: _enableReminders,
+                          onChanged: _busy
+                              ? null
+                              : (value) =>
+                                    setState(() => _enableReminders = value),
                         ),
-                        value: _enableReminders,
-                        onChanged: _busy
-                            ? null
-                            : (value) =>
-                                  setState(() => _enableReminders = value),
                       ),
-                    ),
                   ],
                   if (step < 2)
                     TextButton(
                       onPressed: _busy
                           ? null
-                          : () => context.go('/schedule/new'),
-                      child: const Text('Add a class manually'),
+                          : step == 1
+                          ? () => _edit()
+                          : () => context.go(
+                              _usesLiveTimetable ? '/manual' : '/schedule/new',
+                            ),
+                      child: Text(
+                        step == 1
+                            ? 'Add a missing meeting'
+                            : 'Add a class manually',
+                      ),
                     ),
                   if (step == 2)
                     Card(
@@ -728,9 +794,11 @@ class _ImportScheduleScreenState extends State<ImportScheduleScreen> {
                             Text(
                               _savedCount == 0
                                   ? 'These classes are already in your schedule.'
+                                  : widget.savesToAccount
+                                  ? '$_savedCount meetings added to your account.'
                                   : '$_savedCount class meetings added.',
                             ),
-                            if (_enableReminders)
+                            if (!_usesLiveTimetable && _enableReminders)
                               Text(
                                 AppScope.of(context).notifications.statusText,
                                 textAlign: TextAlign.center,
@@ -750,7 +818,7 @@ class _ImportScheduleScreenState extends State<ImportScheduleScreen> {
                               spacing: 8,
                               children: [
                                 FilledButton(
-                                  onPressed: () => context.go('/'),
+                                  onPressed: () => context.go(_home),
                                   child: const Text('Go to Home'),
                                 ),
                                 OutlinedButton(
@@ -786,7 +854,9 @@ class _ImportScheduleScreenState extends State<ImportScheduleScreen> {
                           key: const Key('save-import'),
                           onPressed: _busy || _rows.isEmpty ? null : _save,
                           child: Text(
-                            'Confirm ${_rows.length} ${_rows.length == 1 ? 'class' : 'classes'}',
+                            widget.savesToAccount
+                                ? 'Save ${_rows.length} ${_rows.length == 1 ? 'meeting' : 'meetings'} to account'
+                                : 'Confirm ${_rows.length} ${_rows.length == 1 ? 'class' : 'classes'}',
                           ),
                         ),
                       ),
@@ -810,7 +880,11 @@ class _ReviewClassDialog extends StatefulWidget {
 
 class _ReviewClassDialogState extends State<_ReviewClassDialog> {
   final _form = GlobalKey<FormState>();
-  late final _subject = TextEditingController(text: widget.session.subject);
+  late final _subject = TextEditingController(
+    text: widget.session.subject == unreadScheduleSubject
+        ? ''
+        : widget.session.subject,
+  );
   late final _room = TextEditingController(text: widget.session.roomCodeRaw);
   late final _prof = TextEditingController(text: widget.session.professor);
   late final _start = TextEditingController(text: widget.session.start);

@@ -4,10 +4,13 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:wvsu_wayfinder/core/config.dart';
 import 'package:wvsu_wayfinder/core/mode.dart';
 import 'package:wvsu_wayfinder/data/faculty_repository.dart';
+import 'package:wvsu_wayfinder/data/schedule_import.dart';
+import 'package:wvsu_wayfinder/screens/import_schedule_screen.dart';
 import 'package:wvsu_wayfinder/wf/app.dart';
 import 'package:wvsu_wayfinder/wf/core.dart';
 import 'package:wvsu_wayfinder/wf/map_catalog.dart';
@@ -113,8 +116,7 @@ void main() {
 
   for (final (path, message) in [
     ('/signing-in', 'Student sign-in is not available yet.'),
-    ('/profile', 'Student profiles are not available yet.'),
-    ('/scan/review', 'Photo and PDF import are not available yet. You can add classes by hand.'),
+    ('/profile', 'Go to sign-in'),
     ('/lock', 'Class reminders are not available yet.'),
     ('/class/CIT%20213/1', 'This class meeting is not in your saved schedule.'),
     ('/directory/process/activity', 'This process guide is unavailable.'),
@@ -125,6 +127,51 @@ void main() {
       expect(find.text('Demo Mode'), findsNothing);
     });
   }
+
+  testWidgets('Live imports and confirms a timetable in its own schedule', (t) async {
+    ImportScheduleScreen.debugImport = () async => parseScheduleText(
+      'Subject Code | Description | Day | Time | Room | Faculty\n'
+      'CHEM 272 | Biochemistry II | Sunday | 10:00-12:00 | RH 203 | Dr Example',
+    );
+    addTearDown(() => ImportScheduleScreen.debugImport = null);
+    await open(t, '/schedule', mode: AppMode.live);
+    final state = t.widget<WFApp>(find.byType(WFApp)).state;
+    await t.ensureVisible(find.text('Upload timetable'));
+    await t.tap(find.text('Upload timetable'));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const Key('choose-schedule')));
+    await t.pumpAndSettle();
+    expect(state.saved, isNull);
+    expect(find.text('Confirm 1 class'), findsOneWidget);
+    await t.tap(find.byKey(const Key('save-import')));
+    await t.pumpAndSettle();
+    expect(find.text('Your schedule is saved'), findsOneWidget);
+    final course = state.saved!.single;
+    expect(course.code, 'CHEM 272');
+    expect(course.title, 'Biochemistry II');
+    expect(course.m.single.day, 7);
+    expect(course.m.single.professor, 'Dr Example');
+    final roundTrip = Subject.from(course.toJson()).m.single;
+    expect(roundTrip.professor, 'Dr Example');
+    expect(roundTrip.room, 'RH 203');
+    expect(await state.importScheduleClasses(
+      parseScheduleText('Subject Code | Day | Time | Room\nCHEM 272 | Sunday | 10:00-12:00 | RH203').sessions,
+    ), 0);
+    await t.ensureVisible(find.text('View my week'));
+    await t.tap(find.text('View my week'));
+    await t.pumpAndSettle();
+    expect(find.text('My schedule'), findsOneWidget);
+    GoRouter.of(t.element(find.text('My schedule'))).go('/class/CHEM%20272/0');
+    await t.pumpAndSettle();
+    await t.ensureVisible(find.text('Dr Example'));
+    await t.tap(find.text('Dr Example'));
+    await t.pumpAndSettle();
+    await t.enterText(find.widgetWithText(TextField, 'Professor name'), 'Prof Updated');
+    await t.tap(find.text('Save professor'));
+    await t.pumpAndSettle();
+    expect(state.saved!.single.m.single.professor, 'Prof Updated');
+    expect(find.text('Prof Updated'), findsOneWidget);
+  });
 
   testWidgets('redesigned faculty search opens a verified profile and links to its room', (t) async {
     await open(t, '/directory?tab=faculty&q=Instructor', faculty: _VerifiedFaculty(), mode: AppMode.live);
@@ -205,6 +252,95 @@ void main() {
     await t.tap(find.text('Walking steps'));
     await t.pumpAndSettle();
     expect(find.text('Arrive at Quezon Hall'), findsOneWidget);
+  });
+  testWidgets('filters campus starts and keeps the selected classroom', (t) async {
+    await open(t, '/map/start?for=quezon-hall&room=QH%201&places=1', mode: AppMode.live);
+    await t.enterText(find.byType(TextField), 'dentistry');
+    await t.pumpAndSettle();
+    expect(find.text('Library'), findsNothing);
+    await t.tap(find.text('College of Dentistry'));
+    await t.pumpAndSettle();
+    expect(find.text('QH 1'), findsOneWidget);
+    expect(find.text('Walking route along verified walkways'), findsOneWidget);
+  });
+  testWidgets('snaps a dropped pin to a red walkway and preserves the destination room', (t) async {
+    final data = await open(t, '/map/pin?for=quezon-hall&room=QH%201', mode: AppMode.live);
+    final mapFinder = find.byType(CampusMap);
+    final map = t.widget<CampusMap>(mapFinder);
+    final rect = t.getRect(mapFinder), view = map.vb!;
+    final scale = (rect.width / view.width).clamp(0.0, rect.height / view.height);
+    Offset screenPoint(Offset point) => rect.center + (point - view.center) * scale;
+    await t.tapAt(screenPoint(const Offset(14, 170)));
+    await t.pump();
+    expect(find.textContaining('too far from a mapped walkway'), findsOneWidget);
+    final segment = data.mappedWalkways.segments.first;
+    final pin = (segment.a + segment.b) / 2 + const Offset(0, 1);
+    final snap = data.mappedWalkways.snap(pin)!;
+    expect(snap.point, isNot(pin));
+    expect(data.mappedWalkways.routeFromPin(pin, 'quezon-hall')!['pts'].first, [snap.point.dx, snap.point.dy]);
+    await t.tapAt(screenPoint(pin));
+    await t.pumpAndSettle();
+    expect(find.textContaining('highlighted point on the walkway'), findsOneWidget);
+    await t.tap(find.text('Use this point'));
+    await t.pumpAndSettle();
+    expect(find.text('QH 1'), findsOneWidget);
+    await t.tap(find.text('Walking steps'));
+    await t.pumpAndSettle();
+    expect(find.text('Start at Walkway near your pin'), findsOneWidget);
+  });
+  testWidgets('Swap keeps walking directions open and building cards ask for a fresh start', (t) async {
+    await open(t, '/map/start?for=quezon-hall&places=1', mode: AppMode.live);
+    await t.tap(find.text('Main Gate'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Swap'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Walking steps'));
+    await t.pumpAndSettle();
+    final arrival = find.text('Arrive at Main Gate');
+    await t.dragUntilVisible(arrival, find.byType(ListView).last, const Offset(0, -180));
+    expect(arrival, findsOneWidget);
+    Navigator.of(t.element(arrival)).pop();
+    await t.pumpAndSettle();
+    await t.tap(find.text('Swap'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Destination'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('Check walking directions from'), findsNothing);
+    final choose = find.text('Choose a starting point');
+    await t.ensureVisible(choose);
+    await t.tap(choose);
+    await t.pumpAndSettle();
+    expect(find.text('Choose a campus place'), findsOneWidget);
+    expect(find.text('Current'), findsNothing);
+  });
+  testWidgets('Live can browse campus and route to a building outside the map shortcuts', (t) async {
+    await open(t, '/map?routeFrom=main-gate', mode: AppMode.live);
+    final map = t.widget<CampusMap>(find.byType(CampusMap));
+    expect(map.cover, isFalse);
+    expect(map.vb!.width, 390);
+    final recenter = find.byWidgetPredicate((widget) => widget is IconButton && widget.tooltip == 'Show the whole campus');
+    expect(t.widget<IconButton>(recenter).onPressed, isNull);
+    await t.tap(find.byTooltip('Zoom in'));
+    await t.pumpAndSettle();
+    expect(t.widget<IconButton>(recenter).onPressed, isNotNull);
+    await t.tap(find.byTooltip('Show the whole campus'));
+    await t.pumpAndSettle();
+    expect(t.widget<IconButton>(recenter).onPressed, isNull);
+    await t.tap(find.text('Colleges & classrooms'));
+    await t.pumpAndSettle();
+    expect(t.widget<CampusMap>(find.byType(CampusMap)).category, 'academic');
+    await t.tap(find.text('Browse all'));
+    await t.pumpAndSettle();
+    final dentistry = find.widgetWithText(Row2, 'College of Dentistry');
+    await t.ensureVisible(dentistry);
+    await t.tap(dentistry);
+    await t.pumpAndSettle();
+    expect(find.textContaining('Follows the red-line map'), findsOneWidget);
+    await t.tap(find.text('Walking steps'));
+    await t.pumpAndSettle();
+    final arrival = find.text('Arrive at College of Dentistry');
+    await t.dragUntilVisible(arrival, find.byType(ListView).last, const Offset(0, -180));
+    expect(arrival, findsOneWidget);
   });
   testWidgets('synthetic route ends at the documented entrance and returns from QH 1', (t) async {
     final paths = jsonDecode(File('test/fixtures/wf_cict_route.json').readAsStringSync()) as Map;

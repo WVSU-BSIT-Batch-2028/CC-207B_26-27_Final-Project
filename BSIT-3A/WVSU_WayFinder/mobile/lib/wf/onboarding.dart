@@ -1,4 +1,4 @@
-// 00A–04: splash → three intro slides → sign-in → profile setup. Google sign-in is simulated, as in the prototype.
+// Splash, intro, Google sign-in, and profile screens.
 import 'dart:async';
 import 'dart:math' as math;
 
@@ -143,20 +143,29 @@ class _LoginState extends State<LoginScreen> {
   @override void dispose() { t?.cancel(); super.dispose(); }
   @override
   Widget build(BuildContext context) {
-    final d = context.d, demo = context.wf.demo, out = GoRouterState.of(context).uri.queryParameters['out'] != null;
-    final googleBtn = Btn(widget.wrong ? 'Choose another account' : 'Continue with Google', kind: BK.google, wide: true, onTap: () => context.go('/google'),
+    final s = context.wf, d = s.data, demo = s.demo, auth = s.studentAuth;
+    final out = GoRouterState.of(context).uri.queryParameters['out'] != null;
+    if (!demo && auth?.email != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && auth?.email != null && GoRouterState.of(context).uri.path == '/login') context.go('/home');
+      });
+    }
+    final googleBtn = Btn(widget.wrong ? 'Choose another account' : auth?.pending == true ? 'Connecting to Google…' : 'Continue with Google',
+        kind: BK.google, wide: true, onTap: demo ? () => context.go('/google') : auth?.pending == false ? auth?.signIn : null,
         leading: Container(width: 36, height: 36, decoration: const BoxDecoration(color: Colors.white, shape: BoxShape.circle), alignment: Alignment.center, child: const Text('G', style: TextStyle(fontFamily: T.ui, fontWeight: FontWeight.w700, fontSize: 20, color: Color(0xFF4285F4)))));
     final or = Row(children: [const Expanded(child: Divider(color: C.line)), const Padding(padding: EdgeInsets.symmetric(horizontal: 12), child: Text('or', style: TextStyle(fontFamily: T.ui, fontSize: 13, fontWeight: FontWeight.w600, color: C.muted))), const Expanded(child: Divider(color: C.line))]);
     final sheet = Container(width: double.infinity, padding: const EdgeInsets.fromLTRB(24, 30, 24, 18), decoration: const BoxDecoration(color: C.cream, borderRadius: BorderRadius.vertical(top: Radius.circular(28)), boxShadow: [BoxShadow(color: Color(0x59050E28), blurRadius: 30, offset: Offset(0, -12))]),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-        if (demo && out) ...[const Row(children: [Icon(Ic.check, color: C.ok, size: 18), SizedBox(width: 6), Text('You’re logged out.', style: TextStyle(fontFamily: T.ui, fontWeight: FontWeight.w700, color: C.ok))]), const SizedBox(height: 10)],
+        if (out) ...[const Row(children: [Icon(Ic.check, color: C.ok, size: 18), SizedBox(width: 6), Text('You’re logged out.', style: TextStyle(fontFamily: T.ui, fontWeight: FontWeight.w700, color: C.ok))]), const SizedBox(height: 10)],
         if (widget.wrong) ...[const Tag('Not a WVSU account', gold: true, icon: Ic.user), const SizedBox(height: 12)],
         Text(widget.wrong ? 'Use your WVSU account' : 'Find your next class.', style: const TextStyle(fontFamily: T.display, fontWeight: FontWeight.w700, fontSize: 32, height: 1.05, letterSpacing: -.6, color: C.navy)),
         const SizedBox(height: 10),
-        if (!demo) const Text('Student sign-in is not available yet.', style: T.body)
+        if (!demo && auth == null) const Text('Google sign-in requires a Supabase connection.', style: T.body)
         else widget.wrong ? rich('**${d.wf['student']['personal']}** is a personal Google account. WayFinder works with your **@wvsu.edu.ph** account.') : rich('Use your **@wvsu.edu.ph** account to see your schedule and find your room.'),
         const SizedBox(height: 22),
-        if (demo) googleBtn else const Btn('Continue as guest', wide: true, to: '/home'),
+        if (demo || auth != null) googleBtn,
+        if (!demo) ...[if (auth != null) const SizedBox(height: 8), const Btn('Continue as guest', wide: true, to: '/home')],
+        if (auth?.error case final message?) ...[const SizedBox(height: 8), NoteBox(Text(message), kind: NK.warn)],
         if (demo && widget.state == 'cancelled') ...[const SizedBox(height: 8), const Row(crossAxisAlignment: CrossAxisAlignment.start, children: [Icon(Ic.alert, color: C.err, size: 18), SizedBox(width: 8), Expanded(child: Text('Sign-in cancelled. Nothing changed. You can try again.', style: TextStyle(fontFamily: T.ui, fontSize: 14, fontWeight: FontWeight.w600, color: C.err)))])],
         const SizedBox(height: 12), or, const SizedBox(height: 12),
         Btn('Explore campus map', kind: BK.outline, icon: Ic.map, wide: true, onTap: () => context.go('/map?guest=1')),
@@ -165,7 +174,11 @@ class _LoginState extends State<LoginScreen> {
         else if (demo) const Center(child: Text('Only WVSU Google accounts can sign in. WayFinder never posts to your account.', textAlign: TextAlign.center, style: TextStyle(fontFamily: T.ui, fontSize: 12.5, height: 1.4, color: C.muted))),
       ]));
     return Scaffold(backgroundColor: C.night, body: Stack(children: [
-      Column(children: [Expanded(child: _Hero(play: play)), Transform.translate(offset: const Offset(0, 0), child: sheet)]),
+      LayoutBuilder(builder: (_, constraints) => Column(children: [
+        Expanded(child: _Hero(play: play)),
+        ConstrainedBox(constraints: BoxConstraints(maxHeight: constraints.maxHeight * .78),
+          child: SingleChildScrollView(child: sheet)),
+      ])),
       if (widget.google) ...[
         const Positioned.fill(child: ColoredBox(color: Color(0x6B131728))),
         Positioned(left: 0, right: 0, bottom: 0, child: Container(padding: const EdgeInsets.fromLTRB(20, 10, 20, 24), decoration: const BoxDecoration(color: C.cream, borderRadius: BorderRadius.vertical(top: Radius.circular(26))),
@@ -173,6 +186,30 @@ class _LoginState extends State<LoginScreen> {
             const Text('Continue in Google', style: T.h2), const SizedBox(height: 6), rich('Choose your **@wvsu.edu.ph** account in the Google window.'), const SizedBox(height: 18),
             Btn('Cancel', kind: BK.outline, wide: true, onTap: () => context.go('/login?state=cancelled'))]))),
       ],
+    ]));
+  }
+}
+
+class LiveAccountScreen extends StatelessWidget {
+  const LiveAccountScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final auth = context.wf.studentAuth;
+    final email = auth?.email;
+    return Screen(child: Column(children: [
+      const TopBar(title: 'Your account', back: '/home'),
+      Expanded(child: ListView(padding: const EdgeInsets.all(20), children: [
+        if (email == null) const Btn('Go to sign-in', to: '/login', wide: true)
+        else ...[
+          Text('Signed in as $email', style: T.body),
+          const SizedBox(height: 16),
+          Btn('Log out', wide: true, kind: BK.danger, onTap: () async {
+            if (await auth!.signOut() && context.mounted) context.go('/login?out=1');
+          }),
+        ],
+        if (auth?.error case final message?) ...[const SizedBox(height: 8), NoteBox(Text(message), kind: NK.warn)],
+      ])),
     ]));
   }
 }

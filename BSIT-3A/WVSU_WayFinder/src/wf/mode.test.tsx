@@ -50,9 +50,47 @@ describe("redesigned mode isolation", () => {
     expect(localStorage.getItem("wf-demo-state-v1")).not.toContain("Ecology");
   });
 
+  it("finishes a new demo profile with an empty schedule and an upload prompt", async () => {
+    await open("/profile?step=3&fill=1", "demo");
+    const user = userEvent.setup();
+    const consent = screen.getByRole("checkbox");
+    if (!(consent as HTMLInputElement).checked) await user.click(consent);
+    await user.click(screen.getByRole("button", { name: "Finish setup" }));
+    expect(await screen.findByText("Your schedule is empty")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Upload timetable" })).toHaveAttribute("href", "/scan");
+    expect(JSON.parse(localStorage.getItem("wf-demo-state-v1")!)).toMatchObject({ saved: null });
+  });
+
+  it("reviews a selected demo timetable and saves only after confirmation", async () => {
+    const importTimetable = vi.fn().mockResolvedValue({
+      subjects: [{ code: "CHEM 272", title: "Biochemistry II", m: [[2, "10 AM", "12 PM", "RH 203"]] }],
+      warnings: ["Verify the room."],
+    });
+    vi.doMock("./demo/timetableImport", () => ({ importTimetable }));
+    try {
+      await open("/schedule", "demo");
+      const user = userEvent.setup();
+      await user.click(screen.getByRole("link", { name: "Upload timetable" }));
+      const file = new File(["test timetable"], "schedule.pdf", { type: "application/pdf" });
+      await user.upload(screen.getByLabelText("Timetable file"), file);
+      expect(await screen.findByText("1 subject, 1 meeting")).toBeInTheDocument();
+      expect(importTimetable).toHaveBeenCalledWith(file);
+      expect(screen.getByText("Verify the room.")).toBeInTheDocument();
+      expect(JSON.parse(localStorage.getItem("wf-demo-state-v1")!)).toMatchObject({ saved: null });
+      await user.click(screen.getByRole("button", { name: "Save schedule" }));
+      expect(await screen.findByText("Schedule saved.")).toBeInTheDocument();
+      expect(screen.getByText("CHEM 272")).toBeInTheDocument();
+      expect(JSON.parse(localStorage.getItem("wf-demo-state-v1")!)).toMatchObject({
+        saved: [{ code: "CHEM 272" }], draft: null,
+      });
+    } finally {
+      vi.doUnmock("./demo/timetableImport");
+    }
+  });
+
   it.each([
     ["/signing-in", "Student sign-in is not available yet."],
-    ["/profile", "Student profiles are not available yet."],
+    ["/profile", "Go to sign-in"],
     ["/scan/review", /Photo and PDF import are not available yet/],
     ["/lock", "Class reminders are not available yet."],
     ["/ask/answer", "The AI Guide requires a Supabase connection."],

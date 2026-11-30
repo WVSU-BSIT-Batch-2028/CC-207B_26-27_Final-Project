@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -20,6 +21,8 @@ class ScheduleDocument {
   });
   final String id, storagePath, name, path, text;
   final DateTime uploadedAt;
+  Future<Uint8List> readBytes() =>
+      kIsWeb ? getBrowserFile(storagePath) : File(path).readAsBytes();
   bool get isPdf => storagePath.toLowerCase().endsWith('.pdf');
   Map<String, dynamic> toJson() => {
     'id': id,
@@ -39,8 +42,15 @@ class ScheduleDocument {
 }
 
 class ScheduleDocumentStore extends ChangeNotifier {
-  ScheduleDocumentStore({Future<Directory> Function()? directory})
-    : _directory = directory ?? getApplicationDocumentsDirectory;
+  ScheduleDocumentStore({
+    Future<Directory> Function()? directory,
+    this.temporary = false,
+  }) : _directory =
+           directory ??
+           (temporary
+               ? getTemporaryDirectory
+               : getApplicationDocumentsDirectory);
+  final bool temporary;
   static const _key = 'wf.schedule.uploads.v1';
   final Future<Directory> Function() _directory;
   List<ScheduleDocument> _uploads = [];
@@ -70,6 +80,7 @@ class ScheduleDocumentStore extends ChangeNotifier {
   }
 
   Future<void> _load() async {
+    if (temporary) return;
     final preferences = await SharedPreferences.getInstance();
     final raw = preferences.getString(_key);
     error = null;
@@ -106,6 +117,11 @@ class ScheduleDocumentStore extends ChangeNotifier {
   }
 
   Future<void> _persist(List<ScheduleDocument> documents) async {
+    if (temporary) {
+      _uploads = documents;
+      _changed();
+      return;
+    }
     final p = await SharedPreferences.getInstance();
     final previous = p.getString(_key);
     try {
@@ -173,17 +189,26 @@ class ScheduleDocumentStore extends ChangeNotifier {
       _serialize(() async {
         await load();
         if (bytes.isEmpty || bytes.length > 20 * 1024 * 1024) {
-          throw const FormatException('Choose a nonempty schedule smaller than 20 MB.');
+          throw const FormatException(
+            'Choose a nonempty schedule smaller than 20 MB.',
+          );
         }
         final extension = name.split('.').last.toLowerCase();
         if (!['pdf', 'png', 'jpg', 'jpeg', 'webp'].contains(extension)) {
-          throw const FormatException('Choose a PDF, PNG, JPG or WebP schedule.');
+          throw const FormatException(
+            'Choose a PDF, PNG, JPG or WebP schedule.',
+          );
         }
         final id = newScheduleId();
         final relative = '$id.$extension';
         if (kIsWeb) {
-          final document = ScheduleDocument(id: id, storagePath: relative,
-            uploadedAt: DateTime.now().toUtc(), name: name, path: relative);
+          final document = ScheduleDocument(
+            id: id,
+            storagePath: relative,
+            uploadedAt: DateTime.now().toUtc(),
+            name: name,
+            path: relative,
+          );
           await putBrowserFile(relative, bytes);
           try {
             await _persist([document, ..._uploads]);
@@ -196,8 +221,13 @@ class ScheduleDocumentStore extends ChangeNotifier {
         final folder = await _folder();
         await folder.create(recursive: true);
         final destination = File('${folder.path}/$relative');
-        final document = ScheduleDocument(id: id, storagePath: relative,
-          uploadedAt: DateTime.now().toUtc(), name: name, path: destination.path);
+        final document = ScheduleDocument(
+          id: id,
+          storagePath: relative,
+          uploadedAt: DateTime.now().toUtc(),
+          name: name,
+          path: destination.path,
+        );
         try {
           await destination.writeAsBytes(bytes, flush: true);
           await _persist([document, ..._uploads]);
@@ -221,6 +251,24 @@ class ScheduleDocumentStore extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    if (temporary) {
+      unawaited(
+        _serialize(() async {
+          for (final document in _uploads) {
+            try {
+              if (kIsWeb) {
+                await removeBrowserFile(document.storagePath);
+              } else {
+                await File(document.path).delete();
+              }
+            } catch (_) {
+              // Local preview cleanup does not affect the saved private upload.
+            }
+          }
+          _uploads = [];
+        }),
+      );
+    }
     super.dispose();
   }
 }

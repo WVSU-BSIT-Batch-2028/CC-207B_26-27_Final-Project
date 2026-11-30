@@ -14,6 +14,8 @@ flutter run -d chrome --no-web-resources-cdn --dart-define=DEMO_MODE=true
 
 `DEMO_MODE` defaults to `false`. Create `env.json` from `env.example.json` for the Live command. Demo needs no credentials. See [commands for both platforms and contributor ownership](../docs/demo-live-modes.md).
 
+Live Google sign-in uses the configured Supabase Google provider. Add the Flutter Web origin with a trailing slash (for example, `http://127.0.0.1:5181/`) and `ph.edu.wvsu.wayfinder://login-callback/` for Android and iOS to the allowed redirect URLs in Supabase. Students sign in with a confirmed `@wvsu.edu.ph` Google account.
+
 `env.json` is gitignored. Use public Supabase and map keys only. Android builds use Gradle 8.14.3, Android Gradle Plugin 8.11.1 and Kotlin 2.2.20 to support the installed Flutter toolchain. Use a full Java 21 JDK that includes `jlink`; a stripped runtime such as an IDE’s bundled JBR may not work. Select it with `flutter config --jdk-dir=/path/to/jdk21` if Flutter selects a newer incompatible JDK. iOS builds require full Xcode and CocoaPods; the Podfile sets the ML Kit minimum deployment target.
 
 ## Legacy schedule importer

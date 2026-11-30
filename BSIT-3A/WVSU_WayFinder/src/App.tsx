@@ -2,7 +2,7 @@
 import { lazy, Suspense, useEffect, type ReactNode } from "react";
 import { Navigate, Route, Routes, useLocation, useMatch, type Location } from "react-router-dom";
 import { StoreProvider, useWF } from "./wf/core";
-import { Intro, Login, ProfileSetup, SigningIn, Welcome, WrongAccount } from "./wf/screens/Onboarding";
+import { Intro, LiveAccount, Login, ProfileSetup, SigningIn, Welcome, WrongAccount } from "./wf/screens/Onboarding";
 import { Home, Klass, Lock, Manual, Notifications, PushHost, Reading, Review, Scan, Schedule } from "./wf/screens/Schedule";
 import { Blueprint, FloorView, MapHome, PinPicker, Place, RouteView, StartPicker, Stops } from "./wf/screens/Map";
 import { AskSheet, Directory, Office, Process } from "./wf/screens/Directory";
@@ -21,7 +21,8 @@ function Signed({ children }: { children: ReactNode }) {
   return <>{children}</>;
 }
 function Root() {
-  const { S } = useWF();
+  const { S, auth } = useWF();
+  if (auth.pending) return <p role="status">Checking your sign-in…</p>;
   return <Navigate to={S.signed ? "/home" : "/welcome"} replace />;
 }
 function screenRoutes(demo: boolean) {
@@ -36,10 +37,10 @@ function screenRoutes(demo: boolean) {
       <Route path="/welcome" element={<Welcome />} />
       <Route path="/intro" element={<Intro />} />
       <Route path="/login" element={<Login />} />
-      <Route path="/google" element={signIn(<Login google />)} />
+      <Route path="/google" element={demo ? <Login google /> : <Navigate to="/login" replace />} />
       <Route path="/signing-in" element={signIn(<SigningIn />)} />
       <Route path="/wrong-account" element={signIn(<WrongAccount />)} />
-      <Route path="/profile" element={simulated(<Signed><ProfileSetup /></Signed>, "Profile", "Student profiles are not available yet.")} />
+      <Route path="/profile" element={demo ? <Signed><ProfileSetup /></Signed> : <LiveAccount />} />
       <Route path="/home" element={<Signed><Home /></Signed>} />
       <Route path="/notifications" element={notifications(<Signed><Notifications /></Signed>)} />
       <Route path="/lock" element={notifications(<Signed><Lock /></Signed>)} />

@@ -12,10 +12,16 @@ import 'directory.dart' show procStops, nextOf, stopState, shortOf;
 import 'ui.dart';
 import 'unavailable.dart';
 
-String _startText(WFState s) => s.start?.label ?? 'Choose a starting point';
+const _chooseStartLabel = 'Choose a starting point';
 Offset? _startPt(WFState s) { final st = s.start; if (st == null) return null; if (st.pt != null) return st.pt; final sh = s.data.shapeBy(st.shape); return sh == null ? null : Offset(sh.cx, sh.cy); }
 String _destination(String? room, String? office) => '${room == null ? '' : '&room=${enc(room)}'}${office == null ? '' : '&office=${enc(office)}'}';
 String _routeHref(String from, String to, [String destination = '']) => '/map/route?from=${enc(from)}&to=${enc(to)}$destination';
+String _routePlaceId(String id) => id == 'main-gate' ? 'outline-entrancemaingate' : id;
+String? _swappedRoute(WFData d, String from, String to, bool preview) {
+  final start = _routePlaceId(from), destination = _routePlaceId(to);
+  if (start == destination || !d.places.containsKey(start) || !d.places.containsKey(destination)) return null;
+  return '${_routeHref(destination, start)}${preview ? '&preview=1' : ''}';
+}
 String _routeCamera(Map<String, String> qp) => ['camX', 'camY'].where(qp.containsKey).map((key) => '&$key=${enc(qp[key]!)}').join();
 String _routeOrigin(Map<String, String> qp) => qp['from'] == 'route' ? '&from=route${qp['routeStart'] == null ? '' : '&routeStart=${enc(qp['routeStart']!)}'}${qp['preview'] == '1' ? '&preview=1' : ''}${_routeCamera(qp)}' : '';
 void _tapShape(BuildContext context, String name) { final id = context.d.placeByShape(name); if (id != null) { context.push('/map/place/$id'); } else { context.wf.showToast('**$name** · no details recorded yet'); } }
@@ -42,19 +48,28 @@ Widget backPill(BuildContext context, String label, {String? to}) => Material(co
 class MapHomeScreen extends StatefulWidget { const MapHomeScreen({super.key, this.q = '', this.guest = false, this.focus = false, this.routeFrom, this.routePreview = false}); final String? routeFrom; final bool routePreview; final String q; final bool guest, focus; @override State<MapHomeScreen> createState() => _MapHomeState(); }
 class _MapHomeState extends State<MapHomeScreen> {
   late final tc = TextEditingController(text: widget.q);
+  bool browsing = false;
+  String? category;
+  static const categories = {
+    'academic': 'Colleges & classrooms',
+    'service': 'Offices & services',
+    'green': 'Sports & open spaces',
+  };
   @override void initState() { super.initState(); final s = context.wfr; if (s.demo && widget.guest) s.signed = false; }
+  @override void dispose() { tc.dispose(); super.dispose(); }
   @override
   Widget build(BuildContext context) {
     final s = context.wf, d = s.data, q = widget.q.trim().toLowerCase();
     final results = <(String, String, String, bool)>[];
     final routeFrom = widget.routeFrom;
     final preview = widget.routePreview ? '&preview=1' : '';
+    String placeLink(String id) => routeFrom == null ? '/map/place/$id' : '${_routeHref(routeFrom, id)}$preview';
     if (q.isNotEmpty) {
       final needle = normalizePlace(q);
       d.places.forEach((id, pl) {
         final name = pl['name'] as String;
         if ([name, ...(pl['aka'] as List? ?? [])].whereType<String>().any((v) => normalizePlace(v).contains(needle))) {
-          results.add((name, 'Building', routeFrom == null ? '/map/place/$id' : '${_routeHref(routeFrom, id)}$preview', normalizePlace(name) == needle));
+          results.add((name, 'Building', placeLink(id), normalizePlace(name) == needle));
         }
         (pl['rooms'] as Map? ?? {}).forEach((k, r) {
           if (matchesPlace(r as Map, pl as Map, q)) {
@@ -65,7 +80,35 @@ class _MapHomeState extends State<MapHomeScreen> {
       });
     }
     final hits = [...results.where((r) => r.$4), ...results.where((r) => !r.$4)];
-    return _MapFrame(map: CampusMap(startPt: _startPt(s), startShape: s.start?.shape, onTapShape: (n) => _tapShape(context, n)),
+    final places = <({String shape, String label, String category})>[];
+    final seen = <String>{};
+    for (final shape in d.shapes.where((shape) => !shape.line)) {
+      final meta = d.mapLabelFor(shape.name);
+      if (meta.category != 'gate' && seen.add(meta.full)) {
+        places.add((shape: shape.name, label: meta.full, category: meta.category == 'parking' ? 'green' : meta.category));
+      }
+    }
+    places.sort((a, b) => a.label.toLowerCase().compareTo(b.label.toLowerCase()));
+    void selectPlace(String name) {
+      final id = d.placeByShape(name);
+      if (id != null) context.push(placeLink(id));
+      else _tapShape(context, name);
+    }
+    Widget filter(String label, String? value) => FilterChip(
+      label: Text(label),
+      selected: category == value,
+      onSelected: (selected) => setState(() => category = selected ? value : null),
+      materialTapTargetSize: MaterialTapTargetSize.padded,
+    );
+    return _MapFrame(map: CampusMap(
+      vb: const Rect.fromLTWH(0, 40, 390, 560),
+      cover: false,
+      startPt: _startPt(s),
+      startShape: s.start?.shape,
+      controlsTop: s.signed ? 76 : 132,
+      category: category,
+      onTapShape: selectPlace,
+    ),
       top: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         if (!s.signed) ...[Row(children: [backPill(context, 'Welcome', to: '/login'), const Spacer(), Btn(s.demo ? 'Sign in' : 'Home', small: true, to: s.demo ? '/google' : '/home')]), const SizedBox(height: 8)],
         Material(elevation: 6, shadowColor: const Color(0x3C3C2800), borderRadius: BorderRadius.circular(16), child: TextField(controller: tc, autofocus: widget.focus, textInputAction: TextInputAction.search,
@@ -74,8 +117,31 @@ class _MapHomeState extends State<MapHomeScreen> {
           ? [Padding(padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text('No place called “${widget.q}” yet', style: T.h3), const Text('Try a building name, a room like QH 1, or an office like Registrar.', style: T.small)]))]
           : [for (final h in hits) Row2(title: h.$1, sub: h.$2, to: h.$3)])))],
       ]),
-      sheet: q.isNotEmpty ? null : Column(crossAxisAlignment: CrossAxisAlignment.start, children: [const Text('Explore campus', style: T.h2), const SizedBox(height: 4), const Text('Tap a building, or search for a room or office.', style: T.small), const SizedBox(height: 12),
-        Wrap(spacing: 8, children: [Pill('Quezon Hall', kind: PK.navy, onTap: () => context.push('/map/place/quezon-hall')), Pill('CICT Building', onTap: () => context.push('/map/place/cict-building')), Pill('Administration', onTap: () => context.push('/map/place/administration'))])]),
+      sheet: q.isNotEmpty ? null : Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          const Expanded(child: Text('Explore campus', style: T.h2)),
+          Btn(browsing ? 'Show map' : 'Browse all', small: true, kind: BK.outline,
+            onTap: () => setState(() => browsing = !browsing)),
+        ]),
+        const SizedBox(height: 4),
+        Text('${places.length} places. Tap the map or browse the list.', style: T.small),
+        Wrap(spacing: 8, children: [
+          filter('Everything', null),
+          for (final entry in categories.entries) filter(entry.value, entry.key),
+        ]),
+        if (browsing)
+          for (final entry in categories.entries)
+            if (category == null || category == entry.key) ...[
+              const SizedBox(height: 8),
+              Text(entry.value, style: T.label),
+              ListBox([
+                for (final place in places.where((place) => place.category == entry.key))
+                  Row2(title: place.label,
+                    sub: (d.places[d.placeByShape(place.shape)]?['plans'] as Map?)?.isNotEmpty == true ? 'Floor plan' : 'Campus map',
+                    onTap: () => selectPlace(place.shape)),
+              ]),
+            ],
+      ]),
     );
   }
 }
@@ -90,13 +156,13 @@ class PlaceScreen extends StatelessWidget {
     final room = qp['room'], oid = qp['office'], office = oid == null ? null : d.offices[oid] as Map?, from = qp['from'];
     final process = s.processFor(qp['pid']);
     final fromRoute = from == 'route', fromProcess = from == 'process' && process != null, fromOffice = from == 'office' && office != null, fromStops = from == 'stops' && process != null;
-    final start = s.start?.kind == 'named' ? s.start?.id : null, dest = _destination(room, oid);
-    final route = start != null && start != id ? _routeHref(start, id, dest) : null;
-    final routeStart = qp['routeStart'] ?? start;
+    final dest = _destination(room, oid);
+    final routeStart = qp['routeStart'];
+    final startPicker = '/map/start?for=${enc(id)}$dest';
     final backTo = fromStops ? '/map/stops?pid=${qp['pid']}' : fromProcess ? '/directory/process/${qp['pid']}?step=${qp['step'] ?? 0}' : fromOffice ? '/directory/office/$oid' : fromRoute && routeStart != null ? '${_routeHref(routeStart, id, dest)}&walk=done${qp['preview'] == '1' ? '&preview=1' : ''}${_routeCamera(qp)}' : null;
     final backLabel = fromStops ? 'All stops' : fromProcess ? 'Back to ${process['short']} steps' : fromOffice ? office['name'] as String : fromRoute ? 'Route' : from == 'class' ? 'Class' : from == 'ask' ? 'Answer' : 'Map';
     final floors = (pl['floors'] as List).cast<int>(), shape = pl['shape'] as String?;
-    final map = CampusMap(focus: shape, sel: shape, startPt: _startPt(s), startShape: s.start?.shape, onTapShape: (n) => _tapShape(context, n));
+    final map = CampusMap(key: ValueKey(shape), focus: shape, sel: shape, controlsTop: 76, onTapShape: (n) => _tapShape(context, n));
     final top = Row(children: [backPill(context, backLabel, to: backTo)]);
 
     if (room == null && office == null && qp['floor'] == null) {
@@ -108,12 +174,12 @@ class PlaceScreen extends StatelessWidget {
         Row(crossAxisAlignment: CrossAxisAlignment.start, children: [Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [const Text('BUILDING', style: T.label), Text(pl['name'] as String, style: T.h1(26)), const SizedBox(height: 3),
           Text((pl['about'] ?? (offices > 0 ? '$offices offices' : pl['note'] ?? 'No details recorded yet.')) as String, maxLines: 2, overflow: TextOverflow.ellipsis, style: T.small),
           if (pl['dbId'] != null) Text('${(pl['rooms'] as Map).length} room records · ${(pl['plans'] as Map).length} floor plans', style: T.small)])), const Pill('Selected', kind: PK.gold, leading: Needle(size: 16))]),
-        if (route != null) Btn('Check walking directions from ${_startText(s)}', to: route),
-        if (s.start != null && s.start!.kind != 'named')
-          const Text('We couldn’t verify a walkable connection from this point. Choose a campus place.', style: T.small),
         const SizedBox(height: 14),
-        Row(children: [Expanded(child: Btn('Directions', icon: Ic.route, to: '/map/start?for=$id')), const SizedBox(width: 10),
-          Expanded(child: planHref != null ? Btn(plans || bps.isNotEmpty ? 'View floor plan' : 'View outline', kind: BK.outline, to: planHref) : const Btn('No floor plan yet', kind: BK.outline))]),
+        Btn(_chooseStartLabel, icon: Ic.route, wide: true, to: startPicker),
+        if (planHref != null) ...[
+          const SizedBox(height: 8),
+          Btn(plans || bps.isNotEmpty ? 'View floor plan' : 'View outline', kind: BK.outline, wide: true, to: planHref),
+        ] else const Padding(padding: EdgeInsets.only(top: 8), child: Text('No floor plan yet', style: T.small)),
       ]));
     }
 
@@ -158,13 +224,10 @@ class PlaceScreen extends StatelessWidget {
         else if (floors.isNotEmpty) Container(padding: const EdgeInsets.all(14), decoration: cardDeco(color: C.sand, border: C.line2), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [const Text('Floor plan not published yet', style: T.h3), Text(office != null ? (office['floor'] != null ? '${office['name']} is on Floor ${office['floor']}.' : '${office['name']} is in ${pl['name']}. Its floor isn’t confirmed yet.') : 'Rooms will appear here once the plan is checked.', style: T.small)])),
       ],
       if (office != null) ...[const SizedBox(height: 12), ListBox([for (final e in d.offices.entries.where((e) => e.value['place'] == id && (e.value['floor'] == floor || e.value['floor'] == null))) Row2(title: e.value['name'] as String, minH: 52, to: '/directory/office/${e.key}', trailing: e.key == oid ? const Pill('Here', kind: PK.gold) : null)])],
-      if (!fromRoute) ...[const SizedBox(height: 12), CardBox(pad: const EdgeInsets.all(14), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Row(children: [const Icon(Ic.target, color: C.blue), const SizedBox(width: 12), Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [const Text('STARTING FROM', style: T.label), Text(_startText(s), style: T.h3)])),
-          Btn(s.start != null ? 'Change' : 'Choose', kind: BK.outline, small: true, to: '/map/start?for=$id${room != null ? '&room=${enc(room)}' : ''}${oid != null ? '&office=$oid' : ''}')]),
-        if (s.start != null && s.start!.id == id) ...[const SizedBox(height: 10), Text('You’re starting at ${pl['name']}.', style: T.small)]
-        else if (s.start != null) ...[const SizedBox(height: 12), route != null ? Btn('Check walking directions from ${_startText(s)}', icon: Ic.route, wide: true, to: route)
-          : const NoteBox(Text('We couldn’t verify a walkable connection from this point. Choose a campus place.'), kind: NK.sand)],
-      ]))],
+      if (!fromRoute) ...[
+        const SizedBox(height: 12),
+        Btn(_chooseStartLabel, icon: Ic.route, wide: true, to: startPicker),
+      ],
     ]));
   }
 }
@@ -257,7 +320,8 @@ class _OutlineP extends CustomPainter {
 /* ---------- 23 start picker ---------- */
 class StartScreen extends StatefulWidget { const StartScreen({super.key, required this.qp}); final Map<String, String> qp; @override State<StartScreen> createState() => _StartState(); }
 class _StartState extends State<StartScreen> {
-  late bool open = widget.qp['places'] == '1' || context.wfr.start?.kind == 'named';
+  late bool open = widget.qp['places'] == '1';
+  String placeSearch = '';
   String? locationStatus;
   int locationRequest = 0;
   @override
@@ -268,10 +332,14 @@ class _StartState extends State<StartScreen> {
     final record = resolveRoom(pl, room), title = room == null ? pl['name'] as String : '${record == null ? room : roomTitle(record)} · ${pl['name']}';
     final starts = [...d.starts, for (final b in d.places.entries)
       if (!d.starts.any((s) => s['id'] == b.key)) {'id': b.key, 'label': b.value['name'], 'shape': b.value['shape']}];
+    final needle = normalizePlace(placeSearch);
+    final matches = starts.where((st) => [
+      st['label'], st['shape'], ...(d.places[st['id']]?['aka'] as List? ?? []),
+    ].whereType<String>().any((name) => normalizePlace(name).contains(needle)));
     void pick(Start st) {
       locationRequest++;
       s.update(() { s.start = st; });
-      context.replace((st.id ?? st.kind) != forId ? _routeHref(st.id ?? st.kind, forId, destination) : ret);
+      context.replace(_routeHref(st.id ?? st.kind, forId, destination));
     }
     Future<void> locate() async {
       final request = ++locationRequest;
@@ -283,40 +351,84 @@ class _StartState extends State<StartScreen> {
       if (fix.accuracyMeters > 50) { setState(() => locationStatus = 'Location accuracy is too low. Choose a campus place or pick on the map.'); return; }
       pick(Start('gps', 'Your location · ±${fix.accuracyMeters.round()} m', pt: d.catalog.point(fix.lng, fix.lat)));
     }
-    return Screen(tab: s.signed ? Tab4.map : null, child: Stack(children: [
-      Positioned.fill(child: CampusMap(focus: pl['shape'] as String?, sel: pl['shape'] as String?, startPt: _startPt(s), startShape: s.start?.shape)),
+    return Screen(tab: s.signed ? Tab4.map : null, child: LayoutBuilder(builder: (_, bounds) => Stack(children: [
+      Positioned.fill(child: CampusMap(focus: pl['shape'] as String?, sel: pl['shape'] as String?)),
       Positioned.fill(child: GestureDetector(onTap: () => context.replace(ret), child: const ColoredBox(color: Color(0x6B131728)))),
-      Positioned(left: 0, right: 0, bottom: 0, child: Container(constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * .8), padding: const EdgeInsets.fromLTRB(20, 10, 20, 24), decoration: const BoxDecoration(color: C.cream, borderRadius: BorderRadius.vertical(top: Radius.circular(26))),
+      Positioned(left: 0, right: 0, bottom: 0, child: Container(constraints: BoxConstraints(maxHeight: bounds.maxHeight * .9), padding: const EdgeInsets.fromLTRB(20, 10, 20, 24), decoration: const BoxDecoration(color: C.cream, borderRadius: BorderRadius.vertical(top: Radius.circular(26))),
         child: SingleChildScrollView(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [const Grab(),
-          Row(children: [const Expanded(child: Text('Directions', style: T.h2)), IconBtn(Ic.close, label: 'Close', onTap: () => context.replace(ret))]), const SizedBox(height: 10),
+          Row(children: [const Expanded(child: Text(_chooseStartLabel, style: T.h2)), IconBtn(Ic.close, label: 'Close', onTap: () => context.replace(ret))]), const SizedBox(height: 10),
           Container(padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10), decoration: BoxDecoration(color: C.goldSoft, borderRadius: BorderRadius.circular(14), border: Border.all(color: C.goldLine)), child: Row(children: [
             const Needle(), const SizedBox(width: 12), Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [const Text('TO', style: T.label), Text(title, style: T.h3)])), const Pill('Destination', kind: PK.gold)])),
-          const SizedBox(height: 14), const Text('WHERE ARE YOU STARTING?', style: T.label), const SizedBox(height: 8),
+          const SizedBox(height: 14),
           ListBox([
             Row2(title: 'Use my location', sub: 'Uses your device location once', leading: const Icon(Ic.gps, color: C.blue), trailing: const SizedBox(), onTap: locate),
             if (locationStatus != null) Padding(padding: const EdgeInsets.all(12), child: Text(locationStatus!, style: T.small)),
-            Row2(title: 'Choose a campus place', sub: s.start?.kind == 'named' ? 'Now: ${s.start!.label}' : 'CICT Building, Main Gate, Library…', leading: const Icon(Ic.flag, color: C.navy2), trailing: AnimatedRotation(turns: open ? .5 : 0, duration: const Duration(milliseconds: 200), child: const Icon(Ic.caret, color: C.navy2)), onTap: () => setState(() => open = !open)),
-            if (open) Container(color: const Color(0xFFFFFDF8), child: Column(children: [for (final st in starts) Padding(padding: const EdgeInsets.only(left: 36), child: Row2(title: st['label'] as String, minH: 52,
-              trailing: s.start?.id == st['id'] ? const Pill('Current', kind: PK.ok, icon: Ic.check) : null, onTap: () => pick(Start('named', st['label'] as String, id: st['id'] as String, shape: st['shape'] as String?))))])),
+            Row2(title: 'Choose a campus place', sub: 'CICT Building, Main Gate, Library…', leading: const Icon(Ic.flag, color: C.navy2), trailing: AnimatedRotation(turns: open ? .5 : 0, duration: const Duration(milliseconds: 200), child: const Icon(Ic.caret, color: C.navy2)), onTap: () => setState(() => open = !open)),
+            if (open) Container(color: const Color(0xFFFFFDF8), child: Column(children: [
+              Padding(padding: const EdgeInsets.all(8), child: TextField(
+                decoration: fieldDeco('Search campus places', prefix: const Icon(Ic.search)),
+                onChanged: (value) => setState(() => placeSearch = value),
+              )),
+              if (matches.isEmpty) const Padding(padding: EdgeInsets.all(14), child: Text('No campus places match that search.', style: T.small)),
+              for (final st in matches) Padding(padding: const EdgeInsets.only(left: 36), child: Row2(title: st['label'] as String, minH: 52,
+                onTap: () => pick(Start('named', st['label'] as String, id: st['id'] as String, shape: st['shape'] as String?)))),
+            ])),
             Row2(title: 'Pick start on map', sub: 'Drop a pin where you are', leading: const Icon(Ic.pin, color: C.navy2), to: '/map/pin?for=$forId$destination'),
           ]),
         ])))),
-    ]));
+    ])));
   }
 }
 
 /* ---------- 24 pick a point ---------- */
-class PinScreen extends StatelessWidget {
+class PinScreen extends StatefulWidget {
   const PinScreen({super.key, required this.qp}); final Map<String, String> qp;
+  @override State<PinScreen> createState() => _PinState();
+}
+
+class _PinState extends State<PinScreen> {
+  Offset? pin;
+
   @override
   Widget build(BuildContext context) {
-    final s = context.wf, forId = qp['for'] ?? 'quezon-hall', ret = '/map/place/$forId?settled=1${_destination(qp['room'], qp['office'])}';
+    final qp = widget.qp, s = context.wf, forId = qp['for'] ?? 'quezon-hall';
+    final query = _destination(qp['room'], qp['office']);
+    final ret = '/map/start?for=${enc(forId)}$query';
     if (s.data.places[forId] == null) return const MapHomeScreen();
-    return _MapFrame(map: CampusMap(pin: s.pinPt, sel: s.data.places[forId]['shape'] as String?, noNeedle: true, onTapMap: (p) => s.update(() => s.pinPt = p)),
+    final walkways = s.data.mappedWalkways, selected = pin;
+    final snap = selected == null ? null : walkways.snap(selected);
+    final route = selected == null ? null : walkways.routeFromPin(selected, forId);
+    final status = selected == null ? 'Tap near a red walkway to set your start.'
+        : snap == null ? 'That pin is too far from a mapped walkway. Tap closer to a red line.'
+        : route == null ? 'This walkway doesn’t connect to the selected entrance. Try another point.'
+        : 'Your route starts at the highlighted point on the walkway.';
+    return _MapFrame(map: CampusMap(vb: const Rect.fromLTWH(0, 40, 390, 560), cover: false, controlsTop: 76,
+      pin: selected, sel: s.data.places[forId]['shape'] as String?, noNeedle: true,
+      onTapMap: (point) => setState(() => pin = point),
+      extra: (canvas, scale) {
+        final red = Paint()..color = const Color(0xFFA72E35)..strokeWidth = 2 / scale..strokeCap = StrokeCap.round;
+        for (final segment in walkways.segments) {
+          canvas.drawLine(segment.a, segment.b, red);
+        }
+        if (selected != null && snap != null) {
+          final offset = selected - snap.point;
+          final gap = offset.distance;
+          final mark = Paint()..color = C.navy..strokeWidth = 1.5 / scale;
+          for (var d = 0.0; d < gap; d += 6 / scale) {
+            canvas.drawLine(snap.point + offset * (d / gap),
+              snap.point + offset * (math.min(d + 3 / scale, gap) / gap), mark);
+          }
+          canvas.drawCircle(snap.point, 4 / scale, Paint()..color = Colors.white);
+          canvas.drawCircle(snap.point, 4 / scale, mark..style = PaintingStyle.stroke);
+        }
+      }),
       top: Row(children: [backPill(context, 'Cancel', to: ret)]),
-      sheet: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [Text(s.pinPt != null ? 'Is this where you are?' : 'Tap where you are', style: T.h2), const SizedBox(height: 4),
-        Text(s.pinPt != null ? 'Tap again to move the pin.' : 'Tap the map to drop a pin.', style: T.small), const SizedBox(height: 14),
-        Btn('Use this point', wide: true, onTap: s.pinPt == null ? null : () { s.update(() { s.start = Start('pin', 'Point on the map', pt: s.pinPt); s.toast = 'Starting from your pin'; }); context.replace(_routeHref("pin", forId, _destination(qp["room"], qp["office"]))); })]));
+      sheet: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [const Text('Pick start on map', style: T.h2), const SizedBox(height: 4),
+        Semantics(liveRegion: true, child: Text(status, style: T.small)), const SizedBox(height: 14),
+        Btn('Use this point', wide: true, onTap: route == null ? null : () {
+          s.update(() => s.start = Start('pin', 'Walkway near your pin', pt: selected));
+          context.replace(_routeHref('pin', forId, query));
+        })]));
   }
 }
 
@@ -334,13 +446,14 @@ class _RouteScreenState extends State<RouteScreen> {
   void initState() {
     super.initState();
     loadGraph = context.wfr.services.walkingGraph;
-    if (widget.qp['preview'] != '1') loading = loadGraph?.call();
+    if (widget.qp['preview'] != '1' && widget.qp['from'] != 'pin') loading = loadGraph?.call();
   }
 
   @override
   Widget build(BuildContext context) {
-    final d = context.wf.data, qp = widget.qp, from = qp['from'] ?? '', to = qp['to'] ?? '', preview = qp['preview'] == '1';
-    final dest = d.places[to] as Map?, start = d.places[from] as Map?;
+    final s = context.wf, d = s.data, qp = widget.qp, from = qp['from'] ?? '', to = qp['to'] ?? '', preview = qp['preview'] == '1';
+    final dest = d.places[to] as Map?, start = d.places[_routePlaceId(from)] as Map?;
+    final swap = _swappedRoute(d, from, to, preview);
     if (dest == null) return const MapHomeScreen();
     return FutureBuilder<CampusPaths>(future: loading, builder: (_, snapshot) {
       final livePaths = snapshot.data;
@@ -349,20 +462,24 @@ class _RouteScreenState extends State<RouteScreen> {
       final destId = dest['dbId'] as String?;
       final result = !preview && paths != null && startId != null && destId != null && from != to
           ? routeBetween(paths, fromBuildingId: startId, toBuildingId: destId) : null;
+      final pin = s.start?.kind == 'pin' ? s.start?.pt : null;
+      final pinRoute = from == 'pin' && pin != null ? d.mappedWalkways.routeFromPin(pin, to) : null;
       final sketch = d.routeFor(from, to);
-      final r = preview ? sketch : result != null && result.route.points.length >= 2 ? {
+      final r = pinRoute ?? (preview ? sketch : result != null && result.route.points.length >= 2 ? {
         'from': from, 'to': to, 'fromLabel': start?['name'] ?? 'Main Gate', 'toLabel': result.entrance.name, 'toShort': result.entrance.name,
         'pts': result.route.points.map((p) { final o = d.catalog.point(p.$1, p.$2); return [o.dx, o.dy]; }).toList(), 'verified': true, 'instructions': walkingInstructions(result.route).toList(),
-      } : paths != null && result == null ? sketch : null;
+      } : paths != null && result == null ? sketch : null);
       if (r != null && (r['pts'] as List).length > 1) return _RouteWalk(key: ValueKey((preview, r['verified'], from, to)), qp: qp, route: r);
       final query = _destination(qp['room'], qp['office']), details = '/map/place/$to?settled=1$query';
       final missing = [from, to].where((id) => id.isNotEmpty && d.previewAccess[id]?['nodeId'] == null)
           .map((id) => d.places[id]?['name'] ?? id).join(' and ');
       final previewMessage = (sketch?['pts'] as List?)?.length == 1 ? 'Both places share the same estimated walkway access.'
           : 'Route preview unavailable. Entrance connection needs a field check${missing.isEmpty ? '' : ' for $missing'}.';
-      final message = preview && from != to ? previewMessage : result?.route.points.length == 1 ? 'Arrive at the shared entrance. ${result!.entrance.name}' : (r?['pts'] as List?)?.length == 1 ? previewMessage : from == 'gps' || from == 'pin'
+      final message = from == 'pin' && (pinRoute?['pts'] as List?)?.length == 1 ? 'Your pin is already at the mapped entrance.'
+          : from == 'pin' ? 'Pick a new start close to a mapped walkway that connects to this destination.'
+          : preview && from != to ? previewMessage : result?.route.points.length == 1 ? 'Arrive at the shared entrance. ${result!.entrance.name}' : (r?['pts'] as List?)?.length == 1 ? previewMessage : from == 'gps'
           ? 'Walking route unavailable. A walkable connection from this point could not be established. Choose a campus place.'
-          : from == to ? 'You’re already at this building.' : snapshot.hasError ? 'Couldn’t load verified walkways.'
+          : _routePlaceId(from) == _routePlaceId(to) ? 'Your starting point is already at this destination.' : snapshot.hasError ? 'Couldn’t load verified walkways.'
           : paths == null ? 'Loading verified walkways…' : 'Walking route unavailable. No mapped walkway links this start and entrance.';
       return _MapFrame(map: CampusMap(focus: dest['shape'] as String?, sel: dest['shape'] as String?,
         startPt: from == 'pin' || from == 'gps' ? _startPt(context.wf) : null),
@@ -370,9 +487,10 @@ class _RouteScreenState extends State<RouteScreen> {
         sheet: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Text(preview ? 'Route preview' : 'Walking directions', style: T.h2), const SizedBox(height: 8), Text(message, style: T.body), const SizedBox(height: 12),
           if (snapshot.hasError) Btn('Retry', kind: BK.outline, onTap: () => setState(() => loading = loadGraph?.call())),
+          if (from == 'pin') Btn('Pick start on map', kind: BK.outline, to: '/map/pin?for=${enc(to)}$query'),
           Btn('Change start', kind: BK.outline, to: '/map/start?for=$to$query'),
           Btn('Change destination', kind: BK.outline, to: '/map?focus=1&routeFrom=${enc(from)}${preview ? '&preview=1' : ''}'),
-          if (start != null && from != to) Btn('Swap', kind: BK.outline, to: '${_routeHref(to, from)}${preview ? '&preview=1' : ''}'),
+          if (swap != null) Btn('Swap', icon: Icons.swap_horiz, kind: BK.outline, onTap: () => context.replace(swap)),
           if (!preview && sketch != null)
             Btn('Open route preview', kind: BK.outline, to: '${_routeHref(from, to, query)}&preview=1'),
           Btn(query.isEmpty ? 'View building' : 'View destination details', to: details),
@@ -433,9 +551,10 @@ class _RouteState extends State<_RouteWalk> with SingleTickerProviderStateMixin 
 
   @override
   Widget build(BuildContext context) {
-    final s = context.wf, d = s.data, from = (d.places[r['from']] as Map?) ?? {}, to = d.places[r['to']] as Map, room = widget.qp['room'] ?? r['room'] as String?, oid = widget.qp['office'];
+    final s = context.wf, d = s.data, from = (d.places[_routePlaceId(r['from'] as String)] as Map?) ?? {}, to = d.places[r['to']] as Map, room = widget.qp['room'] ?? r['room'] as String?, oid = widget.qp['office'];
     final query = _destination(room, oid), rr = resolveRoom(to, room);
     final previewQuery = widget.qp['preview'] == '1' ? '&preview=1' : '';
+    final swap = _swappedRoute(d, r['from'] as String, r['to'] as String, previewQuery.isNotEmpty);
     final rOff = oid != null && d.offices[oid]?['place'] == r['to'] ? d.offices[oid] as Map : null;
     Widget arrival() {
       final floor = rr?['planFloor'] ?? rOff?['floor'] ?? (room == null ? (to['floors'] as List).firstOrNull : null);
@@ -444,7 +563,8 @@ class _RouteState extends State<_RouteWalk> with SingleTickerProviderStateMixin 
         to: '/map/place/${r['to']}?settled=1$query${floor == null ? '' : '&floor=$floor'}&from=route&routeStart=${enc(r['from'] as String)}$previewQuery&camX=${pan.dx}&camY=${pan.dy}');
     }
     return Screen(tab: s.signed ? Tab4.map : null, child: LayoutBuilder(builder: (_, c) {
-      const sheetH = 316.0, topH = 70.0;
+      final sheetH = math.min(350.0, c.maxHeight * .52);
+      const topH = 70.0;
       final size = Size(c.maxWidth, c.maxHeight), f = fitPoints(pts, Size(size.width, size.height - sheetH - topH), const EdgeInsets.fromLTRB(70, 40, 44, 46));
       final vb = Rect.fromLTWH(f.o.dx - pan.dx / f.k, f.o.dy - topH / f.k - pan.dy / f.k, size.width / f.k, size.height / f.k);
       return Stack(children: [
@@ -454,7 +574,8 @@ class _RouteState extends State<_RouteWalk> with SingleTickerProviderStateMixin 
           Container(height: 40, padding: const EdgeInsets.symmetric(horizontal: 12), decoration: BoxDecoration(color: C.goldSoft, borderRadius: BorderRadius.circular(20), border: Border.all(color: C.goldLine)),
             child: Row(children: [const Needle(size: 16), const SizedBox(width: 6), Text(rr != null ? roomTitle(rr) : room ?? (rOff?['short'] ?? rOff?['name'] ?? to['shortName'] ?? 'Building') as String, style: T.small)]))])),
         if (pan != Offset.zero) Positioned(right: 12, bottom: sheetH + 12, child: Material(color: C.cream, shape: const CircleBorder(), elevation: 4, child: IconBtn(Ic.target, label: 'Show the whole route', onTap: () => setState(() => pan = Offset.zero)))),
-        Positioned(left: 0, right: 0, bottom: 0, child: Container(padding: const EdgeInsets.fromLTRB(18, 8, 18, 14), decoration: const BoxDecoration(color: C.cream, borderRadius: BorderRadius.vertical(top: Radius.circular(26)), boxShadow: [BoxShadow(color: Color(0x293C2800), blurRadius: 30, offset: Offset(0, -10))]),
+        Positioned(left: 0, right: 0, bottom: 0, child: Container(constraints: BoxConstraints(maxHeight: sheetH), decoration: const BoxDecoration(color: C.cream, borderRadius: BorderRadius.vertical(top: Radius.circular(26)), boxShadow: [BoxShadow(color: Color(0x293C2800), blurRadius: 30, offset: Offset(0, -10))]),
+          child: SingleChildScrollView(padding: const EdgeInsets.fromLTRB(18, 8, 18, 14),
           child: AnimatedBuilder(animation: a, builder: (_, __) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [const Grab(),
             Text(r['verified'] == true ? 'Verified walking directions' : 'Route preview', style: T.label),
             Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -464,16 +585,19 @@ class _RouteState extends State<_RouteWalk> with SingleTickerProviderStateMixin 
             ]),
             Padding(padding: const EdgeInsets.symmetric(vertical: 10), child: SizedBox(height: 38, child: Text(status(), maxLines: 2, style: TextStyle(fontFamily: T.ui, fontSize: 14, height: 1.3, color: state == 'idle' ? C.body : C.navy, fontWeight: state == 'idle' ? FontWeight.w400 : FontWeight.w700)))),
             if (state != 'play') Row(children: [
-              if (d.places[r['from']] != null) Expanded(child: Btn('Swap', kind: BK.outline, to: "${_routeHref(r['to'] as String, r['from'] as String)}$previewQuery")),
-              const SizedBox(width: 8),
+              if (swap != null) ...[
+                Expanded(child: Btn('Swap', icon: Icons.swap_horiz, kind: BK.outline, onTap: () => context.replace(swap))),
+                const SizedBox(width: 8),
+              ],
               Expanded(child: Btn('Change destination', kind: BK.outline, to: '/map?focus=1&routeFrom=${enc(r['from'] as String)}$previewQuery')),
             ]),
             if (state != 'play') TextButton(onPressed: () => _showSteps(context), child: const Text('Walking steps')),
+            if (state == 'done') LinkBtn('Change start', to: '/map/start?for=${r['to']}$query'),
             if (state == 'play') Btn('Skip to entrance', kind: BK.outline, wide: true, onTap: () { a.value = 1; setState(() => state = 'done'); })
             else Row(children: state == 'done'
               ? [Expanded(flex: 4, child: Btn('Replay', kind: BK.outline, icon: Ic.undo, onTap: () { setState(() => state = 'play'); if (MediaQuery.disableAnimationsOf(context)) { a.value = 1; setState(() => state = 'done'); } else { a.forward(from: 0); } })), const SizedBox(width: 10), Expanded(flex: 5, child: arrival())]
               : [Expanded(flex: 5, child: Btn('Preview walk', icon: Ic.route, onTap: () { setState(() { state = 'play'; pan = Offset.zero; }); if (MediaQuery.disableAnimationsOf(context)) { a.value = 1; setState(() => state = 'done'); } else { a.forward(from: 0); } })), const SizedBox(width: 10), Expanded(flex: 4, child: Btn('Change start', kind: BK.outline, to: '/map/start?for=${r['to']}$query'))]),
-          ])))),
+          ]))))),
       ]);
     }));
   }
