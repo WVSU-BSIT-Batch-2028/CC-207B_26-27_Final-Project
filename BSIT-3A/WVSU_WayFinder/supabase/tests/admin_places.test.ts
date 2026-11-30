@@ -8,7 +8,7 @@ vi.setConfig({ testTimeout: 30_000, hookTimeout: 45_000 });
 const ADMIN = "00000000-0000-0000-0000-00000000000a";
 const MEMBER = "00000000-0000-0000-0000-00000000000b";
 const INACTIVE = "00000000-0000-0000-0000-00000000000c";
-const migrationFile = "0012_wayfinder_place_admin.sql";
+const migrationFile = "0013_wayfinder_place_admin.sql";
 const migration = readFileSync(`supabase/migrations/${migrationFile}`, "utf8");
 const rollback = readFileSync("supabase/production/place_admin_rollback.sql", "utf8");
 let db: PGlite;
