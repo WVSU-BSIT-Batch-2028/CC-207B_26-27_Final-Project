@@ -40,7 +40,7 @@ Follow the [mode setup and exact run commands](docs/demo-live-modes.md). For Flu
 
 This sequence is for a new, empty project or a local test database. For the manually configured production project, use the compatibility procedure below.
 
-1. Apply `supabase/migrations/0001`–`0011` in order:
+1. Apply `supabase/migrations/0001`–`0012` in order:
    - `0001` places
    - `0002` canonical `faculty_directory` table
    - `0003` private schedules
@@ -70,6 +70,8 @@ The inspected project has 407 faculty records, including 406 verified and one un
 4. After explicit production approval, apply only the compatibility patch during the reviewed change window and deploy the compatible clients. The script requests a PostgREST schema reload. Confirm the public endpoint and admin read access, then verify the preservation counts. Run test writes on the restored copy.
 
 If a preflight or preservation check fails, roll back the open transaction before retrying. For post-commit recovery, prefer reverting the client while keeping the database protections if the prior client is compatible. The transactional [rollback script](supabase/production/faculty_directory_rollback.sql) removes the added view, RPC and restrictive policy, and reconstructs the original grants from the patch's catalog snapshot. It preserves edits made after deployment. Restoring those grants also restores the old metadata visibility, so review and approve that tradeoff before running the rollback. Use the pre-change export or recovery point if targeted rollback is insufficient.
+
+For guarded place management, follow the [Stage C.1 deployment order](docs/admin-place-deployment.md#future-deployment-order). Install and verify the place view and save RPC before releasing the updated admin dashboard.
 
 ### Tappable buildings (Campus Map)
 
