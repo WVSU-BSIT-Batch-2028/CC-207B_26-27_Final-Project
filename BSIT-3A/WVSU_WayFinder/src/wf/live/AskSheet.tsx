@@ -1,10 +1,11 @@
-import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { displayCampusLabel, isCampusId, MAX_QUESTION, type Citation, type ConversationContext, type GuideNavigation, type Lang, type LanguageChoice } from "../../../supabase/functions/ai-guide/logic";
 import { GuideUnavailable, type GuideResult } from "../../lib/guideClient";
-import { I, W, enc, useWF } from "../core";
+import { I, W, campusScheduleClock, day, enc, range, useWF, type Start } from "../core";
 import { BUNDLED_ROOMS } from "../data/roomDirectory";
 import { navigationLinks } from "./navigationActions";
+import { classroomDestinations, findScheduledMeeting, personalIntent, personalOrigins, recordedValue, scheduleAnswer, type PersonalAnswer } from "./personalSchedule";
 import "./askChat.css";
 
 const suggestions: Record<Lang, string[]> = {
@@ -49,13 +50,12 @@ const navLabels = {
     from: "Halin sa", current: "Imo lokasyon", source: "Napamatud-an nga rekord sang campus", notice: "Kumpirmaha sa campus ang ginabulubanta nga alagyan." },
 };
 
-function NavigationCard({ navigation, links, lang, source }: {
-  navigation: GuideNavigation; links: ReturnType<typeof navigationLinks>; lang: Lang; source?: Citation;
+function NavigationCard({ navigation, links, lang, source, selectedStart }: {
+  navigation: GuideNavigation; links: ReturnType<typeof navigationLinks>; lang: Lang; source?: Citation; selectedStart: Start | null;
 }) {
-  const { S } = useWF();
   const labels = navLabels[lang];
   const origin = navigation.origin?.kind === "current" ? labels.current :
-    navigation.origin?.kind === "selected" ? S.start?.label : navigation.originLabel;
+    navigation.origin?.kind === "selected" ? selectedStart?.label : navigation.originLabel;
   const details = [navigation.buildingLabel !== navigation.destinationLabel && navigation.buildingLabel && displayCampusLabel(navigation.buildingLabel),
     navigation.roomCode && navigation.roomCode.replaceAll(" ", "") !== navigation.destinationLabel.replaceAll(" ", "") && navigation.roomCode,
     navigation.floor !== undefined && `${floorLabels[lang]} ${navigation.floor}`].filter(Boolean).join(" · ");
@@ -111,16 +111,62 @@ function AnswerStatus({ value }: { value: GuideResult }) {
 type Result =
   | { phase: "loading" }
   | { phase: "done"; value: GuideResult }
+  | { phase: "personal"; value: PersonalAnswer }
   | { phase: "error"; error: GuideUnavailable };
 type Turn = { id: number; question: string; label?: string; lang: LanguageChoice; context?: ConversationContext; result: Result };
 
 export function LiveAskSheet({ back, open }: { back: string; open: boolean }) {
-  const { S, services: { askGuide } } = useWF();
+  const { auth } = useWF();
+  return <AccountAskSheet key={`${auth.user?.id ?? "guest"}:${auth.accountVersion}`} back={back} open={open} />;
+}
+
+function PersonalReply({ answer, lang }: { answer: PersonalAnswer; lang: LanguageChoice }) {
+  const { S, loading, accountError, reloadTimetable } = useWF();
+  const origins = answer.origin ? personalOrigins(answer.origin) : undefined;
+  return <article className="live-chat-reply" aria-label="Personal timetable answer">
+    <p className="live-chat-state"><I n="cal" />Personal timetable</p>
+    <p className="live-chat-copy">{answer.message}</p>
+    {answer.action === "schedule" && <Link className="live-chat-retry" to="/schedule">Open My Schedule</Link>}
+    {answer.action === "retry" && <button type="button" className="live-chat-retry" disabled={loading}
+      onClick={() => void reloadTimetable()}>{loading ? "Refreshing timetable…" : "Refresh timetable"}</button>}
+    {answer.meetings?.map(({ x, mi, m }) => {
+      const room = recordedValue(m[3]);
+      const professor = recordedValue(m[4]);
+      const current = !loading && !accountError ? findScheduledMeeting(S.saved, m[5]) : undefined;
+      const roomIsCurrent = current && current.m[3] === m[3] && current.m[6] === m[6];
+      const destinations = roomIsCurrent ? classroomDestinations(room ?? "", m[6], origins?.current) : [];
+      const starts = !origins ? [S.start] : origins.options.length ? origins.options : [null];
+      const routes = destinations.flatMap(navigation => starts.map(start => ({ navigation, start, links: navigationLinks(navigation, start) })));
+      const classroom = room ?? destinations[0]?.destinationLabel;
+      return <div key={m[5] ?? `${x.code}-${mi}`} className="live-chat-nav">
+        <strong>{x.code}{x.title && x.title !== x.code ? ` · ${x.title}` : ""}</strong>
+        <p className="small">{day(m[0])} · {range(m[1], m[2])}</p>
+        <p className="small">{classroom ? `Classroom: ${classroom}` : "Classroom not assigned or recorded."}</p>
+        <p className="small">{professor ? `Professor: ${professor}` : "Professor not assigned or recorded."}</p>
+        {current && <Link className="live-chat-nav-secondary" to={`/class/${enc(current.x.code)}/${current.mi}`}>View class details</Link>}
+        {roomIsCurrent && (room || m[6]) && (
+          destinations.length > 1 ? <p className="small">Multiple campus rooms match. Confirm the correct classroom before choosing a destination.</p> :
+          !routes.some(({ links }) => links.length) && <p className="small">This classroom could not be resolved to a verified map destination.</p>
+        )}
+        {origins && routes.some(({ links }) => links.length) && (
+          origins.options.length > 1 ? <p className="small">Which starting location did you mean?</p> :
+          !origins.current && !origins.options.length && <p className="small">I couldn’t confirm that starting location. Choose a start on the map or try its campus name.</p>
+        )}
+        {routes.map(({ navigation, start, links }) => links.length > 0 && <NavigationCard key={`${navigation.destination.id}:${start?.id ?? ""}`}
+          navigation={navigation} links={links} selectedStart={start} lang={lang === "auto" ? "en" : lang} />)}
+      </div>;
+    })}
+  </article>;
+}
+
+function AccountAskSheet({ back, open }: { back: string; open: boolean }) {
+  const { S, auth, loading: timetableLoading, accountError, services: { askGuide } } = useWF();
   const navigate = useNavigate();
   const [lang, setLang] = useState<LanguageChoice>("auto");
   const [input, setInput] = useState("");
   const [turns, setTurns] = useState<Turn[]>([]);
   const [cooldown, setCooldown] = useState(0);
+  const [personalContext, setPersonalContext] = useState<Pick<PersonalAnswer, "meetingId"> | null>(null);
   const request = useRef<AbortController | null>(null);
   const nextId = useRef(0);
   const history = useRef<HTMLDivElement>(null);
@@ -131,7 +177,7 @@ export function LiveAskSheet({ back, open }: { back: string; open: boolean }) {
   const waiting = cooldown > 0;
   const blocked = waiting && latest?.result.phase === "error";
   const loading = turns.some(({ result }) => result.phase === "loading");
-  useEffect(() => () => request.current?.abort(), []);
+  useLayoutEffect(() => () => request.current?.abort(), []);
   useEffect(() => {
     if (!open) return;
     const opener = document.activeElement;
@@ -164,10 +210,22 @@ export function LiveAskSheet({ back, open }: { back: string; open: boolean }) {
 
   async function ask(value: string, retry?: Turn, label?: string) {
     const q = value.trim();
-    if (!askGuide || !q || q.length > MAX_QUESTION || request.current || blocked || (retry && waiting)) return;
+    if (!q || q.length > MAX_QUESTION || request.current) return;
+    const intent = !retry && personalIntent(q, personalContext !== null);
+    if (intent) {
+      const access = auth.pending ? "pending" : !auth.user ? "guest" : timetableLoading ? "loading" : accountError ? "error" : "ready";
+      const answer = scheduleAnswer(intent, access, S.saved, campusScheduleClock(), personalContext?.meetingId);
+      const turn: Turn = { id: nextId.current++, question: q, lang, result: { phase: "personal", value: answer } };
+      setPersonalContext({ meetingId: answer.meetingId });
+      setTurns(all => [...all, turn]);
+      setInput("");
+      return;
+    }
+    if (!askGuide || blocked || (retry && waiting)) return;
+    setPersonalContext(null);
     const controller = new AbortController();
     request.current = controller;
-    const previous = turns.filter(({ result }) => result.phase === "done").at(-1);
+    const previous = turns.filter(({ result }) => result.phase === "done" || result.phase === "personal").at(-1);
     const turn: Turn = retry ?? {
       id: nextId.current++, question: q, label, lang, result: { phase: "loading" },
       context: previous?.result.phase === "done" ? previous.result.value.context : undefined,
@@ -197,6 +255,7 @@ export function LiveAskSheet({ back, open }: { back: string; open: boolean }) {
   function reset() {
     request.current?.abort();
     request.current = null;
+    setPersonalContext(null);
     setTurns([]);
     setInput("");
     heading.current?.focus({ preventScroll: true });
@@ -249,13 +308,13 @@ export function LiveAskSheet({ back, open }: { back: string; open: boolean }) {
         </label>
       </div>}
       <div ref={history} className="live-chat-history" tabIndex={0} role="log" aria-label="Conversation history">
-        {!askGuide && <p role="status">The AI Guide requires a Supabase connection.</p>}
-        {askGuide && !turns.length && <div className="live-chat-empty">
+        {!askGuide && <p role="status">Public campus answers require a Supabase connection.</p>}
+        {!turns.length && <div className="live-chat-empty">
           <h3>What can I help you find?</h3>
-          <p>Ask about public campus information. Keep personal details out of your question.</p>
-          <div className="live-chat-suggestions">{suggestions[lang === "auto" ? "en" : lang].map((q, index) =>
+          <p>Ask about campus or your saved timetable.</p>
+          <div className="live-chat-suggestions">{[...(askGuide ? suggestions[lang === "auto" ? "en" : lang] : []), "What is my next class?"].map((q, index) =>
             <button key={q} type="button" onClick={() => { history.current?.focus({ preventScroll: true }); void ask(q); }}>
-              <I n={["pin", "door", "bldg", "list"][index]} /><span>{q}</span><I n="chev" />
+              <I n={q === "What is my next class?" ? "cal" : ["pin", "door", "bldg", "list"][index]} /><span>{q}</span><I n="chev" />
             </button>
           )}</div>
         </div>}
@@ -274,6 +333,7 @@ export function LiveAskSheet({ back, open }: { back: string; open: boolean }) {
             !(citation.type === "process" && processChoices?.some(({ id }) => id === citation.id))) ?? [];
           return <div key={turn.id} className="live-chat-turn">
           <p className="live-chat-question"><span className="live-chat-sr">You: </span>{turn.label ?? question}</p>
+          {result.phase === "personal" && <PersonalReply answer={result.value} lang={turn.lang} />}
           {result.phase === "loading" && <p role="status" className="live-chat-reply live-chat-loading"><span aria-hidden="true" />Checking verified campus records…</p>}
           {result.phase === "error" && <div className="live-chat-reply is-error">
             <p role="alert"><I n="alert" />{failureMessage(result.error)}</p>
@@ -304,7 +364,7 @@ export function LiveAskSheet({ back, open }: { back: string; open: boolean }) {
                   disabled={latest !== turn || loading || blocked}
                   onClick={() => void ask(String(index + 1), undefined, displayCampusLabel(label))}>{displayCampusLabel(label)}</button>)}
             </div>}
-            {value.navigation && links.length > 0 && <NavigationCard navigation={value.navigation} links={links} lang={value.lang} source={source} />}
+            {value.navigation && links.length > 0 && <NavigationCard navigation={value.navigation} links={links} lang={value.lang} source={source} selectedStart={S.start} />}
             {sources.length > 0 ? <ul className="live-chat-sources" aria-label="Verified sources">
               {sources.map((citation) => <li key={`${citation.type}:${citation.id}`}>
                 <SourceCard citation={citation} lang={value.lang} />
@@ -318,17 +378,18 @@ export function LiveAskSheet({ back, open }: { back: string; open: boolean }) {
           </div>;
         })}
       </div>
-      {askGuide && <form className="live-chat-composer" onSubmit={submit}>
+      <form className="live-chat-composer" onSubmit={submit}>
         <textarea ref={composer} rows={1} value={input} onChange={(event) => setInput(event.target.value)} maxLength={MAX_QUESTION}
-          placeholder="Ask about campus…" aria-label="Campus question"
+          placeholder="Ask about campus or your timetable…" aria-label="Campus question"
           onKeyDown={(event) => {
             if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
               event.preventDefault();
               void ask(input);
             }
           }} />
-        <button type="submit" aria-label="Send" title="Send" disabled={!input.trim() || blocked || loading}><I n="arrow" /></button>
-      </form>}
+        <button type="submit" aria-label="Send" title="Send"
+          disabled={!input.trim() || loading || ((!askGuide || blocked) && !personalIntent(input, personalContext !== null))}><I n="arrow" /></button>
+      </form>
     </div>
   </>;
 }

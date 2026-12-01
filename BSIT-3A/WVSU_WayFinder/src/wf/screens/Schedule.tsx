@@ -3,7 +3,7 @@ import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import {
   CAMPUS, DAY3, I, Needle, W, addNote, buildingOf, day, enc, fmtMin, fmtShort, initials, me, mins, movedNote, pfName, range,
-  sched, unread, upcoming, useWF, type Meeting, type State, type Subject,
+  campusScheduleClock, sched, unread, upcoming, useWF, type Meeting, type State, type Subject,
 } from "../core";
 import { Bar, LockupBar, Tabs, Toast, toastHtml } from "../ui/chrome";
 import { floorLabel, resolveRoom } from "../data/mapCatalog";
@@ -18,10 +18,9 @@ function useScheduleClock() {
     const timer = window.setInterval(() => setDate(new Date()), 30_000);
     return () => window.clearInterval(timer);
   }, [demo]);
-  const manila = new Date(date.toLocaleString('en-US', {timeZone:'Asia/Manila'}));
   return demo
     ? { today: Number(W.today.day), now: S.now }
-    : { today: manila.getDay() || 7, now: manila.getHours() * 60 + manila.getMinutes() };
+    : campusScheduleClock(date);
 }
 
 /* ---------- shared: the CICT → Quezon Hall route in miniature ---------- */

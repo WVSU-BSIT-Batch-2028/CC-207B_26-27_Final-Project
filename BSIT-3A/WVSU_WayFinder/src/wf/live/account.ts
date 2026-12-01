@@ -1,4 +1,4 @@
-import type { Profile, Subject } from "../core";
+import type { Meeting, Profile, Subject } from "../core";
 import { mins } from "../core";
 import { authClient, studentEmail } from "./studentAuth";
 
@@ -19,7 +19,7 @@ type ImportArgs = {
 };
 export type StudentDatabase = {
   public: {
-    Tables: { class_sessions: { Row: ClassRow & { user_id: string }; Insert: never; Update: never; Relationships: [] } };
+    Tables: { class_sessions: { Row: ClassRow & { user_id: string; room_place_id: string | null }; Insert: never; Update: never; Relationships: [] } };
     Views: Record<never, never>;
     Functions: {
       import_student_timetable: { Args: ImportArgs; Returns: number };
@@ -102,7 +102,7 @@ export async function loadTimetable(owner: string): Promise<Subject[]> {
   for (let start = 0; ; start += 500) {
     const client = await requireAccount(owner);
     const { data, error } = await client.from("class_sessions")
-      .select("id,subject,weekday,start_time,end_time,room_code_raw,professor_name")
+      .select("id,subject,weekday,start_time,end_time,room_code_raw,professor_name,room_place_id")
       .eq("user_id", owner).order("weekday").order("start_time").order("id")
       .range(start, start + 499).abortSignal(AbortSignal.timeout(12_000));
     if (error) throw error;
@@ -111,8 +111,10 @@ export async function loadTimetable(owner: string): Promise<Subject[]> {
       const code = match?.[0] || row.subject;
       const title = match ? row.subject.slice(code.length).trim() || code : code;
       const course: Subject = courses.get(code) ?? { code, title, m: [] };
-      course.m.push([row.weekday, clock(row.start_time), clock(row.end_time),
-        row.room_code_raw ?? "", row.professor_name, row.id]);
+      const meeting: Meeting = [row.weekday, clock(row.start_time), clock(row.end_time),
+        row.room_code_raw ?? "", row.professor_name, row.id];
+      if (row.room_place_id) meeting[6] = row.room_place_id;
+      course.m.push(meeting);
       courses.set(code, course);
     }
     if (data.length < 500) {

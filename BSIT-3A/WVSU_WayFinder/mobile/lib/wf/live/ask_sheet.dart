@@ -6,6 +6,7 @@ import '../../data/guide_client.dart';
 import '../core.dart';
 import '../ui.dart';
 import 'navigation_actions.dart';
+import 'personal_schedule.dart';
 
 const _suggestions = {
   Lang.en: [
@@ -96,12 +97,31 @@ class _Turn {
   final Lang language;
   final Map<String, dynamic>? context;
   GuideAnswer? answer;
+  PersonalAnswer? personal;
   GuideUnavailable? error;
 }
 
 class LiveGuideConversation {
+  LiveGuideConversation({this.timetable})
+      : _owner = (timetable?.scheduleAccountId, timetable?.scheduleAccountVersion) {
+    timetable?.addListener(_syncAccount);
+  }
+
+  final WFState? timetable;
   final _turns = <_Turn>[];
   Lang _language = Lang.auto;
+  ({String? meetingId})? _personalContext;
+  (String?, int?) _owner;
+  int _accountVersion = 0;
+
+  void _syncAccount() {
+    final owner = (timetable?.scheduleAccountId, timetable?.scheduleAccountVersion);
+    if (_owner == owner) return;
+    _owner = owner;
+    _accountVersion++;
+    _personalContext = null;
+    _turns.clear();
+  }
 }
 
 class _LiveAskSheetState extends State<LiveAskSheet> {
@@ -111,12 +131,15 @@ class _LiveAskSheetState extends State<LiveAskSheet> {
   List<_Turn> get _turns => _conversation._turns;
   Lang get _language => _conversation._language;
   set _language(Lang value) => _conversation._language = value;
+  WFState? get _timetable => _conversation.timetable;
+  late int _accountVersion;
   Object? _attempt;
   Timer? _cooldown;
 
   @override
   void dispose() {
-    _turns.removeWhere((turn) => turn.answer == null && turn.error == null);
+    _timetable?.removeListener(_timetableChanged);
+    _turns.removeWhere((turn) => turn.answer == null && turn.personal == null && turn.error == null);
     _input.dispose();
     _history.dispose();
     _cooldown?.cancel();
@@ -126,7 +149,21 @@ class _LiveAskSheetState extends State<LiveAskSheet> {
   @override
   void initState() {
     super.initState();
+    _conversation._syncAccount();
+    _accountVersion = _conversation._accountVersion;
+    _timetable?.addListener(_timetableChanged);
     if (_turns.isNotEmpty) _scrollToLatest();
+  }
+
+  void _timetableChanged() {
+    _conversation._syncAccount();
+    setState(() {
+      if (_accountVersion == _conversation._accountVersion) return;
+      _accountVersion = _conversation._accountVersion;
+      _attempt = null;
+      _setCooldown(0);
+      _input.clear();
+    });
   }
 
   void _setCooldown(int seconds) {
@@ -150,6 +187,7 @@ class _LiveAskSheetState extends State<LiveAskSheet> {
   void _reset() {
     setState(() {
       _attempt = null;
+      _conversation._personalContext = null;
       _turns.clear();
       _input.clear();
     });
@@ -157,23 +195,35 @@ class _LiveAskSheetState extends State<LiveAskSheet> {
   }
 
   Future<void> _ask(String input, {_Turn? retry, String? label}) async {
-    final askGuide = widget.askGuide;
-    final question = input.trim();
-    if (askGuide == null ||
-        question.isEmpty ||
-        question.length > guideQuestionLimit ||
-        _attempt != null ||
-        (_cooldown != null &&
-            (retry != null || _turns.lastOrNull?.error != null))) {
+    _conversation._syncAccount();
+    if (_accountVersion != _conversation._accountVersion) {
+      _timetableChanged();
       return;
     }
+    final askGuide = widget.askGuide;
+    final question = input.trim();
+    if (question.isEmpty || question.length > guideQuestionLimit || _attempt != null) return;
+    final previous = _conversation._personalContext;
+    final intent = retry == null ? personalIntent(question, followsPersonal: previous != null) : null;
+    if (intent != null) {
+      final answer = scheduleAnswer(intent, _timetable, previousId: previous?.meetingId);
+      setState(() {
+        _conversation._personalContext = (meetingId: answer.meetingId);
+        _turns.add(_Turn(question, _language, null, label)..personal = answer);
+        _input.clear();
+      });
+      _scrollToLatest();
+      return;
+    }
+    if (askGuide == null || (_cooldown != null && (retry != null || _turns.lastOrNull?.error != null))) return;
+    _conversation._personalContext = null;
     final turn =
         retry ??
         _Turn(
           question,
           _language,
           _turns.reversed
-              .where((entry) => entry.answer != null)
+              .where((entry) => entry.answer != null || entry.personal != null)
               .firstOrNull
               ?.answer
               ?.context,
@@ -190,20 +240,24 @@ class _LiveAskSheetState extends State<LiveAskSheet> {
       }
     });
     _scrollToLatest();
+    bool isCurrent() {
+      _conversation._syncAccount();
+      return mounted && identical(_attempt, attempt) && _accountVersion == _conversation._accountVersion;
+    }
     try {
       final answer = await askGuide(
         question,
         turn.language,
         context: turn.context,
       );
-      if (mounted && identical(_attempt, attempt)) {
+      if (isCurrent()) {
         setState(() {
           turn.answer = answer;
           if (answer.retryAfter > 0) _setCooldown(answer.retryAfter);
         });
       }
     } catch (reason) {
-      if (!mounted || !identical(_attempt, attempt)) return;
+      if (!isCurrent()) return;
       final error = reason is GuideUnavailable
           ? reason
           : GuideUnavailable('network');
@@ -212,7 +266,7 @@ class _LiveAskSheetState extends State<LiveAskSheet> {
         if (error.retryAfter > 0) _setCooldown(error.retryAfter);
       });
     } finally {
-      if (mounted && identical(_attempt, attempt)) {
+      if (isCurrent()) {
         setState(() => _attempt = null);
         _scrollToLatest();
       }
@@ -262,11 +316,11 @@ class _LiveAskSheetState extends State<LiveAskSheet> {
                                   Semantics(
                                     liveRegion: true,
                                     child: const Text(
-                                      'The AI Guide requires a Supabase connection.',
+                                      'Public campus answers require a Supabase connection.',
                                       style: T.body,
                                     ),
-                                  )
-                                else if (_turns.isEmpty)
+                                  ),
+                                if (_turns.isEmpty)
                                   _emptyConversation(),
                                 for (final turn in _turns)
                                   ..._messages(turn, loading, waiting),
@@ -276,11 +330,7 @@ class _LiveAskSheetState extends State<LiveAskSheet> {
                         ),
                       ),
                     ),
-                    if (connected)
-                      _composer(
-                        loading ||
-                            (waiting && _turns.lastOrNull?.error != null),
-                      ),
+                    _composer(loading, !connected || (waiting && _turns.lastOrNull?.error != null)),
                   ],
                 ),
               ),
@@ -372,8 +422,10 @@ class _LiveAskSheetState extends State<LiveAskSheet> {
   );
 
   Widget _emptyConversation() {
-    final suggestions =
-        _suggestions[_language == Lang.auto ? Lang.en : _language]!;
+    final suggestions = [
+      if (widget.askGuide != null) ..._suggestions[_language == Lang.auto ? Lang.en : _language]!,
+      'What is my next class?',
+    ];
     const icons = [Ic.pin, Ic.map, Ic.bldg, Ic.list];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -381,13 +433,13 @@ class _LiveAskSheetState extends State<LiveAskSheet> {
         const Text('What can I help you find?', style: T.h2),
         const SizedBox(height: 6),
         const Text(
-          'Ask about public campus information. Keep personal details out of your question.',
+          'Ask about campus or your saved timetable.',
           style: T.small,
         ),
         const SizedBox(height: 14),
         for (final (index, question) in suggestions.indexed)
           _card(
-            icon: icons[index],
+            icon: index == suggestions.length - 1 ? Ic.cal : icons[index],
             title: question,
             onTap: () => _ask(question),
           ),
@@ -395,7 +447,7 @@ class _LiveAskSheetState extends State<LiveAskSheet> {
     );
   }
 
-  Widget _composer(bool blocked) => Container(
+  Widget _composer(bool loading, bool publicBlocked) => Container(
     padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
     decoration: const BoxDecoration(
       border: Border(top: BorderSide(color: C.line)),
@@ -414,7 +466,7 @@ class _LiveAskSheetState extends State<LiveAskSheet> {
             onSubmitted: _ask,
             style: T.body,
             decoration: fieldDeco(
-              'Ask about campus…',
+              'Ask about campus or your timetable…',
             ).copyWith(counterText: '', labelText: 'Campus question'),
           ),
         ),
@@ -423,7 +475,8 @@ class _LiveAskSheetState extends State<LiveAskSheet> {
           valueListenable: _input,
           builder: (context, value, _) => IconButton.filled(
             tooltip: 'Send',
-            onPressed: blocked || value.text.trim().isEmpty
+            onPressed: loading || value.text.trim().isEmpty ||
+                (publicBlocked && personalIntent(value.text, followsPersonal: _conversation._personalContext != null) == null)
                 ? null
                 : () => _ask(value.text),
             style: IconButton.styleFrom(
@@ -442,8 +495,86 @@ class _LiveAskSheetState extends State<LiveAskSheet> {
       ],
     ),
   );
+  Widget _personalReply(PersonalAnswer answer, Lang language) {
+    final state = _timetable;
+    final origin = answer.origin;
+    return _reply([
+      Text('Personal timetable', style: T.label),
+      Semantics(liveRegion: true, child: Text(answer.message, style: T.body)),
+      if (answer.action == PersonalAction.schedule)
+        _retry('Open My Schedule', () => widget.openPage('/schedule')),
+      if (answer.action == PersonalAction.retry && state != null)
+        _retry(state.scheduleLoading ? 'Refreshing timetable…' : 'Refresh timetable',
+          state.scheduleLoading ? null : () => unawaited(state.refreshSchedule())),
+      for (final meeting in answer.meetings)
+        _personalMeeting(meeting, language, origin == null ? null : personalOrigins(widget.data, origin)),
+    ]);
+  }
+
+  Widget _personalMeeting(Item item, Lang language, ({bool current, List<Start> options})? origins) {
+    final state = _timetable;
+    final room = recordedValue(item.m.room);
+    final professor = recordedValue(item.m.professor);
+    Item? currentMeeting() {
+      if (_accountVersion != _conversation._accountVersion ||
+          _conversation._owner != (state?.scheduleAccountId, state?.scheduleAccountVersion) ||
+          timetableAccess(state) != TimetableAccess.ready) {
+        return null;
+      }
+      return findScheduledMeeting(state?.saved, item.m.id);
+    }
+    bool sameRoom(Item? current) =>
+        current != null && current.m.room == item.m.room && current.m.roomPlaceId == item.m.roomPlaceId;
+    final current = currentMeeting();
+    final roomIsCurrent = sameRoom(current);
+    final destinations = roomIsCurrent
+        ? classroomDestinations(widget.data, room ?? '', roomPlaceId: item.m.roomPlaceId, fromCurrent: origins?.current ?? false)
+        : <GuideNavigation>[];
+    final classroom = room ?? destinations.firstOrNull?.destinationLabel;
+    final starts = origins == null ? [state?.start ?? widget.selectedStart] :
+        origins.options.isEmpty ? [null] : origins.options;
+    final routes = [
+      for (final navigation in destinations)
+        for (final start in starts)
+          (navigation: navigation, label: start?.label, links: navigationLinks(navigation, widget.data, start)),
+    ];
+    return Padding(
+      padding: const EdgeInsets.only(top: 10),
+      child: Container(
+        padding: const EdgeInsets.all(10),
+        decoration: cardDeco(r: 12),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(item.x.title.isEmpty || item.x.title == item.x.code ? item.x.code : '${item.x.code} · ${item.x.title}', style: T.h3),
+          Text('${widget.data.day(item.m.day)} · ${range(item.m.start, item.m.end)}', style: T.small),
+          Text(classroom == null ? 'Classroom not assigned or recorded.' : 'Classroom: $classroom', style: T.small),
+          Text(professor == null ? 'Professor not assigned or recorded.' : 'Professor: $professor', style: T.small),
+          if (current != null)
+            _retry('View class details', () {
+              final meeting = currentMeeting();
+              if (meeting != null) widget.openPage('/class/${enc(meeting.x.code)}/${meeting.mi}');
+            }),
+          if (destinations.length > 1)
+            Text('Multiple campus rooms match. Confirm the correct classroom before choosing a destination.', style: T.small)
+          else if (roomIsCurrent && (room != null || item.m.roomPlaceId != null) && !routes.any((route) => route.links.isNotEmpty))
+            Text('This classroom could not be resolved to a verified map destination.', style: T.small),
+          if (origins != null && routes.any((route) => route.links.isNotEmpty))
+            if (origins.options.length > 1)
+              Text('Which starting location did you mean?', style: T.small)
+            else if (!origins.current && origins.options.isEmpty)
+              Text('I couldn’t confirm that starting location. Choose a start on the map or try its campus name.', style: T.small),
+          for (final route in routes)
+            if (route.links.isNotEmpty)
+              _navigation(route.navigation, route.links, language, verified: false,
+                selectedStartLabel: route.label,
+                canOpen: () => sameRoom(currentMeeting())),
+        ]),
+      ),
+    );
+  }
+
   List<Widget> _messages(_Turn turn, bool loading, bool waiting) {
     final answer = turn.answer;
+    final personal = turn.personal;
     final error = turn.error;
     final navigation = answer?.navigation;
     final clarification = answer?.clarification;
@@ -487,7 +618,8 @@ class _LiveAskSheetState extends State<LiveAskSheet> {
         ),
       ),
       const SizedBox(height: 12),
-      if (answer == null && error == null)
+      if (personal != null) _personalReply(personal, turn.language),
+      if (personal == null && answer == null && error == null)
         _reply([
           Semantics(
             liveRegion: true,
@@ -565,7 +697,8 @@ class _LiveAskSheetState extends State<LiveAskSheet> {
                       : () => _ask('${index + 1}', label: displayCampusLabel(option.label))),
             ]),
           if (showCard)
-            _navigation(navigation!, links, answer.language ?? turn.language, verified: source != null),
+            _navigation(navigation!, links, answer.language ?? turn.language, verified: source != null,
+              selectedStartLabel: widget.selectedStart?.label),
           if (sources.isNotEmpty) ...[
             const Text('Verified sources', style: T.label),
             const SizedBox(height: 5),
@@ -670,7 +803,8 @@ class _LiveAskSheetState extends State<LiveAskSheet> {
     );
   }
 
-  Widget _navigation(GuideNavigation navigation, List<({NavigationAction action, String to})> links, Lang language, {required bool verified}) {
+  Widget _navigation(GuideNavigation navigation, List<({NavigationAction action, String to})> links, Lang language,
+      {required bool verified, String? selectedStartLabel, bool Function()? canOpen}) {
     final labels = navigationLabels[language] ?? navigationLabels[Lang.en]!;
     final (floor, from, current, notice, source) = switch (language) {
       Lang.tl => ('Palapag', 'Mula sa', 'Lokasyon mo', 'Kumpirmahin sa campus ang tinatayang daanan.', 'Beripikadong tala ng campus'),
@@ -684,12 +818,14 @@ class _LiveAskSheetState extends State<LiveAskSheet> {
     ].join(' · ');
     final originLabel = switch (navigation.origin?.kind) {
       CampusRefKind.current => current,
-      CampusRefKind.selected => widget.selectedStart?.label,
+      CampusRefKind.selected => selectedStartLabel,
       _ => navigation.originLabel,
     };
     final primary = links.where((link) => link.action == NavigationAction.directions || link.action == NavigationAction.choose_start).firstOrNull ?? links.first;
-    void open(({NavigationAction action, String to}) link) =>
-        (link.action == NavigationAction.current_location ? widget.useLocation ?? widget.openPage : widget.openPage)(link.to);
+    void open(({NavigationAction action, String to}) link) {
+      if (canOpen?.call() == false) return;
+      (link.action == NavigationAction.current_location ? widget.useLocation ?? widget.openPage : widget.openPage)(link.to);
+    }
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
       decoration: BoxDecoration(color: C.cream, border: Border.all(color: C.goldLine), borderRadius: BorderRadius.circular(12)),

@@ -62,7 +62,7 @@ function finishCallback() {
 
 export function useStudentAuth(live: boolean) {
   const enabled = Boolean(live && url && key && !key.startsWith("sb_secret_"));
-  const [user, setUser] = useState<User | null>(null);
+  const [{ user, accountVersion }, setAccount] = useState<{ user: User | null; accountVersion: number }>({ user: null, accountVersion: 0 });
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(enabled);
   useEffect(() => {
@@ -70,7 +70,10 @@ export function useStudentAuth(live: boolean) {
     let active = true;
     let revision = 0;
     let eventOwner: string | null | undefined;
-    const accept = (value?: User) => setUser(value && studentEmail(value) ? value : null);
+    const accept = (value?: User) => {
+      const next = value && studentEmail(value) ? value : null;
+      setAccount(current => ({ user: next, accountVersion: current.accountVersion + Number(current.user?.id !== next?.id) }));
+    };
     const { data: { subscription } } = authClient().auth.onAuthStateChange((event, session) => {
       if (event === "INITIAL_SESSION") return;
       if (!active) return;
@@ -141,6 +144,6 @@ export function useStudentAuth(live: boolean) {
     setError("Couldn’t sign out. Try again.");
     return false;
   }
-  const refreshProfile = (updated: User) => setUser(current => current?.id === updated.id ? updated : current);
-  return { enabled, user, email: studentEmail(user ?? undefined), error, pending, signIn, signOut, refreshProfile };
+  const refreshProfile = (updated: User) => setAccount(current => current.user?.id === updated.id ? { ...current, user: updated } : current);
+  return { enabled, user, accountVersion, email: studentEmail(user ?? undefined), error, pending, signIn, signOut, refreshProfile };
 }
