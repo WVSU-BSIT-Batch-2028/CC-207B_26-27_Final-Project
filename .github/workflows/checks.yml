@@ -1,0 +1,68 @@
+﻿name: FoodWise checks
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  flutter:
+    name: Flutter Validation
+    runs-on: ubuntu-latest
+
+    defaults:
+      run:
+        working-directory: BSIT-3A/FoodWise
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.47.6'
+          channel: stable
+          cache: true
+
+      - name: Install Flutter dependencies
+        run: flutter pub get
+
+      - name: Analyze Flutter project
+        run: flutter analyze
+
+      - name: Build Flutter Web
+        run: flutter build web --release --dart-define=SUPABASE_URL=https://example.supabase.co --dart-define=SUPABASE_PUBLISHABLE_KEY=public-build-placeholder --dart-define=SANITY_PROJECT_ID=ci-placeholder --dart-define=SANITY_DATASET=production
+
+  sanity:
+    name: Sanity CMS Validation
+    runs-on: ubuntu-latest
+
+    defaults:
+      run:
+        working-directory: BSIT-3A/FoodWise/foodwise_sanity
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: BSIT-3A/FoodWise/foodwise_sanity/package-lock.json
+
+      - name: Install Sanity dependencies
+        run: npm ci
+
+      - name: Check TypeScript
+        run: npx tsc --noEmit --incremental false
+
+      - name: Check ESLint
+        run: npx eslint schemaTypes sanity.config.ts sanity.cli.ts
+
+      - name: Build Sanity Studio
+        run: npm run build
