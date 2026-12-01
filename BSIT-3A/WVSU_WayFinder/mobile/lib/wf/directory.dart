@@ -2,6 +2,7 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:flutter/services.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../data/guide_client.dart' show CampusRef, CampusRefKind, GuideNavigation, NavigationAction;
 import '../data/models.dart' show DataStatus;
@@ -40,24 +41,32 @@ class DirectoryProcessScreen extends StatelessWidget {
     if (!verified) {
       return LiveProcessScreen(id: id);
     }
-    return Screen(tab: state.signed ? Tab4.directory : null, fab: false, child: Column(children: [
+    return Screen(tab: state.showAppTabs ? Tab4.directory : null, fab: false, child: Column(children: [
       const TopBar(title: 'Process', backLabel: 'Processes', back: _processTab),
-      Expanded(child: ProcessDetailScreen(key: ValueKey(id), processId: id, processes: repo, officeRoute: (officeId) async {
-        if (!_processId.hasMatch(officeId)) return null;
-        final view = await state.services.processOffice?.call(officeId);
-        final place = view?.place;
-        final parent = view?.parent;
-        if (place == null || place.id != officeId || place.status != DataStatus.verified || parent?.status != DataStatus.verified ||
-            !const {'office', 'room'}.contains(place.kind)) {
-          return null;
-        }
-        final navigation = GuideNavigation(
-          destination: CampusRef(CampusRefKind.place, officeId),
-          destinationLabel: place.name, buildingId: parent!.id, indoorKind: place.kind,
-          actions: const [NavigationAction.details],
-        );
-        return navigationLinks(navigation, state.data, state.start).firstOrNull?.to;
-      })),
+      Expanded(child: ProcessDetailScreen(
+        key: ValueKey(id),
+        processId: id,
+        processes: repo,
+        initialDone: (state.procDone[id] ?? const []).toSet(),
+        onDoneChanged: (done) => state.setProcessDone(id, done),
+        extraSections: (context, guide) => liveProcessExtras(context, state.data, guide),
+        officeRoute: (officeId) async {
+          if (!_processId.hasMatch(officeId)) return null;
+          final view = await state.services.processOffice?.call(officeId);
+          final place = view?.place;
+          final parent = view?.parent;
+          if (place == null || place.id != officeId || place.status != DataStatus.verified || parent?.status != DataStatus.verified ||
+              !const {'office', 'room'}.contains(place.kind)) {
+            return null;
+          }
+          final navigation = GuideNavigation(
+            destination: CampusRef(CampusRefKind.place, officeId),
+            destinationLabel: place.name, buildingId: parent!.id, indoorKind: place.kind, floor: place.floor,
+            actions: const [NavigationAction.details],
+          );
+          return navigationLinks(navigation, state.data, state.start).firstOrNull?.to;
+        },
+      )),
     ]));
   }
 }
@@ -76,14 +85,14 @@ List<({String place, List<int> steps, List<String> offices})> procStops(Map pr) 
 }
 int? nextOf(Map pr, List<int> done) { for (var k = 1; k <= (pr['steps'] as List).length; k++) { if (!done.contains(k)) return k; } return null; }
 String stopState(({String place, List<int> steps, List<String> offices}) stp, List<int> done, int? next) => stp.steps.every(done.contains) ? 'done' : stp.steps.contains(next) ? 'now' : 'todo';
-String shortOf(WFData d, String oid) => (d.offices[oid]['short'] ?? d.offices[oid]['name']) as String;
+String shortOf(WFData d, String oid) => (((d.offices[oid] as Map?)?['short'] ?? (d.offices[oid] as Map?)?['name'] ?? oid) as String);
 
 class _ProcCard extends StatelessWidget {
   const _ProcCard(this.id, this.pr); final String id; final Map pr;
   @override
   Widget build(BuildContext context) {
     final s = context.wf, d = s.data, done = (s.procDone[id] ?? []).length, n = (pr['steps'] as List).length, stops = procStops(pr);
-    final sub = pr['order'] != null ? 'Start online, then ${(pr['order'] as List).skip(1).map((o) => o[0]).join(' → ')}.' : '${stops.length} buildings: ${stops.map((x) => d.places[x.place]['name']).join(' → ')}.';
+    final sub = pr['order'] != null ? 'Start online, then ${(pr['order'] as List).skip(1).map((o) => o[0]).join(' → ')}.' : '${stops.length} buildings: ${stops.map((x) => (d.places[x.place] as Map?)?['name'] ?? x.place).join(' → ')}.';
     return CardBox(pad: const EdgeInsets.fromLTRB(16, 14, 14, 14), shadow: true, onTap: () => context.push('/directory/process/$id'), child: Row(children: [
       Container(width: 40, height: 40, decoration: BoxDecoration(color: C.blueSoft, borderRadius: BorderRadius.circular(12)), child: const Icon(Ic.list, color: C.navy2)), const SizedBox(width: 14),
       Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(pr['title'] as String, style: T.h3), const SizedBox(height: 3), Text(sub, style: T.small), const SizedBox(height: 6),
@@ -91,15 +100,23 @@ class _ProcCard extends StatelessWidget {
       const Icon(Ic.chev, color: C.navy2)]));
   }
 }
-/// Official WVSU links: the app has no browser plugin, so the link is copied for the student to open.
+/// Official WVSU links and calls open externally. If the device cannot open them, the link or number is copied instead.
 Future<void> openUrl(BuildContext context, String url) async {
   final s = context.wf;
   if (s.demo) {
     s.showToast('External links and calls are available in Live Mode.');
     return;
   }
+  final uri = Uri.tryParse(url);
+  var opened = false;
+  try {
+    opened = uri != null && await launchUrl(uri, mode: LaunchMode.externalApplication);
+  } catch (_) {
+    opened = false;
+  }
+  if (opened) return;
   await Clipboard.setData(ClipboardData(text: url.replaceFirst('tel:', '')));
-  s.showToast(url.startsWith('tel:') ? 'Number copied: **${url.substring(4)}**' : 'Link copied. Paste it in your browser.');
+  s.showToast(url.startsWith('tel:') ? 'Couldn’t open the dialer. Number copied: **${url.substring(4)}**' : 'Couldn’t open the link. Copied instead, so paste it in your browser.');
 }
 
 typedef _OfficeService = ({
@@ -354,10 +371,11 @@ class _DirState extends State<DirectoryScreen> {
       content.add(_LiveGuidesScope(builder: (context, liveGuides) {
         bool matchesOffice(String oid, Map o) {
           if (q.isEmpty) return true;
+          final place = d.places[o['place']] as Map?;
           if ([
             o['name'],
-            d.places[o['place']]['name'],
-            ...(d.places[o['place']]['aka'] as List? ?? []),
+            place?['name'],
+            ...(place?['aka'] as List? ?? []),
             ...(o['keywords'] as List? ?? []),
           ].join(' ').toLowerCase().contains(q)) {
             return true;
@@ -383,7 +401,8 @@ class _DirState extends State<DirectoryScreen> {
             if (hits.isEmpty) noResults('office'),
             for (final entry in byPlace.entries)
               Builder(builder: (_) {
-                final pid = entry.key, list = entry.value, pl = d.places[pid];
+                final pid = entry.key, list = entry.value, pl = d.places[pid] as Map?;
+                if (pl == null) return const SizedBox.shrink();
                 final fl = list.map((e) => e.value['floor']).whereType<int>().toSet().toList()..sort();
                 return Padding(
                   padding: const EdgeInsets.only(bottom: 16),
@@ -432,7 +451,7 @@ class _DirState extends State<DirectoryScreen> {
                   for (final e in procHits)
                     Row2(
                       title: e.value['title'] as String,
-                      sub: '${d.offices[e.value['office']]['name']} · ${(e.value['steps'] as List).length} steps',
+                      sub: '${(d.offices[e.value['office']] as Map?)?['name'] ?? 'Campus office'} · ${(e.value['steps'] as List).length} steps',
                       to: '/directory/process/${e.key}',
                     ),
                   for (final g in liveProcHits)
@@ -529,7 +548,7 @@ class _DirState extends State<DirectoryScreen> {
     };
     final hasQuery = (tab == 'processes' && !s.demo ? (processSearch ?? raw) : tc.text).trim().isNotEmpty;
     final heroCard = Padding(
-      padding: EdgeInsets.fromLTRB(10, s.signed ? 10 : 6, 10, 0),
+      padding: EdgeInsets.fromLTRB(10, s.showAppTabs ? 10 : 6, 10, 0),
       child: DecoratedBox(
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(28),
@@ -565,7 +584,7 @@ class _DirState extends State<DirectoryScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  if (s.signed) ...[
+                  if (s.showAppTabs) ...[
                     Row(children: [
                       Expanded(
                         child: Align(
@@ -630,7 +649,9 @@ class _DirState extends State<DirectoryScreen> {
                     ),
                     child: TextField(
                       controller: tc,
-                      onChanged: tab == 'processes' && !s.demo ? (value) => setState(() => processSearch = value) : null,
+                      onChanged: (value) => setState(() {
+                        if (tab == 'processes' && !s.demo) processSearch = value;
+                      }),
                       textInputAction: TextInputAction.search,
                       onSubmitted: (v) => context.replace('/directory?tab=$tab&q=${enc(v)}'),
                       decoration: fieldDeco(
@@ -723,10 +744,10 @@ class _DirState extends State<DirectoryScreen> {
     return ColoredBox(
       color: C.home2,
       child: Screen(
-        tab: s.signed ? Tab4.directory : null,
+        tab: s.showAppTabs ? Tab4.directory : null,
         bg: C.home2,
         child: Column(children: [
-          if (!s.signed) const TopBar(title: 'Explore WVSU', backLabel: 'Welcome', back: '/login'),
+          if (!s.showAppTabs) const TopBar(title: 'Explore WVSU', backLabel: 'Welcome', back: '/login'),
           Expanded(
             child: Center(
               child: ConstrainedBox(
@@ -755,8 +776,12 @@ class OfficeScreen extends StatelessWidget {
   const OfficeScreen({super.key, required this.id}); final String id;
   @override
   Widget build(BuildContext context) {
-    final s = context.wf, d = s.data, o = d.offices[id] as Map, pl = d.places[o['place']] as Map, chain = o['reportsTo'] as List?;
-    return Screen(tab: s.signed ? Tab4.directory : null, child: Column(children: [TopBar(title: o['name'] as String, backLabel: 'Directory', back: '/directory'),
+    final s = context.wf, d = s.data, o = d.offices[id] as Map?, pl = o == null ? null : d.places[o['place']] as Map?;
+    if (o == null || pl == null) {
+      return const UnavailableScreen('University office', 'This office record is unavailable.', back: '/directory?tab=offices');
+    }
+    final chain = o['reportsTo'] as List?;
+    return Screen(tab: s.showAppTabs ? Tab4.directory : null, child: Column(children: [TopBar(title: o['name'] as String, backLabel: 'Directory', back: '/directory'),
       Expanded(child: ListView(padding: const EdgeInsets.fromLTRB(20, 14, 20, 110), children: [
         if (pl['photo'] != null) ...[ClipRRect(borderRadius: BorderRadius.circular(20), child: Stack(children: [Image.asset(asset(pl['photo']['src'] as String), height: 170, width: double.infinity, fit: BoxFit.cover),
           Positioned(left: 10, bottom: 10, child: Container(padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4), decoration: BoxDecoration(color: const Color(0xCC132D6B), borderRadius: BorderRadius.circular(10)), child: Text(pl['name'] as String, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 13))))])), const SizedBox(height: 20)],
@@ -836,11 +861,12 @@ class _ProcState extends State<ProcessScreen> {
   Widget build(BuildContext context) {
     final s = context.wf, d = s.data, id = widget.id, pr = s.processFor(id);
     if (pr == null) return const UnavailableScreen('University process', 'This process guide is unavailable.', back: '/directory?tab=processes');
-    final o = d.offices[pr['office']] as Map, steps = pr['steps'] as List;
+    final o = d.offices[pr['office']] as Map?, steps = pr['steps'] as List;
+    if (o == null) return const UnavailableScreen('University process', 'This process guide is unavailable.', back: '/directory?tab=processes');
     final done = s.procDone[id] ?? [], n = steps.length, stops = procStops(pr), next = nextOf(pr, done);
     void toggle(int k) => s.update(() { final a = s.procDone.putIfAbsent(id, () => []); a.contains(k) ? a.remove(k) : a.add(k); });
     final orderIc = {'ticket': Icons.confirmation_number_outlined, 'door': Icons.door_front_door_outlined, 'pay': Icons.payments_outlined};
-    return Screen(tab: s.signed ? Tab4.directory : null, child: Column(children: [TopBar(title: 'Process', backLabel: (o['short'] ?? o['name']) as String, back: '/directory/office/${pr['office']}'),
+    return Screen(tab: s.showAppTabs ? Tab4.directory : null, child: Column(children: [TopBar(title: 'Process', backLabel: (o['short'] ?? o['name']) as String, back: '/directory/office/${pr['office']}'),
       Expanded(child: ListView(padding: const EdgeInsets.fromLTRB(20, 0, 20, 110), children: [
         Text(pr['title'] as String, style: T.h1()), const SizedBox(height: 8),
         pr['order'] != null ? Row(children: [const Icon(Ic.pin, size: 18, color: C.goldDeep), const SizedBox(width: 6), Expanded(child: Text('${o['name']}, ${d.where(o)}', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: C.body)))]) : Text(pr['intro'] as String, style: T.body),

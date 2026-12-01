@@ -10,13 +10,16 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:wvsu_wayfinder/core/config.dart';
 import 'package:wvsu_wayfinder/core/mode.dart';
 import 'package:wvsu_wayfinder/data/faculty_repository.dart';
+import 'package:wvsu_wayfinder/data/processes_repository.dart';
 import 'package:wvsu_wayfinder/data/schedule.dart' show ClassSession;
 import 'package:wvsu_wayfinder/data/schedule_import.dart';
 import 'package:wvsu_wayfinder/screens/import_schedule_screen.dart';
 import 'package:wvsu_wayfinder/wf/app.dart';
 import 'package:wvsu_wayfinder/wf/core.dart';
+import 'package:wvsu_wayfinder/wf/faculty.dart';
 import 'package:wvsu_wayfinder/wf/live/student_timetable.dart';
 import 'package:wvsu_wayfinder/wf/map_catalog.dart';
+import 'package:wvsu_wayfinder/wf/processes.dart';
 import 'package:wvsu_wayfinder/wf/ui.dart';
 
 Future<WFData> open(WidgetTester t, String route, {Map? paths, FacultyRepository? faculty, AppMode mode = AppMode.demo}) async {
@@ -551,5 +554,154 @@ void main() {
     expect(t.takeException(), isNull);
     await t.pumpWidget(const SizedBox());
   });
+
+  testWidgets('Live opens Main Gate place details without crashing when plans is null', (t) async {
+    await open(t, '/map?q=Main%20Gate', mode: AppMode.live);
+    await t.tap(find.widgetWithText(Row2, 'Entrance (Main Gate)').first);
+    await t.pumpAndSettle();
+    expect(t.takeException(), isNull);
+    expect(find.text('Entrance (Main Gate)'), findsOneWidget);
+    expect(find.text('Choose a starting point'), findsOneWidget);
+    expect(find.text('View outline'), findsOneWidget);
+  });
+
+  testWidgets('unknown office, blueprint, and unmapped stop IDs fail safely without TypeError', (t) async {
+    await open(t, '/directory/office/unknown-office', mode: AppMode.live);
+    expect(t.takeException(), isNull);
+    expect(find.text('This office record is unavailable.'), findsOneWidget);
+
+    final router = GoRouter.of(t.element(find.text('This office record is unavailable.')));
+    router.go('/map/blueprint/unknown-building');
+    await t.pumpAndSettle();
+    expect(t.takeException(), isNull);
+    expect(find.text('Explore campus'), findsOneWidget);
+
+    final data = t.widget<WFApp>(find.byType(WFApp)).state.data;
+    data.wf['processes']['missing-shape'] = {
+      'title': 'Missing Shape Test',
+      'short': 'Test',
+      'office': 'registrar',
+      'steps': [
+        {'place': 'research-and-development-center', 'title': 'Visit', 'body': 'Check desk.'},
+      ],
+    };
+    router.go('/map/stops?pid=missing-shape');
+    await t.pumpAndSettle();
+    expect(t.takeException(), isNull);
+    expect(find.text('This process guide is unavailable.'), findsOneWidget);
+  });
+
+  testWidgets('TabsBar clears bottom inset at 1.5x font scale; RouteScreen and StopsScreen handle short screens and long pill names', (t) async {
+    final fitted = fitPoints([const Offset(10, 20), const Offset(200, 300)], const Size(300, 40), const EdgeInsets.all(60));
+    expect(fitted.k, greaterThan(0));
+    expect(fitted.k.isFinite, isTrue);
+    expect(fitted.o.isFinite, isTrue);
+
+    final data = await t.runAsync(WFData.load);
+    final state = WFState(data!, mode: AppMode.live);
+    await t.binding.setSurfaceSize(const Size(390, 844));
+    addTearDown(() => t.binding.setSurfaceSize(null));
+
+    await t.pumpWidget(MediaQuery(
+      data: const MediaQueryData(
+        size: Size(390, 844),
+        padding: EdgeInsets.only(bottom: 34),
+        textScaler: TextScaler.linear(1.5),
+      ),
+      child: WFApp(state: state, initial: '/home'),
+    ));
+    await t.pumpAndSettle();
+    expect(t.takeException(), isNull);
+    expect(t.getSize(find.byType(TabsBar)).height, greaterThan(78));
+
+    // Short/landscape RouteScreen (<= 325px height) with a long destination room label.
+    await t.binding.setSurfaceSize(const Size(560, 300));
+    await t.pumpWidget(WFApp(
+      key: UniqueKey(),
+      state: state,
+      initial: '/map/route?from=cict-building&to=quezon-hall&room=${Uri.encodeComponent('Very Long University Student Affairs and Cultural Conference Room')}',
+    ));
+    await t.pumpAndSettle();
+    expect(t.takeException(), isNull);
+
+    // Short/landscape StopsScreen (<= 520px height).
+    await t.binding.setSurfaceSize(const Size(560, 480));
+    GoRouter.of(t.element(find.text('Route preview'))).go('/map/stops?pid=activity');
+    await t.pumpAndSettle();
+    expect(t.takeException(), isNull);
+    expect(find.text('Buildings to walk to'), findsOneWidget);
+  });
+
+  testWidgets('BlueprintScreen keeps office param across sheets; LiveProcess and FacultyList reload on prop changes', (t) async {
+    final data = (await t.runAsync(WFData.load))!;
+    // Find a valid blueprint image path in the bundle and configure a 2-sheet building with an office.
+    final sampleBp = data.places.values
+        .map((p) => (p['blueprints'] as List? ?? const []))
+        .firstWhere((bps) => bps.isNotEmpty)
+        .first as Map;
+    final multiPlaceId = 'library';
+    final origBps = data.places[multiPlaceId]['blueprints'];
+    data.places[multiPlaceId]['blueprints'] = [
+      {'label': 'Sheet 1', 'src': sampleBp['src']},
+      {'label': 'Sheet 2', 'src': sampleBp['src']},
+    ];
+    addTearDown(() => data.places[multiPlaceId]['blueprints'] = origBps);
+    final officeEntry = data.offices.entries.firstWhere((e) => e.value['place'] == multiPlaceId, orElse: () => data.offices.entries.first);
+    final state = WFState(data, mode: AppMode.live);
+    await t.binding.setSurfaceSize(const Size(390, 844));
+    addTearDown(() => t.binding.setSurfaceSize(null));
+
+    await t.pumpWidget(WFApp(state: state, initial: '/map/blueprint/$multiPlaceId?office=${officeEntry.key}'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Sheet 2'));
+    await t.pumpAndSettle();
+    expect(find.textContaining(officeEntry.value['name'] as String), findsWidgets);
+
+    // _FacultyRequestState reloads when FacultyList.query changes on the same widget instance.
+    final facRepo = _QueryFacultyRepo();
+    final procRepo = _SwitchProcessRepo();
+    final svcState = WFState(data, mode: AppMode.live, facultyRepository: facRepo, processesRepository: procRepo);
+    await t.pumpWidget(WF(state: svcState, child: const MaterialApp(home: Scaffold(body: FacultyList(query: 'alpha')))));
+    await t.pumpAndSettle();
+    expect(find.text('Dr Alpha'), findsOneWidget);
+    await t.pumpWidget(WF(state: svcState, child: const MaterialApp(home: Scaffold(body: FacultyList(query: 'beta')))));
+    await t.pumpAndSettle();
+    expect(find.text('Dr Beta'), findsOneWidget);
+
+    // _LiveProcessScreenState reloads when widget.id changes.
+    await t.pumpWidget(WF(state: svcState, child: const MaterialApp(home: LiveProcessScreen(id: 'proc-a'))));
+    await t.pumpAndSettle();
+    expect(find.text('Guide Alpha'), findsOneWidget);
+    await t.pumpWidget(WF(state: svcState, child: const MaterialApp(home: LiveProcessScreen(id: 'proc-b'))));
+    await t.pumpAndSettle();
+    expect(find.text('Guide Beta'), findsOneWidget);
+  });
+}
+
+class _QueryFacultyRepo implements FacultyRepository {
+  @override
+  bool get isDemo => false;
+  @override
+  Future<Faculty?> get(String id) async => null;
+  @override
+  Future<List<Faculty>> search(String query) async => [
+    Faculty(recordId: query, fullName: query == 'beta' ? 'Dr Beta' : 'Dr Alpha'),
+  ];
+}
+
+class _SwitchProcessRepo implements ProcessesRepository {
+  @override
+  bool get isDemo => false;
+  @override
+  Future<ProcessGuide?> get(String id) async => ProcessGuide(
+    id: id,
+    name: id == 'proc-b' ? 'Guide Beta' : 'Guide Alpha',
+    steps: const [],
+    documents: const [],
+    notes: const [],
+    isDemo: false,
+  );
+  @override
+  Future<List<ProcessGuide>> list(String query) async => const [];
 }
 

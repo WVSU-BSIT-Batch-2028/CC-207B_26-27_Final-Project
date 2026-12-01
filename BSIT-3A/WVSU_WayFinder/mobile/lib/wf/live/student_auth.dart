@@ -41,7 +41,7 @@ class StudentAuth extends ChangeNotifier {
   Future<void> _accept(User? user) async {
     if (_disposed) return;
     email = campusEmail(user);
-    if (user?.appMetadata['provider'] == 'google' && email == null) {
+    if (user != null && email == null) {
       _showError('Sign in with your @wvsu.edu.ph Google account.');
       try {
         await client.auth.signOut(scope: SignOutScope.local);

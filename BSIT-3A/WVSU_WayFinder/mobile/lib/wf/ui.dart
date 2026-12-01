@@ -1,4 +1,5 @@
 // Shared WayFinder widgets. Sizes, radii and colours follow src/wf/app.css (the prototype stylesheet).
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart';
@@ -325,13 +326,39 @@ class BackPill extends StatelessWidget {
 }
 
 /// Notification bell and profile/settings ring shared across main tab headers.
-class HeaderUtilityActions extends StatelessWidget {
+class HeaderUtilityActions extends StatefulWidget {
   const HeaderUtilityActions({super.key, this.onHero = false});
   final bool onHero;
 
   @override
+  State<HeaderUtilityActions> createState() => _HeaderUtilityActionsState();
+}
+
+class _HeaderUtilityActionsState extends State<HeaderUtilityActions> {
+  Timer? _clock;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!context.wfr.demo) {
+      _clock ??= Timer.periodic(const Duration(seconds: 15), (_) {
+        if (mounted) setState(() {});
+      });
+    } else {
+      _clock?.cancel();
+      _clock = null;
+    }
+  }
+
+  @override
+  void dispose() {
+    _clock?.cancel();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final s = context.wf, demo = s.demo, me = s.profile;
+    final s = context.wf, demo = s.demo, me = s.profile, onHero = widget.onHero;
     return Row(mainAxisSize: MainAxisSize.min, children: [
       Stack(clipBehavior: Clip.none, children: [
         DecoratedBox(
@@ -490,30 +517,37 @@ class Screen extends StatelessWidget {
   const Screen({super.key, required this.child, this.tab, this.bg = C.cream, this.fab = true, this.overlay});
   final Widget child; final Tab4? tab; final Color bg; final bool fab; final List<Widget>? overlay;
   @override
-  Widget build(BuildContext context) => Scaffold(backgroundColor: bg, body: SafeArea(bottom: false, child: Stack(fit: StackFit.expand, children: [
-        Positioned.fill(bottom: tab != null ? 78 : 0, child: child),
-        if (tab != null) Positioned(left: 0, right: 0, bottom: 0, child: TabsBar(on: tab!)),
-        if (tab != null && tab != Tab4.map && fab) const Positioned(right: 16, bottom: 78 + 16, child: AskFab()),
-        ...?overlay,
-        const ToastHost(),
-      ])));
+  Widget build(BuildContext context) {
+    final barH = tab != null ? TabsBar.heightOf(context) : 0.0;
+    return Scaffold(backgroundColor: bg, body: SafeArea(bottom: false, child: Stack(fit: StackFit.expand, children: [
+      Positioned.fill(bottom: barH, child: child),
+      if (tab != null) Positioned(left: 0, right: 0, bottom: 0, child: TabsBar(on: tab!)),
+      if (tab != null && tab != Tab4.map && fab) Positioned(right: 16, bottom: barH + 16, child: const AskFab()),
+      ...?overlay,
+      const ToastHost(),
+    ])));
+  }
 }
 class TabsBar extends StatelessWidget {
   const TabsBar({super.key, required this.on});
   final Tab4 on;
   static int? _prev;
+  static double bottomInsetOf(BuildContext context) => math.max(12.0, MediaQuery.paddingOf(context).bottom);
+  static double heightOf(BuildContext context) =>
+      66.0 + (MediaQuery.textScalerOf(context).scale(12) - 12.0).clamp(0.0, 12.0) + bottomInsetOf(context);
   @override
   Widget build(BuildContext context) {
     final s = context.wf, idx = on.index, from = _prev ?? idx; _prev = idx;
+    final bottomPad = bottomInsetOf(context), h = heightOf(context);
     final tabs = [(Ic.home, 'Home', '/home'), (Ic.cal, 'Schedule', !s.demo || s.saved != null ? '/schedule' : '/scan'), (Ic.map, 'Map', '/map'), (Ic.bldg, 'Directory', '/directory')];
-    return Container(height: 78, decoration: const BoxDecoration(color: C.paper, border: Border(top: BorderSide(color: C.line))), padding: const EdgeInsets.only(bottom: 12),
+    return Container(height: h, decoration: const BoxDecoration(color: C.paper, border: Border(top: BorderSide(color: C.line))), padding: EdgeInsets.only(bottom: bottomPad),
       child: LayoutBuilder(builder: (_, c) { final w = c.maxWidth / 4;
         return Stack(children: [
           TweenAnimationBuilder<double>(tween: Tween(begin: from.toDouble(), end: idx.toDouble()), duration: const Duration(milliseconds: 500), curve: Curves.easeOutBack,
             builder: (_, v, __) => Positioned(left: v * w + (w - 40) / 2, top: 7, child: Container(width: 40, height: 40, decoration: const BoxDecoration(color: C.gold, shape: BoxShape.circle, boxShadow: [BoxShadow(color: Color(0x8CB87900), blurRadius: 14, offset: Offset(0, 6), spreadRadius: -4)])))),
           Row(children: [for (var i = 0; i < 4; i++) Expanded(child: Semantics(selected: i == idx, button: true, label: tabs[i].$2, child: InkWell(onTap: () => context.go(tabs[i].$3), child: Padding(padding: const EdgeInsets.only(top: 7), child: Column(children: [
             SizedBox(height: 40, child: Icon(tabs[i].$1, size: 24, color: i == idx ? C.navy : C.muted)),
-            Text(tabs[i].$2, style: TextStyle(fontFamily: T.ui, fontSize: 12, fontWeight: i == idx ? FontWeight.w800 : FontWeight.w600, color: i == idx ? C.navy : C.muted)),
+            Flexible(child: FittedBox(fit: BoxFit.scaleDown, child: Text(tabs[i].$2, maxLines: 1, softWrap: false, style: TextStyle(fontFamily: T.ui, fontSize: 12, fontWeight: i == idx ? FontWeight.w800 : FontWeight.w600, color: i == idx ? C.navy : C.muted)))),
           ])))))]),
         ]); }));
   }

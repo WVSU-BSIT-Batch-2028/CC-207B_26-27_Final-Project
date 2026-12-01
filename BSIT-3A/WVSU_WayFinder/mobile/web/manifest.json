@@ -1,6 +1,6 @@
 {
-    "name": "wvsu_wayfinder",
-    "short_name": "wvsu_wayfinder",
+    "name": "WVSU Wayfinder",
+    "short_name": "WVSU Wayfinder",
     "start_url": ".",
     "display": "standalone",
     "background_color": "#0175C2",

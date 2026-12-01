@@ -85,7 +85,10 @@ void main() {
     ));
     await tester.pumpWidget(WFApp(state: state, initial: '/directory?q=missing-office'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Ask WayFinder').first);
+    final askButton = find.text('Ask WayFinder').first;
+    await tester.ensureVisible(askButton);
+    await tester.pumpAndSettle();
+    await tester.tap(askButton);
     await tester.pumpAndSettle();
     final field = find.byType(TextField).hitTestable().last;
     await tester.enterText(field, 'Permit B');
@@ -367,7 +370,10 @@ void main() {
     expect(state.services.askGuide, isNull);
     await tester.pumpWidget(WFApp(state: state, initial: '/directory?q=missing-office'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Ask WayFinder').first);
+    final askButton = find.text('Ask WayFinder').first;
+    await tester.ensureVisible(askButton);
+    await tester.pumpAndSettle();
+    await tester.tap(askButton);
     await tester.pumpAndSettle();
     await tester.tap(find.text('Where is my Wednesday CIT 213 class?'));
     await tester.pumpAndSettle();

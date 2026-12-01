@@ -115,12 +115,21 @@ class ProgressStore {
   }
 
   Future<Set<int>> toggle(String processId, int position) async {
+    final done = await get(processId);
+    done.contains(position) ? done.remove(position) : done.add(position);
+    await setDone(processId, done);
+    return done;
+  }
+
+  Future<void> setDone(String processId, Iterable<int> positions) async {
     final p = await SharedPreferences.getInstance();
     final m = jsonDecode(p.getString(_key) ?? '{}') as Map<String, dynamic>;
-    final done = {...((m[processId] as List?) ?? []).cast<int>()};
-    done.contains(position) ? done.remove(position) : done.add(position);
-    m[processId] = (done.toList()..sort());
+    final sorted = positions.toSet().toList()..sort();
+    if (sorted.isEmpty) {
+      m.remove(processId);
+    } else {
+      m[processId] = sorted;
+    }
     await p.setString(_key, jsonEncode(m));
-    return done;
   }
 }

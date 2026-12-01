@@ -21,5 +21,6 @@ Note? sampleReminder(WFState state) {
     map: '/map/route?from=${reminder['from']}&to=$building&room=${enc(meeting.room)}',
     cls: '/class/${enc(subject.code)}/$index',
     room: meeting.room,
+    professor: meeting.professor,
   );
 }

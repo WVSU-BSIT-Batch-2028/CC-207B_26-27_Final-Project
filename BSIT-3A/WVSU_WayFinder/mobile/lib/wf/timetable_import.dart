@@ -51,7 +51,7 @@ class _LiveTimetableImportState extends State<LiveTimetableImport> {
           saveClasses: (classes, document) async {
             final account = state.timetable;
             if (account != null && account.userId == null) {
-              if (!await signInForTimetable(context, account) ||
+              if (!await signInForTimetable(context, account, auth: state.studentAuth) ||
                   !context.mounted) {
                 return null;
               }
@@ -64,6 +64,12 @@ class _LiveTimetableImportState extends State<LiveTimetableImport> {
                 code,
               ) !=
               null,
+          roomPlaceIdFor: (code) =>
+              resolveRoom(
+                    state.data.places[state.data.catalog.buildingFor(code)],
+                    code,
+                  )?['id']
+                  as String?,
         ),
       ),
     );

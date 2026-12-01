@@ -168,7 +168,7 @@ class _WayFinderAppState extends State<WayFinderApp> with WidgetsBindingObserver
         progress: ProgressStore(),
         location: widget.location,
         child: MaterialApp.router(
-          title: 'WVSU WayFinder',
+          title: 'WVSU Wayfinder',
           theme: buildTheme(),
           debugShowCheckedModeBanner: false,
           scaffoldMessengerKey: _messenger,

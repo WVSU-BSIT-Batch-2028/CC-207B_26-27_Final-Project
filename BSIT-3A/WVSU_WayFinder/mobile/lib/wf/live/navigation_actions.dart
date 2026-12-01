@@ -16,21 +16,26 @@ List<({NavigationAction action, String to})> navigationLinks(GuideNavigation nav
   final place = data.places[id] as Map;
   final rooms = place['rooms'] as Map?;
   final room = navigation.indoorKind == null ? null : rooms?[navigation.destination.id] as Map?;
-  if (navigation.indoorKind != null && room == null) return [];
-  final query = room == null ? '' : '&room=${enc(navigation.destination.id!)}';
+  if (navigation.indoorKind != null && room == null && navigation.buildingId == null) return [];
+  final floor = room?['planFloor'] ?? (room == null ? navigation.floor : null);
+  final hasFloorPlan = floor != null && place['plans']?['$floor'] != null;
+  final query = room != null
+      ? '&room=${enc(navigation.destination.id!)}'
+      : hasFloorPlan
+      ? '&floor=$floor'
+      : '';
   final origin = navigation.origin;
   final selectedId = selected?.kind == 'named' ? selected?.id : selected?.pt != null ? selected?.kind : null;
   final start = origin?.kind == CampusRefKind.selected ? selectedId :
     origin != null && origin.kind != CampusRefKind.current ? _appPlace(data, origin, navigation.originBuildingId) : null;
   final picker = '/map/start?for=${enc(id)}$query';
-  final floor = room?['planFloor'];
   final links = {
     NavigationAction.details: '/map/place/${enc(id)}?settled=1$query',
     NavigationAction.choose_start: picker,
     NavigationAction.change_start: picker,
     NavigationAction.current_location: picker,
     if (start != null) NavigationAction.directions: '/map/route?from=${enc(start)}&to=${enc(id)}$query',
-    if (floor != null && place['plans']?['$floor'] != null)
+    if (hasFloorPlan)
       NavigationAction.floor_plan: '/map/floor/${enc(id)}?floor=$floor$query',
   };
   return [

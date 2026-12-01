@@ -8,6 +8,7 @@ import '../data/schedule.dart' show ClassSession, newScheduleId;
 import 'core.dart';
 import 'live/timetable_account_dialog.dart';
 import 'map_catalog.dart';
+import 'onboarding.dart' show NotificationSettingsCard;
 import 'ui.dart';
 import 'unavailable.dart';
 
@@ -36,6 +37,8 @@ class _PushHostState extends State<PushHost> {
               const Row(children: [Text('WayFinder', style: TextStyle(fontFamily: T.ui, fontWeight: FontWeight.w700, fontSize: 12.5, color: C.ink)), Spacer(), Text('now', style: TextStyle(fontFamily: T.ui, fontSize: 12.5, color: C.muted))]),
               Text('${x.code} in 15 min', style: const TextStyle(fontFamily: T.ui, fontWeight: FontWeight.w700, fontSize: 15, color: C.ink)),
               rich('Moved to **${m.room}**, ${b?['name'] ?? ''}.', style: const TextStyle(fontFamily: T.ui, fontSize: 14, height: 1.35, color: C.body)),
+              if (m.professor?.trim().isNotEmpty == true)
+                Text('Your professor: ${m.professor!.trim()}', style: const TextStyle(fontFamily: T.ui, fontSize: 12.5, fontWeight: FontWeight.w600, color: C.navy2)),
               const SizedBox(height: 10),
               Row(children: [
                 Expanded(child: Btn('Show on map', icon: Ic.map, small: true, onTap: () => go('/map/route?from=${r['from']}&to=${s.data.catalog.buildingFor(m.room)}&room=${enc(r['room'] as String)}'))), const SizedBox(width: 8),
@@ -60,7 +63,7 @@ class _HomeState extends State<HomeScreen> {
       if (widget.first) { s.firstTime = true; s.saved = null; }
       if (!s.notified && s.saved != null) t = Timer(const Duration(milliseconds: 3500), () { if (mounted) s.sendReminder(); });
     } else {
-      t = Timer.periodic(const Duration(seconds: 30), (_) => setState(() {}));
+      t = Timer.periodic(const Duration(seconds: 30), (_) { if (mounted) setState(() {}); });
     }
   }
   @override void dispose() { t?.cancel(); suite.dispose(); super.dispose(); }
@@ -105,8 +108,10 @@ class _HomeState extends State<HomeScreen> {
     final dialValue = futureDay ? (dayDistance == 0 ? 7 : dayDistance) : inProgress ? minutesLeft : startsIn;
     final dialUnit = futureDay ? (dialValue == 1 ? 'day to start' : 'days to start')
         : inProgress ? 'min left' : 'min to start';
+    // A zero-length class would divide by zero, so its span is at least one minute.
+    final classSpan = inProgress ? (mins(featured.m.end) - mins(featured.m.start)).clamp(1, 1440) : 1;
     final dialFraction = futureDay ? (8 - dialValue) / 7
-        : inProgress ? 1 - minutesLeft / (mins(featured.m.end) - mins(featured.m.start))
+        : inProgress ? (1 - minutesLeft / classSpan).clamp(0.0, 1.0)
         : (1 - startsIn / 60).clamp(.06, 1.0);
     final b = featured == null ? null : d.places[d.catalog.buildingFor(featured.m.room)];
     final agenda = futureDay ? later : list;
@@ -121,7 +126,16 @@ class _HomeState extends State<HomeScreen> {
         Row(children: [Dial(value: dialValue, unit: dialUnit, frac: dialFraction), const SizedBox(width: 14), Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(featured.x.code, style: const TextStyle(fontFamily: T.display, fontWeight: FontWeight.w700, fontSize: 24, color: C.navy)), const SizedBox(height: 4),
           Text(featured.x.title, style: const TextStyle(fontFamily: T.ui, fontSize: 14.5, height: 1.3, color: C.body)), const SizedBox(height: 8),
-          Text('${d.day(featured.m.day)} · ${range(featured.m.start, featured.m.end)}', style: const TextStyle(fontFamily: T.ui, fontSize: 14, fontWeight: FontWeight.w700, color: C.blue))]))]),
+          Text('${d.day(featured.m.day)} · ${range(featured.m.start, featured.m.end)}', style: const TextStyle(fontFamily: T.ui, fontSize: 14, fontWeight: FontWeight.w700, color: C.blue)),
+          if (featured.m.professor?.trim().isNotEmpty == true) ...[
+            const SizedBox(height: 4),
+            Row(children: [
+              const Icon(Icons.person_outline, size: 15, color: C.muted),
+              const SizedBox(width: 4),
+              Expanded(child: Text('Your professor: ${featured.m.professor!.trim()}', maxLines: 1, overflow: TextOverflow.ellipsis, style: T.small)),
+            ]),
+          ],
+        ]))]),
         if (moved != null) ...[const SizedBox(height: 12), NoteBox(rich('Moved today from **${moved.from}** to **${moved.to}**', style: const TextStyle(fontFamily: T.ui, fontSize: 14, color: Color(0xFF5C3A00))), kind: NK.warn, icon: Ic.alert)],
         const SizedBox(height: 14),
         Container(padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10), decoration: BoxDecoration(borderRadius: BorderRadius.circular(16), gradient: const LinearGradient(colors: [C.goldSoft, Color(0xFFFFF6E2)]), border: Border.all(color: C.goldLine)),
@@ -259,7 +273,15 @@ class _Today extends StatelessWidget {
           child: Row(children: [
             SizedBox(width: 62, child: Text(it.m.start, style: TextStyle(fontFamily: T.ui, fontSize: 13, fontWeight: FontWeight.w700, color: isNext ? C.warn : C.muted))),
             dot,
-            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [code, Text(it.x.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: T.small)])),
+            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              code,
+              Text(
+                it.m.professor?.trim().isNotEmpty == true ? '${it.x.title} · Prof: ${it.m.professor!.trim()}' : it.x.title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: T.small,
+              ),
+            ])),
             ConstrainedBox(constraints: const BoxConstraints(maxWidth: 84), child: Text(it.m.room.isEmpty ? 'TBA' : it.m.room, textAlign: TextAlign.end, maxLines: 2, overflow: TextOverflow.ellipsis, style: T.room(22))),
           ]),
         ),
@@ -352,20 +374,22 @@ class _ReadingState extends State<ReadingScreen> with SingleTickerProviderStateM
 /* ---------- 09–11 review ---------- */
 class ReviewScreen extends StatefulWidget { const ReviewScreen({super.key}); @override State<ReviewScreen> createState() => _ReviewState(); }
 class _ReviewState extends State<ReviewScreen> {
-  String? editKey; final room = TextEditingController(), start = TextEditingController(), end = TextEditingController();
+  String? editKey, editError; final room = TextEditingController(), start = TextEditingController(), end = TextEditingController();
+  @override
+  void dispose() { room.dispose(); start.dispose(); end.dispose(); super.dispose(); }
   @override
   Widget build(BuildContext context) {
     final s = context.wf, D = s.draftOf(), total = D.fold<int>(0, (a, x) => a + x.m.length), allOpen = s.openSubj.length == D.length;
     return Screen(child: Column(children: [const TopBar(title: 'Check your classes', backLabel: 'Retake', back: '/scan'),
       Expanded(child: ListView(padding: const EdgeInsets.fromLTRB(20, 0, 20, 20), children: [
-        Text('7 subjects, $total meetings', style: T.h1()), const SizedBox(height: 8),
+        Text('${D.length} ${D.length == 1 ? 'subject' : 'subjects'}, $total meetings', style: T.h1()), const SizedBox(height: 8),
         Row(children: [const Expanded(child: Text('Open a subject to check its days, times and rooms.', style: T.small)), LinkBtn(allOpen ? 'Collapse all' : 'Show all $total', onTap: () => s.update(() => s.openSubj = allOpen ? [] : [for (var i = 0; i < D.length; i++) i]))]),
         for (var si = 0; si < D.length; si++) _subj(context, D, si),
       ])),
       Container(padding: const EdgeInsets.fromLTRB(20, 12, 20, 10), decoration: const BoxDecoration(color: C.cream, border: Border(top: BorderSide(color: C.line))), child: Column(children: [
         Btn('Save schedule', icon: Ic.check, wide: true, onTap: () { s.update(() { s.saved = s.draft ?? s.copySchedule(); s.draft = null; s.lastEdit = null; s.firstTime = false; }); context.go('/schedule?view=week&day=1&saved=1'); }),
-        Row(mainAxisAlignment: MainAxisAlignment.center, children: [const LinkBtn('Retake photo', to: '/scan'), const Text('·', style: TextStyle(color: C.line2)),
-          LinkBtn('Cancel', onTap: () { final had = s.saved != null; s.update(() { s.draft = null; s.lastEdit = null; s.toast = 'Scan cancelled. Your schedule didn’t change.'; }); context.go(had ? '/schedule' : '/home'); })]),
+        FittedBox(child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [const LinkBtn('Retake photo', to: '/scan'), const Text('·', style: TextStyle(color: C.line2)),
+          LinkBtn('Cancel', onTap: () { final had = s.saved != null; s.update(() { s.draft = null; s.lastEdit = null; s.toast = 'Scan cancelled. Your schedule didn’t change.'; }); context.go(had ? '/schedule' : '/home'); })])),
       ])),
     ]));
   }
@@ -390,16 +414,29 @@ class _ReviewState extends State<ReviewScreen> {
         const Text('Room', style: T.label), const SizedBox(height: 6), TextField(controller: room, autofocus: true, decoration: fieldDeco('')), const SizedBox(height: 12),
         Row(children: [Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [const Text('Starts', style: T.label), const SizedBox(height: 6), TextField(controller: start, decoration: fieldDeco(''))])), const SizedBox(width: 10),
           Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [const Text('Ends', style: T.label), const SizedBox(height: 6), TextField(controller: end, decoration: fieldDeco(''))]))]),
+        if (editError != null) ...[const SizedBox(height: 12), NoteBox(Text(editError!), kind: NK.warn)],
         const SizedBox(height: 12),
-        Row(children: [Expanded(child: Btn('Cancel', kind: BK.outline, small: true, onTap: () => setState(() => editKey = null))), const SizedBox(width: 10),
-          Expanded(child: Btn('Save meeting', small: true, onTap: () { s.update(() { final prev = m.copy(); final D = s.draftOf(); D[si].m[mi] = Meeting(prev.day, start.text.trim().isEmpty ? prev.start : start.text.trim(), end.text.trim().isEmpty ? prev.end : end.text.trim(), room.text.trim().isEmpty ? prev.room : room.text.trim());
-            s.lastEdit = (key: key, prev: prev, label: '${x.code} $day'); }); setState(() => editKey = null); }))]),
+        Row(children: [Expanded(child: Btn('Cancel', kind: BK.outline, small: true, onTap: () => setState(() { editKey = null; editError = null; }))), const SizedBox(width: 10),
+          Expanded(child: Btn('Save meeting', small: true, onTap: () {
+            final prev = m.copy();
+            final nextStart = start.text.trim().isEmpty ? prev.start : start.text.trim();
+            final nextEnd = end.text.trim().isEmpty ? prev.end : end.text.trim();
+            // Only validated times are stored; an unparsed time would throw later in mins().
+            final from = tryParseClassMinutes(nextStart), to = tryParseClassMinutes(nextEnd);
+            if (from == null || to == null || to <= from) {
+              setState(() => editError = 'Use times like 7:00 AM, with the end after the start.');
+              return;
+            }
+            s.update(() { final D = s.draftOf(); D[si].m[mi] = Meeting(prev.day, nextStart, nextEnd, room.text.trim().isEmpty ? prev.room : room.text.trim());
+              s.lastEdit = (key: key, prev: prev, label: '${x.code} $day'); });
+            setState(() { editKey = null; editError = null; });
+          }))]),
       ]));
     }
     return Column(children: [
       Container(margin: const EdgeInsets.only(top: 8), padding: const EdgeInsets.fromLTRB(14, 10, 4, 10), decoration: cardDeco(color: edited ? C.goldSoft : C.cream, border: edited ? C.goldLine : C.line, r: 14),
         child: Row(children: [Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(day, style: T.h3.copyWith(fontSize: 15)), Text(range(m.start, m.end), style: T.small)])), Text(m.room, style: T.room(22)),
-          IconBtn(Ic.edit, label: 'Edit ${x.code} $day', onTap: () => setState(() { editKey = key; room.text = m.room; start.text = m.start; end.text = m.end; }))])),
+          IconBtn(Ic.edit, label: 'Edit ${x.code} $day', onTap: () => setState(() { editKey = key; editError = null; room.text = m.room; start.text = m.start; end.text = m.end; }))])),
       if (edited) Padding(padding: const EdgeInsets.only(top: 8), child: NoteBox(Text('Updated ${s.lastEdit!.label}.'), kind: NK.ok, icon: Ic.check,
           trailing: LinkBtn('Undo', icon: Ic.undo, onTap: () => s.update(() { s.draftOf()[si].m[mi] = s.lastEdit!.prev; s.lastEdit = null; })))),
     ]);
@@ -409,12 +446,12 @@ class _ReviewState extends State<ReviewScreen> {
 /* ---------- 33 add a class by hand ---------- */
 class ManualScreen extends StatefulWidget { const ManualScreen({super.key}); @override State<ManualScreen> createState() => _ManualState(); }
 class _ManualState extends State<ManualScreen> {
-  int d0 = 3; final subject = TextEditingController(), start = TextEditingController(), end = TextEditingController(), room = TextEditingController();
+  int d0 = 3; final subject = TextEditingController(), start = TextEditingController(), end = TextEditingController(), room = TextEditingController(), professor = TextEditingController();
   String? error;
   bool saving = false;
   @override
   void dispose() {
-    for (final controller in [subject, start, end, room]) { controller.dispose(); }
+    for (final controller in [subject, start, end, room, professor]) { controller.dispose(); }
     super.dispose();
   }
   @override
@@ -429,12 +466,14 @@ class _ManualState extends State<ManualScreen> {
         Seg([for (var k = 1; k <= 7; k++) s.data.day(k).substring(0, 3)], selected: d0 - 1, onTap: (i) => setState(() => d0 = i + 1)), const SizedBox(height: 16),
         Row(children: [Expanded(child: f('Starts', start, '7:00 AM')), const SizedBox(width: 10), Expanded(child: f('Ends', end, '10:00 AM'))]), const SizedBox(height: 16),
         f('Room', room, 'e.g. ICT 306'), const SizedBox(height: 16),
+        f('Professor (optional)', professor, 'e.g. Prof. Ana Reyes'), const SizedBox(height: 16),
         if (error != null) NoteBox(Text(error!), kind: NK.warn),
         Btn(saving ? 'Saving…' : 'Save class', wide: true, onTap: () async {
           if (saving) return;
-          final subj = subject.text.trim(), r = room.text.trim(), begins = start.text.trim().toUpperCase(), ends = end.text.trim().toUpperCase();
+          final subj = subject.text.trim(), r = room.text.trim(), begins = start.text.trim().toUpperCase(), ends = end.text.trim().toUpperCase(), prof = professor.text.trim();
           final time = RegExp(r'^(?:[1-9]|1[0-2])(?::[0-5]\d)? [AP]M$');
-          if (!s.demo && (subj.isEmpty || r.isEmpty || !time.hasMatch(begins) || !time.hasMatch(ends) || mins(ends) <= mins(begins))) {
+          // Demo validates too: an unparsed time would otherwise reach mins() and throw.
+          if (subj.isEmpty || r.isEmpty || !time.hasMatch(begins) || !time.hasMatch(ends) || mins(ends) <= mins(begins)) {
             setState(() => error = 'Enter a subject and room, and use times like 7:00 AM with the end after the start.');
             return;
           }
@@ -445,7 +484,7 @@ class _ManualState extends State<ManualScreen> {
               error = null;
             });
             try {
-              if (account.userId == null && !await signInForTimetable(context, account)) return;
+              if (account.userId == null && !await signInForTimetable(context, account, auth: s.studentAuth)) return;
               if (!mounted) return;
               String clock(String value) {
                 final minutes = mins(value);
@@ -454,6 +493,7 @@ class _ManualState extends State<ManualScreen> {
               await s.importScheduleClasses([ClassSession(
                 id: newScheduleId(), subject: subj, weekday: d0,
                 start: clock(begins), end: clock(ends), roomCodeRaw: r,
+                professor: prof.isEmpty ? null : prof,
               )]);
               if (context.mounted) context.go('/schedule?view=week&day=$d0');
             } catch (_) {
@@ -468,10 +508,11 @@ class _ManualState extends State<ManualScreen> {
             if (s.demo) s.signed = true;
             if (subj.isNotEmpty && r.isNotEmpty) {
               final parts = subj.split(RegExp(r'\s+(?=[A-Z][a-z])'));
-              final meeting = Meeting(d0, begins.isEmpty ? '7:00 AM' : begins, ends.isEmpty ? '8:00 AM' : ends, r);
+              final meeting = Meeting(d0, begins.isEmpty ? '7:00 AM' : begins, ends.isEmpty ? '8:00 AM' : ends, r, professor: prof.isEmpty ? null : prof);
               final existing = s.demo ? null : s.saved!.where((x) => x.code == parts.first).firstOrNull;
               if (existing != null) {
                 existing.m.add(meeting);
+                sortSubjectMeetings(existing.m);
               } else {
                 s.saved!.add(Subject(parts.first, parts.length > 1 ? parts.skip(1).join(' ') : subj, null, [meeting]));
               }
@@ -501,12 +542,30 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
   @override
   void initState() {
     super.initState();
-    if (!context.wfr.demo) _clock = Timer.periodic(const Duration(seconds: 30), (_) { if (mounted) setState(() {}); });
+    final state = context.wfr;
+    if (state.demo) state.saved ??= state.copySchedule();
+    _syncRoutePrefs(state);
+    if (!state.demo) _clock = Timer.periodic(const Duration(seconds: 30), (_) { if (mounted) setState(() {}); });
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      final state = context.wfr;
-      if (state.timetable?.userId != null) state.refreshSchedule();
+      final current = context.wfr;
+      if (current.timetable?.userId != null) current.refreshSchedule();
     });
+  }
+  @override
+  void didUpdateWidget(covariant ScheduleScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.view != oldWidget.view || widget.day != oldWidget.day) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _syncRoutePrefs(context.wfr);
+      });
+    }
+  }
+  void _syncRoutePrefs(WFState state) {
+    final week = (widget.view ?? state.view) == 'week';
+    final selectedDay = (widget.day ?? state.weekDay).clamp(1, 7);
+    state.view = week ? 'week' : 'today';
+    state.weekDay = selectedDay;
   }
   @override
   void dispose() { _clock?.cancel(); super.dispose(); }
@@ -514,13 +573,10 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
   Widget build(BuildContext context) {
     final state = context.wf;
     final data = state.data;
-    if (state.demo) state.saved ??= state.copySchedule();
     final week = (widget.view ?? state.view) == 'week';
     final selectedDay = (widget.day ?? state.weekDay).clamp(1, 7);
-    state.view = week ? 'week' : 'today';
-    state.weekDay = selectedDay;
     final showDay = week ? selectedDay : state.todayDay;
-    final schedule = state.saved ?? <Subject>[];
+    final schedule = state.saved ?? (state.demo ? state.copySchedule() : <Subject>[]);
     final items = state.upcoming(day: showDay);
     final total = schedule.fold<int>(0, (count, subject) => count + subject.m.length);
     final account = state.timetable;
@@ -653,7 +709,7 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
                     leading: Container(width: 36, height: 36, decoration: BoxDecoration(color: C.blueSoft, borderRadius: BorderRadius.circular(10)),
                       child: const Icon(Icons.tune, color: C.navy2, size: 18)),
                     title: const Text('Manage timetable', style: T.h3),
-                    subtitle: Text(total > 0 ? 'Add, replace or enter classes' : 'Sync your account schedule', style: T.small),
+                    subtitle: Text(total > 0 ? 'Add, edit, replace or delete classes' : 'Sync your account schedule', style: T.small),
                     shape: const Border(),
                     collapsedShape: const Border(),
                     childrenPadding: const EdgeInsets.fromLTRB(16, 4, 16, 14),
@@ -667,7 +723,7 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
                       ],
                       if (account != null && account.userId == null)
                         TextButton(
-                          onPressed: () => signInForTimetable(context, account),
+                          onPressed: () => signInForTimetable(context, account, auth: state.studentAuth),
                           child: const Text('Sign in to sync your classes'),
                         ),
                     ],
@@ -756,6 +812,8 @@ class _Rail extends StatelessWidget {
         return Positioned(left: 52, right: 0, top: y(a), height: (b - a) * k - 6, child: Container(alignment: Alignment.center, decoration: BoxDecoration(color: const Color(0x1FD5C8AE), borderRadius: BorderRadius.circular(14), border: Border.all(color: C.line, width: 1.5)),
           child: Container(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2), decoration: BoxDecoration(color: C.cream, borderRadius: BorderRadius.circular(8)), child: Text('Free for ${g >= 60 ? '${g ~/ 60} h${g % 60 > 0 ? ' ${g % 60} min' : ''}' : '$g min'}', style: const TextStyle(fontFamily: T.ui, fontSize: 12.5, fontWeight: FontWeight.w700, color: C.muted))))); }),
       for (final it in items) Builder(builder: (_) { final a = mins(it.m.start), b = mins(it.m.end), isNext = it == next, past = isToday && b <= now, onNow = isToday && a <= now && b > now, mv = s.movedNote(it.x.code, it.mi);
+        final prof = it.m.professor?.trim();
+        final hasProf = prof != null && prof.isNotEmpty;
         return Positioned(left: 52 + lanes[it]! * (size.maxWidth - 52) / laneCount, width: (size.maxWidth - 52) / laneCount - (laneCount > 1 ? 4 : 0), top: y(a), height: ((b - a) * k - 6).clamp(28.0, double.infinity), child: Opacity(opacity: past ? .55 : 1, child: MouseRegion(cursor: SystemMouseCursors.click, child: Container(
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(16),
@@ -764,32 +822,50 @@ class _Rail extends StatelessWidget {
                 : const [BoxShadow(color: Color(0x0D132D6B), blurRadius: 10, offset: Offset(0, 4))],
           ),
           child: Material(borderRadius: BorderRadius.circular(16), clipBehavior: Clip.antiAlias, color: isNext ? C.goldSoft : onNow ? C.blueSoft : Colors.white,
-            child: InkWell(onTap: () => context.push('/class/${enc(it.x.code)}/${it.mi}'), child: Container(padding: EdgeInsets.symmetric(horizontal: laneCount > 1 ? 6 : 12, vertical: b - a < 45 ? 2 : 10), decoration: BoxDecoration(borderRadius: BorderRadius.circular(16), border: Border.all(color: isNext ? C.gold : onNow ? C.blue : const Color(0x14132D6B), width: isNext || onNow ? 1.5 : 1)),
+            child: InkWell(onTap: () => context.push('/class/${enc(it.x.code)}/${it.mi}'), child: Container(padding: EdgeInsets.symmetric(horizontal: laneCount > 1 ? 6 : 12, vertical: b - a < 45 ? 2 : (hasProf && b - a < 68 ? 4 : 10)), decoration: BoxDecoration(borderRadius: BorderRadius.circular(16), border: Border.all(color: isNext ? C.gold : onNow ? C.blue : const Color(0x14132D6B), width: isNext || onNow ? 1.5 : 1)),
               child: LayoutBuilder(builder: (context, constraints) {
-                final compact = constraints.maxHeight < 66 * MediaQuery.textScalerOf(context).scale(1);
+                final scale = MediaQuery.textScalerOf(context).scale(1);
+                final compact = constraints.maxHeight < 66 * scale;
                 final narrow = constraints.maxWidth < 140;
                 final code = '${it.x.code}${isNext ? ' · next' : onNow ? ' · now' : ''}';
                 final room = it.m.room.isEmpty ? 'TBA' : it.m.room;
-                return Semantics(button: true, label: '$code, ${it.x.title}, $room, ${range(it.m.start, it.m.end)}', child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: compact ? MainAxisAlignment.center : MainAxisAlignment.start, children: [
-                  if (compact)
+                return Semantics(button: true, label: '$code, ${it.x.title}, $room, ${range(it.m.start, it.m.end)}${hasProf ? ', Your professor: $prof' : ''}', child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: compact ? MainAxisAlignment.center : MainAxisAlignment.start, children: [
+                  if (compact) ...[
                     Row(children: [
                       if (!narrow) ...[Text(code, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontFamily: T.ui, fontWeight: FontWeight.w700, fontSize: 12.5, color: C.ink)), const SizedBox(width: 6)],
                       Expanded(child: Text(it.x.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontFamily: T.ui, fontWeight: narrow ? FontWeight.w700 : FontWeight.w500, fontSize: 12.5, color: narrow ? C.ink : C.body))),
                       const SizedBox(width: 6),
                       ConstrainedBox(constraints: BoxConstraints(maxWidth: constraints.maxWidth * .38), child: Text(room, maxLines: 1, overflow: TextOverflow.ellipsis, textAlign: TextAlign.right, style: T.room(narrow ? 14 : 16))),
-                    ])
-                  else if (narrow) ...[
+                    ]),
+                    if (!narrow && hasProf && constraints.maxHeight >= 38 * scale) ...[
+                      const SizedBox(height: 1),
+                      Flexible(child: Row(children: [
+                        const Icon(Icons.person_outline, size: 12, color: C.muted),
+                        const SizedBox(width: 3),
+                        Expanded(child: Text('Your professor: $prof', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontFamily: T.ui, fontSize: 11.5, fontWeight: FontWeight.w600, color: C.muted))),
+                      ])),
+                    ],
+                  ] else if (narrow) ...[
                     Text(code, maxLines: 1, overflow: TextOverflow.ellipsis, style: T.h3),
                     Text(room, maxLines: 1, overflow: TextOverflow.ellipsis, style: T.room(18)),
                     Flexible(child: Text(it.x.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontFamily: T.ui, fontSize: 12.5, color: C.body))),
+                    if (hasProf) Flexible(child: Text('Prof: $prof', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontFamily: T.ui, fontSize: 11, fontWeight: FontWeight.w600, color: C.muted))),
                   ] else Row(children: [Expanded(child: Text(code, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontFamily: T.ui, fontWeight: FontWeight.w700, fontSize: 15.5, color: C.ink))),
                     const SizedBox(width: 6), ConstrainedBox(constraints: BoxConstraints(maxWidth: constraints.maxWidth * .43), child: Text(room, maxLines: 1, overflow: TextOverflow.ellipsis, textAlign: TextAlign.right, style: T.room(22)))]),
                   if (!compact && !narrow) ...[
                     if (mv != null) Text('Moved from ${mv.from} today', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: C.warn)),
                     const SizedBox(height: 3),
-                    Flexible(child: Text(it.x.title, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontFamily: T.ui, fontSize: 13.5, height: 1.3, color: C.body))),
+                    Flexible(child: Text(it.x.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontFamily: T.ui, fontSize: 13.5, height: 1.3, color: C.body))),
                     const SizedBox(height: 6),
-                    Text(range(it.m.start, it.m.end), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontFamily: T.ui, fontSize: 13, fontWeight: FontWeight.w700, color: isNext ? C.warn : C.blue)),
+                    Row(children: [
+                      Text(range(it.m.start, it.m.end), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontFamily: T.ui, fontSize: 13, fontWeight: FontWeight.w700, color: isNext ? C.warn : C.blue)),
+                      if (hasProf) ...[
+                        const SizedBox(width: 8),
+                        const Icon(Icons.person_outline, size: 13, color: C.muted),
+                        const SizedBox(width: 3),
+                        Expanded(child: Text('Your professor: $prof', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontFamily: T.ui, fontSize: 12, fontWeight: FontWeight.w600, color: C.muted))),
+                      ],
+                    ]),
                   ],
                 ]));
               })))))))); }),
@@ -809,60 +885,112 @@ class ClassScreen extends StatelessWidget {
     final m = x?.m.elementAtOrNull(mi) ?? (s.demo ? x?.m.firstOrNull : null);
     if (x == null || m == null) return const UnavailableScreen('Class details', 'This class meeting is not in your saved schedule.', back: '/schedule');
     final bid = d.catalog.buildingFor(m.room), b = d.places[bid], mv = s.movedNote(x.code, mi);
-    Widget tile(String l, Widget v) => Expanded(child: TweenAnimationBuilder<Color?>(key: ValueKey('$mi$l'), tween: ColorTween(begin: flash ? C.goldSoft : Colors.white, end: Colors.white), duration: const Duration(milliseconds: 900),
-        builder: (_, c, child) => Container(padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14), decoration: BoxDecoration(color: c, borderRadius: BorderRadius.circular(18), border: Border.all(color: C.line)), child: child),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(l, style: T.label), const SizedBox(height: 6), v])));
+    Future<void> openEditDetails() async {
+      final edited = await showDialog<bool>(
+        context: context,
+        builder: (_) => _ClassDetailsDialog(state: s, subject: x, index: mi),
+      );
+      if (edited == true && context.mounted) context.go('/schedule');
+    }
+    Future<void> openDeleteClass() async {
+      final deleted = await showDialog<bool>(
+        context: context,
+        builder: (_) => _DeleteClassDialog(state: s, subject: x, index: mi),
+      );
+      if (deleted == true && context.mounted) {
+        s.showToast('Class deleted');
+        context.go('/schedule');
+      }
+    }
+    Widget tile(String l, Widget v, {VoidCallback? onTap}) => Expanded(
+      child: Material(
+        color: Colors.transparent,
+        borderRadius: BorderRadius.circular(18),
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(18),
+          child: TweenAnimationBuilder<Color?>(
+            key: ValueKey('$mi$l'),
+            tween: ColorTween(begin: flash ? C.goldSoft : Colors.white, end: Colors.white),
+            duration: const Duration(milliseconds: 900),
+            builder: (_, c, child) => Container(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+              decoration: BoxDecoration(color: c, borderRadius: BorderRadius.circular(18), border: Border.all(color: C.line)),
+              child: child,
+            ),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Row(children: [
+                Text(l, style: T.label),
+                if (onTap != null) ...[const Spacer(), const Icon(Icons.edit_outlined, size: 14, color: C.navy2)],
+              ]),
+              const SizedBox(height: 6),
+              v,
+            ]),
+          ),
+        ),
+      ),
+    );
     return Screen(tab: Tab4.schedule, child: Column(children: [TopBar(title: x.code, backLabel: fromAnswer ? 'Answer' : 'Schedule', back: '/schedule'),
       Expanded(child: ListView(padding: const EdgeInsets.fromLTRB(20, 0, 20, 110), children: [
         Text(x.title, style: T.h1()), const SizedBox(height: 8), Text('${x.code} · ${x.m.length} meetings a week', style: T.small), const SizedBox(height: 16),
         Seg([for (final q in x.m) d.day(q.day)], selected: mi, onTap: (i) => context.replace('/class/${enc(x.code)}/$i?flash=1')), const SizedBox(height: 16),
-        Row(children: [tile('TIME', Text(range(m.start, m.end), style: T.h2)), const SizedBox(width: 10), tile('ROOM', Text(m.room.isEmpty ? 'TBA' : m.room, style: T.room()))]),
-        if (!s.demo) ...[
-          const SizedBox(height: 14),
-          MouseRegion(
-            cursor: SystemMouseCursors.click,
-            child: CardBox(
-              shadow: true,
-              pad: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-              onTap: () async {
-                final edited = await showDialog<bool>(
-                  context: context,
-                  builder: (_) => _ClassDetailsDialog(state: s, subject: x, index: mi),
-                );
-                if (edited == true && context.mounted) context.go('/schedule');
-              },
-              child: Row(children: [
-                Container(width: 40, height: 40, decoration: BoxDecoration(color: C.blueSoft, borderRadius: BorderRadius.circular(12)), child: const Icon(Icons.edit_outlined, color: C.navy2, size: 20)),
-                const SizedBox(width: 12),
-                const Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text('Edit class details', style: T.h3),
-                  Text('Description and classroom code', style: T.small),
-                ])),
-                const Icon(Ic.chev, color: C.navy2),
-              ]),
-            ),
+        Row(children: [tile('TIME', Text(range(m.start, m.end), style: T.h2), onTap: openEditDetails), const SizedBox(width: 10), tile('ROOM', Text(m.room.isEmpty ? 'TBA' : m.room, style: T.room()), onTap: openEditDetails)]),
+        const SizedBox(height: 14),
+        MouseRegion(
+          cursor: SystemMouseCursors.click,
+          child: CardBox(
+            shadow: true,
+            pad: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            onTap: openEditDetails,
+            child: Row(children: [
+              Container(width: 40, height: 40, decoration: BoxDecoration(color: C.blueSoft, borderRadius: BorderRadius.circular(12)), child: const Icon(Icons.edit_outlined, color: C.navy2, size: 20)),
+              const SizedBox(width: 12),
+              const Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text('Edit class details', style: T.h3),
+                Text('Code, description, time, and room', style: T.small),
+              ])),
+              const Icon(Ic.chev, color: C.navy2),
+            ]),
           ),
-          const SizedBox(height: 10),
-          MouseRegion(
-            cursor: SystemMouseCursors.click,
-            child: CardBox(
-              shadow: true,
-              pad: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-              onTap: () => showDialog<void>(
-                context: context, builder: (_) => _ProfessorDialog(state: s, subject: x, current: m.professor),
-              ),
-              child: Row(children: [
-                Container(width: 40, height: 40, decoration: BoxDecoration(color: C.goldSoft, borderRadius: BorderRadius.circular(12)), child: const Icon(Icons.person_outline, color: C.goldDeep, size: 20)),
-                const SizedBox(width: 12),
-                Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(m.professor ?? 'Add a professor', style: T.h3),
-                  const Text('Professor for this subject', style: T.small),
-                ])),
-                const Icon(Icons.edit_outlined, color: C.navy2, size: 18),
-              ]),
+        ),
+        const SizedBox(height: 10),
+        MouseRegion(
+          cursor: SystemMouseCursors.click,
+          child: CardBox(
+            shadow: true,
+            pad: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            onTap: () => showDialog<void>(
+              context: context, builder: (_) => _ProfessorDialog(state: s, subject: x, current: m.professor),
             ),
+            child: Row(children: [
+              Container(width: 40, height: 40, decoration: BoxDecoration(color: C.goldSoft, borderRadius: BorderRadius.circular(12)), child: const Icon(Icons.person_outline, color: C.goldDeep, size: 20)),
+              const SizedBox(width: 12),
+              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(m.professor ?? 'Add a professor', style: T.h3),
+                Text(m.professor == null ? 'Assign a professor for this subject' : 'Your professor for this class', style: T.small),
+              ])),
+              const Icon(Icons.edit_outlined, color: C.navy2, size: 18),
+            ]),
           ),
-        ],
+        ),
+        const SizedBox(height: 10),
+        MouseRegion(
+          cursor: SystemMouseCursors.click,
+          child: CardBox(
+            shadow: true,
+            pad: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            onTap: openDeleteClass,
+            child: Row(children: [
+              Container(width: 40, height: 40, decoration: BoxDecoration(color: const Color(0xFFFDECEC), borderRadius: BorderRadius.circular(12)), child: const Icon(Icons.delete_outline, color: C.err, size: 20)),
+              const SizedBox(width: 12),
+              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                const Text('Delete class', style: TextStyle(fontFamily: T.ui, fontSize: 15.5, fontWeight: FontWeight.w700, color: C.err)),
+                Text(x.m.length > 1 ? 'Remove this meeting or the whole subject' : 'Remove from your schedule', style: T.small),
+              ])),
+              const Icon(Ic.chev, color: C.err),
+            ]),
+          ),
+        ),
         if (mv != null) ...[const SizedBox(height: 16), NoteBox(rich('Today only: moved from **${mv.from}** to **${mv.to}**.', style: const TextStyle(fontFamily: T.ui, fontSize: 14, color: Color(0xFF5C3A00))), kind: NK.warn, icon: Ic.alert)],
         const SizedBox(height: 16), Text('${b?['name'] ?? 'Building not recorded'} · ${d.day(m.day)}s', style: T.body), const SizedBox(height: 16),
         Btn('Find classroom', icon: Ic.pin, wide: true, to: bid != null ? '/map/place/$bid?room=${enc(m.room)}&from=class' : '/map?q=${enc(m.room)}'), const SizedBox(height: 12),
@@ -886,6 +1014,9 @@ class _ClassDetailsDialogState extends State<_ClassDetailsDialog> {
   late final code = TextEditingController(text: widget.subject.code);
   late final description = TextEditingController(text: widget.subject.title);
   late final room = TextEditingController(text: widget.subject.m[widget.index].room);
+  late final start = TextEditingController(text: widget.subject.m[widget.index].start);
+  late final end = TextEditingController(text: widget.subject.m[widget.index].end);
+  late int day = widget.subject.m[widget.index].day;
   bool saving = false;
   String? error;
 
@@ -894,15 +1025,44 @@ class _ClassDetailsDialogState extends State<_ClassDetailsDialog> {
     code.dispose();
     description.dispose();
     room.dispose();
+    start.dispose();
+    end.dispose();
     super.dispose();
+  }
+
+  Future<void> pickTime(TextEditingController controller) async {
+    final current = tryParseClassMinutes(controller.text) ?? 8 * 60;
+    final picked = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay(hour: current ~/ 60, minute: current % 60),
+    );
+    if (picked != null && mounted) {
+      setState(() => controller.text = fmtMin(picked.hour * 60 + picked.minute));
+    }
   }
 
   Future<void> save() async {
     if (saving || !form.currentState!.validate()) return;
     setState(() { saving = true; error = null; });
     try {
-      await widget.state.editClassDetails(widget.subject, widget.index, description.text, room.text, newCode: code.text);
+      await widget.state.editClassDetails(
+        widget.subject,
+        widget.index,
+        description.text,
+        room.text,
+        newCode: code.text,
+        day: day,
+        start: start.text,
+        end: end.text,
+      );
       if (mounted) Navigator.pop(context, true);
+    } on FormatException catch (e) {
+      if (mounted) {
+        setState(() {
+          saving = false;
+          error = e.message;
+        });
+      }
     } catch (_) {
       if (mounted) {
         setState(() {
@@ -914,39 +1074,155 @@ class _ClassDetailsDialogState extends State<_ClassDetailsDialog> {
   }
 
   @override
-  Widget build(BuildContext context) => AlertDialog(
-    title: const Text('Edit class details'),
-    scrollable: true,
-    content: Form(
-      key: form,
-      child: Column(mainAxisSize: MainAxisSize.min, children: [
-        TextFormField(
-          controller: code,
-          enabled: !saving,
-          maxLength: 24,
-          decoration: const InputDecoration(labelText: 'Class code', helperText: 'Applies to this subject'),
+  Widget build(BuildContext context) {
+    final days = widget.state.data;
+    return AlertDialog(
+      title: const Text('Edit class details'),
+      scrollable: true,
+      content: Form(
+        key: form,
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          TextFormField(
+            controller: code,
+            enabled: !saving,
+            maxLength: 24,
+            decoration: const InputDecoration(labelText: 'Class code', helperText: 'Applies to this subject'),
+          ),
+          TextFormField(
+            controller: description,
+            enabled: !saving,
+            maxLength: 150,
+            decoration: const InputDecoration(labelText: 'Class description', helperText: 'Applies to this subject'),
+            validator: (value) => value == null || value.trim().isEmpty ? 'Enter a description' : null,
+          ),
+          DropdownButtonFormField<int>(
+            initialValue: day,
+            decoration: const InputDecoration(labelText: 'Day', helperText: 'Applies to this meeting'),
+            items: [for (var k = 1; k <= 7; k++) DropdownMenuItem(value: k, child: Text(days.day(k)))],
+            onChanged: saving ? null : (v) => setState(() => day = v ?? day),
+          ),
+          const SizedBox(height: 8),
+          TextFormField(
+            controller: start,
+            enabled: !saving,
+            decoration: InputDecoration(
+              labelText: 'Start time',
+              hintText: '8:00 AM',
+              suffixIcon: IconButton(
+                tooltip: 'Pick start time',
+                onPressed: saving ? null : () => pickTime(start),
+                icon: const Icon(Icons.schedule),
+              ),
+            ),
+            validator: (value) => value == null || tryParseClassMinutes(value) == null ? 'Use time like 8:00 AM' : null,
+          ),
+          const SizedBox(height: 8),
+          TextFormField(
+            controller: end,
+            enabled: !saving,
+            decoration: InputDecoration(
+              labelText: 'End time',
+              hintText: '9:30 AM',
+              suffixIcon: IconButton(
+                tooltip: 'Pick end time',
+                onPressed: saving ? null : () => pickTime(end),
+                icon: const Icon(Icons.schedule),
+              ),
+            ),
+            validator: (value) {
+              final endMin = value == null ? null : tryParseClassMinutes(value);
+              if (endMin == null) return 'Use time like 9:30 AM';
+              final startMin = tryParseClassMinutes(start.text);
+              if (startMin != null && endMin <= startMin) return 'End must be after start';
+              return null;
+            },
+          ),
+          const SizedBox(height: 8),
+          TextFormField(
+            controller: room,
+            enabled: !saving,
+            maxLength: 60,
+            decoration: const InputDecoration(labelText: 'Classroom code', helperText: 'Applies to this meeting'),
+          ),
+          if (error != null) NoteBox(Text(error!), kind: NK.warn),
+        ]),
+      ),
+      actions: [
+        TextButton(onPressed: saving ? null : () => Navigator.pop(context), child: const Text('Cancel')),
+        FilledButton(onPressed: saving ? null : save, child: Text(saving ? 'Saving…' : 'Save changes')),
+      ],
+    );
+  }
+}
+
+class _DeleteClassDialog extends StatefulWidget {
+  const _DeleteClassDialog({required this.state, required this.subject, required this.index});
+  final WFState state;
+  final Subject subject;
+  final int index;
+
+  @override
+  State<_DeleteClassDialog> createState() => _DeleteClassDialogState();
+}
+
+class _DeleteClassDialogState extends State<_DeleteClassDialog> {
+  bool deleting = false;
+  String? error;
+
+  Future<void> runDelete({required bool allMeetings}) async {
+    if (deleting) return;
+    setState(() { deleting = true; error = null; });
+    try {
+      if (allMeetings) {
+        await widget.state.deleteSubject(widget.subject);
+      } else {
+        await widget.state.deleteClassMeeting(widget.subject, widget.index);
+      }
+      if (mounted) Navigator.pop(context, true);
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          deleting = false;
+          error = 'Couldn’t delete the class. Reload your timetable and try again.';
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final subject = widget.subject;
+    final meeting = subject.m[widget.index];
+    final dayLabel = widget.state.data.day(meeting.day);
+    final multi = subject.m.length > 1;
+    return AlertDialog(
+      title: Text(multi ? 'Delete ${subject.code}?' : 'Delete ${subject.code}?'),
+      content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(
+          multi
+              ? '${subject.code} meets ${subject.m.length} times a week. Delete only $dayLabel (${range(meeting.start, meeting.end)}) or all ${subject.m.length} meetings?'
+              : 'Remove $dayLabel · ${range(meeting.start, meeting.end)} from your schedule?',
         ),
-        TextFormField(
-          controller: description,
-          enabled: !saving,
-          maxLength: 150,
-          decoration: const InputDecoration(labelText: 'Class description', helperText: 'Applies to this subject'),
-          validator: (value) => value == null || value.trim().isEmpty ? 'Enter a description' : null,
-        ),
-        TextFormField(
-          controller: room,
-          enabled: !saving,
-          maxLength: 60,
-          decoration: const InputDecoration(labelText: 'Classroom code', helperText: 'Applies to this meeting'),
-        ),
-        if (error != null) NoteBox(Text(error!), kind: NK.warn),
+        if (error != null) ...[
+          const SizedBox(height: 12),
+          NoteBox(Text(error!), kind: NK.warn),
+        ],
       ]),
-    ),
-    actions: [
-      TextButton(onPressed: saving ? null : () => Navigator.pop(context), child: const Text('Cancel')),
-      FilledButton(onPressed: saving ? null : save, child: Text(saving ? 'Saving…' : 'Save changes')),
-    ],
-  );
+      actions: [
+        TextButton(onPressed: deleting ? null : () => Navigator.pop(context), child: const Text('Cancel')),
+        if (multi)
+          OutlinedButton(
+            onPressed: deleting ? null : () => runDelete(allMeetings: false),
+            child: Text(deleting ? 'Deleting…' : 'Delete this meeting'),
+          ),
+        FilledButton(
+          style: FilledButton.styleFrom(backgroundColor: C.err, foregroundColor: Colors.white),
+          onPressed: deleting ? null : () => runDelete(allMeetings: multi),
+          child: Text(deleting ? 'Deleting…' : (multi ? 'Delete all ${subject.m.length}' : 'Confirm delete')),
+        ),
+      ],
+    );
+  }
 }
 
 class _ProfessorDialog extends StatefulWidget {
@@ -1013,21 +1289,31 @@ class _ProfessorDialogState extends State<_ProfessorDialog> {
 /* ---------- 06D notifications ---------- */
 class NotificationsScreen extends StatefulWidget { const NotificationsScreen({super.key}); @override State<NotificationsScreen> createState() => _NotesState(); }
 class _NotesState extends State<NotificationsScreen> {
-  bool on = true; late final WFState s;
+  late final WFState s;
   @override
   void initState() {
     super.initState(); s = context.wfr; s.saved ??= s.copySchedule();
-    if (s.notes.isEmpty) { final n = s.reminderNote(); if (n != null) { s.addNote(Note('saved', 'info', '6:30 AM', 'Schedule saved', '7 subjects', read: true)); s.addNote(n); s.now = s.data.reminder['at'] as int; } }
+    if (s.notes.isEmpty) { final n = s.reminderNote(); if (n != null) { s.addNote(Note('saved', 'info', '6:30 AM', 'Schedule saved', '${s.saved!.length} subjects', read: true)); s.addNote(n); s.now = s.data.reminder['at'] as int; } }
+    // Opening the list marks notes read once they have been shown, persisted and notified (not silently in dispose).
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && s.notes.any((n) => !n.read)) s.update(() { for (final n in s.notes) { n.read = true; } });
+    });
   }
-  @override void dispose() { for (final n in s.notes) { n.read = true; } super.dispose(); }
+  // The screen reads the reminder state without subscribing to it, so it rebuilds itself once a change completes.
+  void _toggleReminders(bool v) {
+    final change = s.demo ? s.setDemoReminders(v) : v ? s.enableNotifications() : s.disableNotifications();
+    setState(() {});
+    change.whenComplete(() { if (mounted) setState(() {}); });
+  }
   @override
   Widget build(BuildContext context) => Screen(tab: Tab4.home, child: Column(children: [const TopBar(title: 'Notifications', backLabel: 'Home', back: '/home'),
         Expanded(child: ListView(padding: const EdgeInsets.fromLTRB(20, 0, 20, 110), children: [
           Text('Notifications', style: T.h1()), const SizedBox(height: 16),
           if (s.notes.isEmpty) Container(padding: const EdgeInsets.all(18), decoration: cardDeco(color: C.sand), child: const Column(children: [Text('You’re all caught up', style: T.h3), Text('Reminders show up here.', style: T.small)]))
           else ...[const Text('Today', style: T.label), const SizedBox(height: 10), for (final n in s.notes) Padding(padding: const EdgeInsets.only(bottom: 12), child: _noteCard(context, n))],
-          CardBox(pad: const EdgeInsets.all(16), child: Row(children: [Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [const Text('Class reminders', style: T.h3), Text(on ? '15 min before each class' : 'Off', style: T.small)])),
-            Switch(value: on, activeTrackColor: C.ok, onChanged: (v) => setState(() => on = v))])),
+          CardBox(pad: const EdgeInsets.all(16), child: Row(children: [Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [const Text('Class reminders', style: T.h3), Text(s.notificationsWanted ? '15 min before each class' : 'Off', style: T.small)])),
+            // Demo remembers the choice on this device; Live schedules or cancels the native alarms.
+            Switch(value: s.notificationsWanted, activeTrackColor: C.ok, onChanged: _toggleReminders)])),
         ]))]));
   Widget _noteCard(BuildContext context, Note n) {
     if (n.kind != 'class') {
@@ -1038,11 +1324,243 @@ class _NotesState extends State<NotificationsScreen> {
       Row(children: [Container(width: 34, height: 34, padding: const EdgeInsets.all(3), decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(9), boxShadow: const [BoxShadow(color: Color(0x1F000000), blurRadius: 4)]), child: Image.asset('assets/wf/logo.png')),
         const SizedBox(width: 10), Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [const Text('Class reminder', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: C.ink)), Text(n.at, style: const TextStyle(fontSize: 12, color: C.muted))])),
         if (!n.read) Container(width: 10, height: 10, decoration: const BoxDecoration(color: C.gold, shape: BoxShape.circle))]),
-      const SizedBox(height: 10), Text(n.title, style: const TextStyle(fontFamily: T.display, fontWeight: FontWeight.w700, fontSize: 20, color: C.navy)), const SizedBox(height: 4), Text(n.body, style: T.body), const SizedBox(height: 12),
-      ClipRRect(borderRadius: BorderRadius.circular(14), child: SizedBox(height: 110, child: Stack(children: [const Positioned.fill(child: MiniRoute()), Positioned(left: 8, bottom: 8, child: Container(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3), decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(8)), child: Text('CICT → ${n.room}', style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: C.navy))))]))),
+      const SizedBox(height: 10), Text(n.title, style: const TextStyle(fontFamily: T.display, fontWeight: FontWeight.w700, fontSize: 20, color: C.navy)), const SizedBox(height: 4), Text(n.body, style: T.body),
+      if (n.professor?.trim().isNotEmpty == true) ...[
+        const SizedBox(height: 6),
+        Row(children: [
+          const Icon(Icons.person_outline, size: 15, color: C.navy2),
+          const SizedBox(width: 6),
+          Expanded(child: Text('Your professor: ${n.professor!.trim()}', style: T.small)),
+        ]),
+      ],
+      const SizedBox(height: 12),
+      ClipRRect(borderRadius: BorderRadius.circular(14), child: SizedBox(height: 110, child: Stack(children: [const Positioned.fill(child: MiniRoute()), if (n.room != null) Positioned(left: 8, bottom: 8, child: Container(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3), decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(8)), child: Text('CICT → ${n.room}', style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: C.navy))))]))),
       const SizedBox(height: 14),
       Row(children: [Expanded(child: Btn('Show on map', icon: Ic.map, to: n.map)), const SizedBox(width: 10), Expanded(child: Btn('View class', kind: BK.outline, to: n.cls))]),
     ]));
+  }
+}
+
+class LiveNotificationsScreen extends StatefulWidget {
+  const LiveNotificationsScreen({super.key});
+  @override
+  State<LiveNotificationsScreen> createState() => _LiveNotificationsScreenState();
+}
+
+class _LiveNotificationsScreenState extends State<LiveNotificationsScreen> {
+  Timer? _clock;
+
+  @override
+  void initState() {
+    super.initState();
+    _clock = Timer.periodic(const Duration(seconds: 15), (_) {
+      if (mounted) {
+        setState(() {});
+        context.wfr.markLiveAlertsRead();
+      }
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final state = context.wfr;
+      state.markLiveAlertsRead();
+      if (state.timetable?.userId != null && state.saved == null && !state.scheduleLoading) {
+        state.refreshSchedule();
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _clock?.cancel();
+    super.dispose();
+  }
+
+  String _untilText(int minutesUntil) {
+    if (minutesUntil < 60) return 'in $minutesUntil min';
+    final hours = minutesUntil ~/ 60, rem = minutesUntil % 60;
+    return rem == 0 ? 'in $hours h' : 'in $hours h $rem min';
+  }
+
+  Widget _alertCard(BuildContext context, WFState state, LiveReminderAlert alert) {
+    final item = alert.item, m = item.m, d = state.data;
+    final bid = d.catalog.buildingFor(m.room), b = d.places[bid] as Map?;
+    final floor = floorLabel(resolveRoom(b, m.room)?['floor'] as int?);
+    final location = [if (b?['name'] != null) b!['name'] as String, if (floor != 'Floor not recorded') floor].join(' · ');
+    final statusLabel = alert.inProgress
+        ? (alert.minutesLeft <= 1 ? 'ENDS IN 1 MIN' : 'IN CLASS NOW · ${alert.minutesLeft} MIN LEFT')
+        : 'CLASS IN ${alert.minutesUntil} MIN';
+    final mapTo = bid != null ? '/map/place/$bid?room=${enc(m.room)}' : '/map?q=${enc(m.room)}';
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.all(16),
+      decoration: cardDeco(border: C.goldLine, shadow: true),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          Tag(statusLabel, gold: true, leading: const Needle(size: 14)),
+          const Spacer(),
+          Text(range(m.start, m.end), style: T.small),
+        ]),
+        const SizedBox(height: 10),
+        Text(item.x.code, style: const TextStyle(fontFamily: T.display, fontWeight: FontWeight.w700, fontSize: 21, color: C.navy)),
+        if (item.x.title.isNotEmpty && item.x.title != item.x.code) ...[
+          const SizedBox(height: 2),
+          Text(item.x.title, style: T.body),
+        ],
+        const SizedBox(height: 8),
+        Row(children: [
+          const Icon(Ic.pin, size: 16, color: C.goldDeep),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Text(
+              [m.room.isEmpty ? 'Room TBA' : m.room, if (location.isNotEmpty) location].join(' · '),
+              style: T.small,
+            ),
+          ),
+        ]),
+        if (m.professor?.trim().isNotEmpty == true) ...[
+          const SizedBox(height: 6),
+          Row(children: [
+            const Icon(Icons.person_outline, size: 16, color: C.navy2),
+            const SizedBox(width: 6),
+            Expanded(child: Text('Your professor: ${m.professor!.trim()}', style: T.small)),
+          ]),
+        ],
+        const SizedBox(height: 12),
+        Row(children: [
+          if (m.room.trim().isNotEmpty) ...[
+            Expanded(child: Btn('Show on map', icon: Ic.map, small: true, to: mapTo)),
+            const SizedBox(width: 10),
+          ],
+          Expanded(child: Btn('View class', kind: BK.outline, small: true, to: '/class/${enc(item.x.code)}/${item.mi}')),
+        ]),
+      ]),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.wf, d = s.data, today = s.todayDay, now = s.currentMinutes;
+    final schedule = s.saved ?? <Subject>[];
+    final hasClasses = schedule.any((subject) => subject.m.isNotEmpty);
+    final alerts = s.liveClassAlerts();
+    final urgent = alerts.where((a) => a.inProgress || a.minutesUntil <= 15).toList();
+    final laterToday = alerts.where((a) => !a.inProgress && a.minutesUntil > 15).toList();
+    Item? nextLater;
+    var nextDay = today;
+    if (hasClasses && urgent.isEmpty && laterToday.isEmpty) {
+      for (var offset = 1; offset <= 7; offset++) {
+        nextDay = (today + offset - 1) % 7 + 1;
+        final dayItems = s.upcoming(day: nextDay);
+        if (dayItems.isNotEmpty) {
+          nextLater = dayItems.first;
+          break;
+        }
+      }
+    }
+    return Screen(
+      tab: Tab4.home,
+      child: Column(children: [
+        const TopBar(title: 'Notifications', backLabel: 'Home', back: '/home'),
+        Expanded(
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 640),
+              child: ListView(
+                padding: const EdgeInsets.fromLTRB(20, 8, 20, 110),
+                children: [
+                  Row(children: [
+                    Expanded(child: Text('Notifications', style: T.h1())),
+                    const Tag('Live updates', leading: Icon(Icons.bolt, size: 14, color: C.navy)),
+                  ]),
+                  const SizedBox(height: 4),
+                  Text('${d.day(today)} · ${fmtMin(now)} (Asia/Manila)', style: T.small),
+                  const SizedBox(height: 16),
+                  if (s.scheduleLoading || (s.scheduleError != null && !hasClasses))
+                    const _TimetableStatus()
+                  else if (s.timetable?.userId == null && !hasClasses)
+                    CardBox(
+                      shadow: true,
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                        const Text('Sign in for live class alerts', style: T.h3),
+                        const SizedBox(height: 6),
+                        const Text('Sign in with your WVSU account or add classes to see real-time 15-minute reminders here.', style: T.small),
+                        const SizedBox(height: 14),
+                        Row(children: [
+                          const Expanded(child: Btn('Go to sign-in', small: true, to: '/login')),
+                          const SizedBox(width: 10),
+                          Expanded(child: Btn('Add a class', kind: BK.outline, small: true, to: '/manual')),
+                        ]),
+                      ]),
+                    )
+                  else if (!hasClasses)
+                    CardBox(
+                      shadow: true,
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                        const Text('No classes in your timetable', style: T.h3),
+                        const SizedBox(height: 6),
+                        const Text('Upload your schedule or add classes to receive live reminders before each class.', style: T.small),
+                        const SizedBox(height: 14),
+                        const Btn('Add my schedule', icon: Ic.cal, wide: true, to: '/schedule'),
+                      ]),
+                    )
+                  else ...[
+                    if (urgent.isNotEmpty) ...[
+                      const Text('HAPPENING NOW & STARTING SOON', style: T.label),
+                      const SizedBox(height: 10),
+                      for (final alert in urgent) _alertCard(context, s, alert),
+                    ],
+                    if (laterToday.isNotEmpty) ...[
+                      const Text('LATER TODAY', style: T.label),
+                      const SizedBox(height: 10),
+                      ListBox([
+                        for (final alert in laterToday)
+                          Row2(
+                            title: alert.item.x.code,
+                            sub: [
+                              range(alert.item.m.start, alert.item.m.end),
+                              alert.item.m.room.isEmpty ? 'TBA' : alert.item.m.room,
+                              if (alert.item.m.professor?.trim().isNotEmpty == true)
+                                'Professor: ${alert.item.m.professor!.trim()}',
+                            ].join(' · '),
+                            trailing: Pill(_untilText(alert.minutesUntil), kind: PK.plain),
+                            to: '/class/${enc(alert.item.x.code)}/${alert.item.mi}',
+                          ),
+                      ]),
+                      const SizedBox(height: 16),
+                    ],
+                    if (urgent.isEmpty && laterToday.isEmpty) ...[
+                      Container(
+                        padding: const EdgeInsets.all(18),
+                        decoration: cardDeco(color: C.sand, border: C.line2, r: 18),
+                        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                          const Text('No more classes today', style: T.h3),
+                          const SizedBox(height: 4),
+                          Text(
+                            nextLater == null
+                                ? 'Live reminders appear here 15 minutes before each scheduled class.'
+                                : 'Next class: ${nextLater.x.code} · ${d.day(nextDay)}, ${nextLater.m.start}${nextLater.m.room.isEmpty ? '' : ' in ${nextLater.m.room}'}${nextLater.m.professor?.trim().isNotEmpty == true ? ' · Professor: ${nextLater.m.professor!.trim()}' : ''}',
+                            style: T.small,
+                          ),
+                          if (nextLater != null) ...[
+                            const SizedBox(height: 10),
+                            LinkBtn('View next class', to: '/class/${enc(nextLater.x.code)}/${nextLater.mi}'),
+                          ],
+                        ]),
+                      ),
+                      const SizedBox(height: 16),
+                    ],
+                  ],
+                  const SizedBox(height: 8),
+                  const Text('DEVICE REMINDERS', style: T.label),
+                  const SizedBox(height: 10),
+                  const NotificationSettingsCard(),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ]),
+    );
   }
 }
 

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
@@ -363,19 +365,46 @@ class LiveProcessScreen extends StatefulWidget {
 
 class _LiveProcessScreenState extends State<LiveProcessScreen> {
   ProcessesRepository? repository;
+  String? _loadedId;
   Future<ProcessGuide?>? pending;
   final prepared = <int>{};
+
+  void _loadProgress(WFState state) {
+    unawaited(ProgressStore().get(widget.id).then((stored) {
+      if (mounted && stored.isNotEmpty && (state.procDone[widget.id]?.isEmpty ?? true)) {
+        state.setProcessDone(widget.id, stored);
+      }
+    }));
+  }
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final next = context.wf.processes;
-    if (next != repository) { repository = next; pending = next?.get(widget.id); }
+    final state = context.wf;
+    final next = state.processes;
+    if (next != repository || _loadedId != widget.id) {
+      repository = next;
+      _loadedId = widget.id;
+      pending = next?.get(widget.id);
+      _loadProgress(state);
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant LiveProcessScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.id != oldWidget.id) {
+      prepared.clear();
+      _loadedId = widget.id;
+      pending = repository?.get(widget.id);
+      _loadProgress(context.wfr);
+    }
   }
   @override
   Widget build(BuildContext context) {
     final state = context.wf;
     if (repository == null) return const UnavailableScreen('University process', 'This process guide is unavailable.', back: '/directory?tab=processes');
-    return Screen(tab: state.signed ? Tab4.directory : null, child: Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 640), child: Column(children: [
+    return Screen(tab: state.showAppTabs ? Tab4.directory : null, child: Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 640), child: Column(children: [
       const TopBar(title: 'Process guide', backLabel: 'Processes', back: '/directory?tab=processes'),
       Expanded(child: ListView(padding: const EdgeInsets.fromLTRB(20, 12, 20, 110), children: [
         FutureBuilder<ProcessGuide?>(future: pending, builder: (context, snapshot) {
@@ -386,7 +415,6 @@ class _LiveProcessScreenState extends State<LiveProcessScreen> {
           final done = state.procDone[guide.id] ?? [];
           final completed = guide.steps.where((step) => done.contains(step.position)).length;
           final nextStep = guide.steps.where((step) => !done.contains(step.position)).firstOrNull;
-          final resources = processResources(guide);
           final destinations = {for (final step in guide.steps) for (final office in processDestinations(state.data, step)) office.id: office};
           return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             Container(
@@ -439,24 +467,7 @@ class _LiveProcessScreenState extends State<LiveProcessScreen> {
                 onChanged: (_) => setState(() { prepared.contains(index) ? prepared.remove(index) : prepared.add(index); }),
               ),
             )]),
-            const SizedBox(height: 20), const Text('Official forms & references', style: T.h2), const SizedBox(height: 6),
-            const Text('Open the latest posted copy. Supporting documents such as grades or medical certificates are obtained from the issuing office.', style: T.small),
-            const SizedBox(height: 10),
-            for (final resource in resources) Padding(padding: const EdgeInsets.only(bottom: 8), child: _ResourceCard(resource: resource)),
-            if (destinations.isNotEmpty) ...[
-              const SizedBox(height: 20), const Text('Where to go', style: T.h2), const SizedBox(height: 6),
-              const Text('Offices referenced by this guide. Check each step for when to visit.', style: T.small), const SizedBox(height: 12),
-              for (final office in destinations.values) Padding(padding: const EdgeInsets.only(bottom: 12), child: CardBox(shadow: true, pad: EdgeInsets.zero, child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                Semantics(label: 'Campus map showing ${office.buildingName}', child: ExcludeSemantics(child: SizedBox(height: 150, child: Stack(children: [
-                  Positioned.fill(child: ClipRect(child: IgnorePointer(child: CampusMap(vb: _officeViewport(state.data, office), focus: office.shape, sel: office.shape, noNeedle: true)))),
-                  Positioned(left: 12, bottom: 10, child: Container(padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4), decoration: BoxDecoration(color: const Color(0xCC132D6B), borderRadius: BorderRadius.circular(10)), child: Text(office.buildingName, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 12)))),
-                ])))),
-                Padding(padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(office.name, style: T.h3), const SizedBox(height: 4), Text('${office.buildingName} · ${floorLabel(office.floor)}', style: T.small),
-                  const SizedBox(height: 12), Btn('View ${office.name} on map', icon: Ic.pin, kind: BK.outline, wide: true, to: office.route),
-                ])),
-              ]))),
-            ],
+            ...liveProcessExtras(context, state.data, guide),
             if (guide.notes.isNotEmpty) ...[const SizedBox(height: 20), const Text('Important notes', style: T.h2), const SizedBox(height: 8),
               for (final note in guide.notes) Padding(padding: const EdgeInsets.only(bottom: 8), child: NoteBox(Text(note), kind: NK.warn))],
             const SizedBox(height: 20), Row(children: [const Expanded(child: Text('Follow the steps', style: T.h2)), Text('$completed / ${guide.steps.length}', style: T.small)]),
@@ -477,11 +488,10 @@ class _LiveProcessScreenState extends State<LiveProcessScreen> {
                   const SizedBox(height: 10), Text(step.action, style: T.body), const SizedBox(height: 10),
                   CheckboxListTile(value: isDone, activeColor: C.ok, contentPadding: EdgeInsets.zero, controlAffinity: ListTileControlAffinity.leading,
                     title: Text(isDone ? 'Completed' : 'Mark completed', style: T.small.copyWith(fontWeight: FontWeight.w600, color: isDone ? C.ok : C.muted)),
-                    onChanged: (_) => state.update(() {
-                      final updated = List<int>.of(state.procDone[guide.id] ?? []);
-                      updated.contains(step.position) ? updated.remove(step.position) : updated.add(step.position);
-                      state.procDone[guide.id] = updated;
-                    })),
+                    onChanged: (_) {
+                      state.toggleProcessStep(guide.id, step.position);
+                      unawaited(ProgressStore().setDone(guide.id, state.procDone[guide.id] ?? const []));
+                    }),
                   for (final office in processDestinations(state.data, step)) LinkBtn('${office.name} · map', icon: Ic.map, to: office.route),
                 ]),
               ));
@@ -496,6 +506,84 @@ class _LiveProcessScreenState extends State<LiveProcessScreen> {
       ])),
     ]))));
   }
+}
+
+List<Widget> liveProcessExtras(BuildContext context, WFData data, ProcessGuide guide) {
+  final resources = processResources(guide);
+  final destinations = {
+    for (final step in guide.steps)
+      for (final office in processDestinations(data, step)) office.id: office,
+  };
+  return [
+    const SizedBox(height: 20),
+    const Text('Official forms & references', style: T.h2),
+    const SizedBox(height: 6),
+    const Text(
+      'Open the latest posted copy. Supporting documents such as grades or medical certificates are obtained from the issuing office.',
+      style: T.small,
+    ),
+    const SizedBox(height: 10),
+    for (final resource in resources)
+      Padding(padding: const EdgeInsets.only(bottom: 8), child: _ResourceCard(resource: resource)),
+    if (destinations.isNotEmpty) ...[
+      const SizedBox(height: 20),
+      const Text('Where to go', style: T.h2),
+      const SizedBox(height: 6),
+      const Text('Offices referenced by this guide. Check each step for when to visit.', style: T.small),
+      const SizedBox(height: 12),
+      for (final office in destinations.values)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 12),
+          child: CardBox(
+            shadow: true,
+            pad: EdgeInsets.zero,
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Semantics(
+                label: 'Campus map showing ${office.buildingName}',
+                child: ExcludeSemantics(
+                  child: SizedBox(
+                    height: 150,
+                    child: Stack(children: [
+                      Positioned.fill(
+                        child: ClipRect(
+                          child: IgnorePointer(
+                            child: CampusMap(
+                              vb: _officeViewport(data, office),
+                              focus: office.shape,
+                              sel: office.shape,
+                              noNeedle: true,
+                            ),
+                          ),
+                        ),
+                      ),
+                      Positioned(
+                        left: 12,
+                        bottom: 10,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                          decoration: BoxDecoration(color: const Color(0xCC132D6B), borderRadius: BorderRadius.circular(10)),
+                          child: Text(office.buildingName, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 12)),
+                        ),
+                      ),
+                    ]),
+                  ),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(office.name, style: T.h3),
+                  const SizedBox(height: 4),
+                  Text('${office.buildingName} · ${floorLabel(office.floor)}', style: T.small),
+                  const SizedBox(height: 12),
+                  Btn('View ${office.name} on map', icon: Ic.pin, kind: BK.outline, wide: true, to: office.route),
+                ]),
+              ),
+            ]),
+          ),
+        ),
+    ],
+  ];
 }
 
 class _ResourceCard extends StatelessWidget {

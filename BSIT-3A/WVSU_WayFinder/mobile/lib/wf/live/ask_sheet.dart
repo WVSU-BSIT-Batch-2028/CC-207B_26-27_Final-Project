@@ -208,7 +208,7 @@ class _LiveAskSheetState extends State<LiveAskSheet> {
     if (intent != null) {
       final answer = scheduleAnswer(intent, _timetable, previousId: previous?.meetingId);
       setState(() {
-        _conversation._personalContext = (meetingId: answer.meetingId);
+        _conversation._personalContext = personalContextAfter(answer);
         _turns.add(_Turn(question, _language, null, label)..personal = answer);
         _input.clear();
       });

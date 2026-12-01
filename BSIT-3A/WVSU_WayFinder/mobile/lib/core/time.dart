@@ -26,7 +26,7 @@ DateTime _instant(DateTime manilaDay, int minutes) =>
 
 String formatClock(String hhmm) {
   final mins = toMinutes(hhmm);
-  final h = mins ~/ 60, m = mins % 60;
+  final h = (mins ~/ 60) % 24, m = mins % 60;
   return '${(h + 11) % 12 + 1}:${m.toString().padLeft(2, '0')} ${h < 12 ? 'AM' : 'PM'}';
 }
 
