@@ -378,24 +378,34 @@ class _HomeScreenState extends State<HomeScreen> {
                         style: FoodWiseTypography.caption,
                       ),
                       const SizedBox(height: 12),
+                      
                       LayoutBuilder(
                         builder: (context, constraints) {
                           final scale =
                               MediaQuery.textScalerOf(context).scale(14) / 14;
-                          return SizedBox(
-                            height: 300 + (scale > 1 ? (scale - 1) * 150 : 0),
-                            child: ListView.separated(
-                              scrollDirection: Axis.horizontal,
-                              itemCount: budgetPicks.take(8).length,
-                              separatorBuilder: (_, _) =>
-                                  const SizedBox(width: 12),
-                              itemBuilder: (context, index) => SizedBox(
-                                width: constraints.maxWidth < 280
-                                    ? constraints.maxWidth
-                                    : 248,
-                                child: FoodCard(
-                                  food: budgetPicks[index],
-                                  controller: widget.controller,
+
+                          return ScrollConfiguration(
+                            behavior: ScrollConfiguration.of(context).copyWith(
+                              dragDevices: {
+                                ...ScrollConfiguration.of(context).dragDevices,
+                                PointerDeviceKind.mouse,
+                              },
+                            ),
+                            child: SizedBox(
+                              height: 300 + (scale > 1 ? (scale - 1) * 150 : 0),
+                              child: ListView.separated(
+                                scrollDirection: Axis.horizontal,
+                                itemCount: budgetPicks.take(8).length,
+                                separatorBuilder: (_, _) =>
+                                    const SizedBox(width: 12),
+                                itemBuilder: (context, index) => SizedBox(
+                                  width: constraints.maxWidth < 280
+                                      ? constraints.maxWidth
+                                      : 248,
+                                  child: FoodCard(
+                                    food: budgetPicks[index],
+                                    controller: widget.controller,
+                                  ),
                                 ),
                               ),
                             ),
