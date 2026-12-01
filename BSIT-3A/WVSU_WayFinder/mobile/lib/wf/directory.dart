@@ -332,7 +332,7 @@ void registerAsk() {
     shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(28))), builder: (sheet) => state.demo
         ? const AskSheet()
         : LiveAskSheet(askGuide: state.services.askGuide, data: state.data,
-            conversation: conversations[state] ??= LiveGuideConversation(), selectedStart: state.start,
+            conversation: conversations[state] ??= LiveGuideConversation(timetable: state), selectedStart: state.start,
             openPage: (to) {
               Navigator.of(sheet).pop();
               router.push(to);

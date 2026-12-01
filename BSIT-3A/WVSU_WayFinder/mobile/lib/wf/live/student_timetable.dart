@@ -8,11 +8,11 @@ class StudentTimetable {
   StudentTimetable(this._client);
   final SupabaseClient _client;
 
-  String? get userId {
-    final user = _client.auth.currentSession?.user;
+  static String? _authorizedUserId(User? user) {
     if (user?.appMetadata['provider'] == 'google' && StudentAuth.campusEmail(user) == null) return null;
     return user?.id;
   }
+  String? get userId => _authorizedUserId(_client.auth.currentSession?.user);
   String? get email => userId == null ? null : _client.auth.currentSession?.user.email;
   Map<String, dynamic> get profileDetails =>
       Map<String, dynamic>.from(_client.auth.currentUser?.userMetadata ?? const {});
@@ -26,7 +26,7 @@ class StudentTimetable {
   }
 
   Stream<String?> get accountChanges =>
-      _client.auth.onAuthStateChange.map((_) => userId);
+      _client.auth.onAuthStateChange.map((event) => _authorizedUserId(event.session?.user));
 
   Future<void> signIn(String email, String password) async {
     await _client.auth.signInWithPassword(email: email, password: password);

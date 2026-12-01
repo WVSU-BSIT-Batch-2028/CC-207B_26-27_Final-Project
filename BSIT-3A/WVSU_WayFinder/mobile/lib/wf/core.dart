@@ -197,24 +197,32 @@ String enc(String s) => Uri.encodeComponent(s);
 
 /* ---------- schedule ---------- */
 class Meeting {
-  Meeting(this.day, this.start, this.end, this.room, {this.professor, this.id});
+  Meeting(this.day, this.start, this.end, this.room, {this.professor, this.id, this.roomPlaceId});
   int day;
   String start, end, room;
   String? professor;
   final String? id;
-  List toJson() => [day, start, end, room, if (professor != null || id != null) professor, if (id != null) id];
+  final String? roomPlaceId;
+  List toJson() => [day, start, end, room, if (professor != null || id != null || roomPlaceId != null) professor,
+    if (id != null || roomPlaceId != null) id, if (roomPlaceId != null) roomPlaceId];
   static Meeting from(List m) => Meeting(
     m[0] as int, m[1] as String, m[2] as String, m[3] as String,
     professor: m.length > 4 ? m[4] as String? : null,
     id: m.length > 5 ? m[5] as String? : null,
+    roomPlaceId: m.length > 6 ? m[6] as String? : null,
   );
-  Meeting copy() => Meeting(day, start, end, room, professor: professor, id: id);
+  Meeting copy() => Meeting(day, start, end, room, professor: professor, id: id, roomPlaceId: roomPlaceId);
 }
 class Subject { Subject(this.code, this.title, this.row, this.m); final String code, title; final num? row; final List<Meeting> m;
   Map toJson() => {'code': code, 'title': title, 'row': row, 'm': [for (final x in m) x.toJson()]};
   static Subject from(Map j) => Subject(j['code'] as String, j['title'] as String, j['row'] as num?, [for (final x in j['m'] as List) Meeting.from(x as List)]);
   Subject copy() => Subject(code, title, row, [for (final x in m) x.copy()]); }
 class Item { Item(this.x, this.si, this.mi, this.m); final Subject x; final int si, mi; final Meeting m; }
+
+({int weekday, int minutes}) campusScheduleClock([DateTime? instant]) {
+  final manila = (instant ?? DateTime.now()).toUtc().add(const Duration(hours: 8));
+  return (weekday: manila.weekday, minutes: manila.hour * 60 + manila.minute);
+}
 
 class Profile {
   Profile({this.role = 'student', this.first = '', this.mi = '', this.last = '', this.id = '', this.college = '', this.program = '', this.year = '', this.section = '', this.campus = '', this.consent = false});
@@ -395,11 +403,15 @@ class WFState extends ChangeNotifier {
 
   StreamSubscription<String?>? _scheduleAccount;
   String? _scheduleOwner;
+  int _scheduleAccountVersion = 0;
   int _scheduleReadVersion = 0;
   Future<void>? _scheduleRead;
   static const scheduleLoadTimeout = Duration(seconds: 12);
   bool scheduleLoading = false;
   String? scheduleError;
+  String? get scheduleAccountId => timetable?.userId;
+  int get scheduleAccountVersion => _scheduleAccountVersion;
+  bool get scheduleMatchesAccount => _scheduleOwner == scheduleAccountId;
 
   void startScheduleSync() {
     final account = timetable;
@@ -407,9 +419,16 @@ class WFState extends ChangeNotifier {
       if (!demo) unawaited(syncClassReminders());
       return;
     }
-    _scheduleAccount ??= account.accountChanges.listen((_) {
+    _scheduleAccount ??= account.accountChanges.listen((eventOwner) {
       syncAccountProfile();
-      if (_scheduleOwner != account.userId) {
+      if (eventOwner != account.userId) {
+        // The session changed again before this event reached the listener.
+        _scheduleAccountVersion++;
+        _scheduleRead = null;
+        _scheduleOwner = null;
+        saved = null;
+        unawaited(refreshSchedule());
+      } else if (_scheduleOwner != account.userId) {
         unawaited(refreshSchedule());
       } else {
         notifyListeners();
@@ -453,6 +472,7 @@ class WFState extends ChangeNotifier {
   Future<void> _refreshSchedule(StudentTimetable account, String? owner) async {
     final version = ++_scheduleReadVersion;
     if (_scheduleOwner != owner) {
+      _scheduleAccountVersion++;
       saved = null;
       syncAccountProfile();
       if (_scheduleOwner != null || owner == null) unawaited(syncClassReminders());
@@ -513,12 +533,8 @@ class WFState extends ChangeNotifier {
   late final WayFinderServices services;
   late final FacultyRepository? faculty;
   late final ProcessesRepository? processes;
-  int get todayDay => demo ? data.todayDay : DateTime.now().weekday;
-  int get currentMinutes {
-    if (demo) return now;
-    final time = DateTime.now();
-    return time.hour * 60 + time.minute;
-  }
+  int get todayDay => demo ? data.todayDay : campusScheduleClock().weekday;
+  int get currentMinutes => demo ? now : campusScheduleClock().minutes;
   Map? processFor(String? id) {
     final process = data.processes[id] as Map?;
     return !demo && process?['sample'] == true ? null : process;
@@ -661,7 +677,7 @@ class WFState extends ChangeNotifier {
         continue;
       }
       subject.m.add(Meeting(session.weekday, start, end, session.roomCodeRaw,
-          professor: session.professor, id: session.id));
+          professor: session.professor, id: session.id, roomPlaceId: session.roomPlaceId));
       added++;
     }
     return added;

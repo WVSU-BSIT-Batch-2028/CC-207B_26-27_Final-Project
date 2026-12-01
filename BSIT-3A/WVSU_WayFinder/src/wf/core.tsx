@@ -53,7 +53,7 @@ for (const [oid, key] of Object.entries(W.officeRooms || {})) {
 }
 
 /* ---------- types ---------- */
-export type Meeting = [number, string, string, string, (string | null)?, string?]; // day (1 = Mon), start, end, room
+export type Meeting = [day: number, start: string, end: string, room: string, professor?: string | null, id?: string, roomPlaceId?: string];
 export interface Subject { code: string; title: string; row?: number; m: Meeting[] }
 export interface Note { id: string; kind: "class" | "info"; at: string; title: string; body: string; map?: string; cls?: string; room?: string; code?: string; time?: string; read: boolean }
 export interface Profile { role: string; first: string; mi: string; last: string; id: string; college: string; program: string; year: string; section: string; campus: string; dept: string; office: string; position: string; consent?: boolean }
@@ -78,6 +78,11 @@ export const day = (d: number) => W.days[d] as string;
 export const DAY3 = (d: number) => day(d).slice(0, 3);
 export const range = (a: string, b: string) => { const [x, am] = a.split(" "), [y, bm] = b.split(" "); return am === bm ? `${x}–${y} ${bm}` : `${a}–${b}`; };
 export const mins = (t: string) => { const [hm, ap] = t.split(" "); let [h, m] = hm.split(":").map(Number); if (ap === "PM" && h !== 12) h += 12; if (ap === "AM" && h === 12) h = 0; return h * 60 + (m || 0); };
+export function campusScheduleClock(date = new Date()) {
+  // Shift the instant into Philippine time and read UTC fields to avoid the device time zone.
+  const manila = new Date(date.getTime() + 8 * 60 * 60 * 1000);
+  return { today: manila.getUTCDay() || 7, now: manila.getUTCHours() * 60 + manila.getUTCMinutes() };
+}
 export const fmtMin = (m: number) => { let h = Math.floor(m / 60); const mm = m % 60, ap = h >= 12 ? "PM" : "AM"; h = h % 12 || 12; return `${h}${mm ? ":" + String(mm).padStart(2, "0") : ""} ${ap}`; };
 export const fmtShort = (m: number) => { let h = Math.floor(m / 60); const mm = m % 60; h = h % 12 || 12; return mm ? `${h}:${String(mm).padStart(2, "0")}` : `${h}`; };
 export const buildingOf = (room: string) => {
@@ -183,6 +188,7 @@ export function StoreProvider({ children, mode = appMode }: { children: ReactNod
   const [loading, setLoading] = useState(false);
   const [accountError, setAccountError] = useState("");
   const owner = useRef<string | null>(null);
+  const ownerVersion = useRef(auth.accountVersion);
   const ownerId = auth.user?.id ?? null;
   const reads = useRef(0);
   const currentRead = useRef<Promise<void> | null>(null);
@@ -226,8 +232,9 @@ export function StoreProvider({ children, mode = appMode }: { children: ReactNod
     return request;
   }, [set]);
   useLayoutEffect(() => {
-    if (owner.current === ownerId) return;
+    if (owner.current === ownerId && ownerVersion.current === auth.accountVersion) return;
     owner.current = ownerId;
+    ownerVersion.current = auth.accountVersion;
     reads.current++;
     currentRead.current = null;
     upload.current = null;
@@ -236,7 +243,7 @@ export function StoreProvider({ children, mode = appMode }: { children: ReactNod
     ref.current = ownerId ? fresh(mode) : load(mode);
     setS(ref.current);
     if (ownerId) void reloadTimetable();
-  }, [ownerId, mode, reloadTimetable]);
+  }, [ownerId, auth.accountVersion, mode, reloadTimetable]);
   useEffect(() => {
     if (!ownerId || auth.pending) return;
     const refresh = () => { if (document.visibilityState === "visible") void reloadTimetable(); };
@@ -308,7 +315,7 @@ export function StoreProvider({ children, mode = appMode }: { children: ReactNod
   },[mode,S.saved,S.notificationsEnabled,auth.pending,ownerId,set]);
   const reduced = useMemo(() => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches, []);
   const visibleState = mode === "live"
-    ? { ...(auth.pending || owner.current !== ownerId ? fresh(mode) : S), signed: Boolean(ownerId), profile: auth.user ? accountProfile(auth.user.user_metadata ?? {}) : null }
+    ? { ...(auth.pending || owner.current !== ownerId || ownerVersion.current !== auth.accountVersion ? fresh(mode) : S), signed: Boolean(ownerId), profile: auth.user ? accountProfile(auth.user.user_metadata ?? {}) : null }
     : S;
   return <StoreCtx.Provider value={{ S: visibleState, set, reset, reduced, demo: mode === "demo", services: servicesFor(mode), auth, email: auth.email ?? "", loading, accountError, reloadTimetable, stageUpload, saveTimetable, editTimetable, saveProfile }}>{children}</StoreCtx.Provider>;
 }
@@ -319,8 +326,8 @@ export function useWF() {
 
 /* ---------- schedule helpers (pure; take the state) ---------- */
 export const sched = (S: State) => S.saved;
-export function upcoming(S: State, today = W.today.day) {
-  const s = sched(S); if (!s) return [] as { x: Subject; si: number; mi: number; m: Meeting }[];
+export function upcoming(S: Pick<State, "saved">, today = W.today.day) {
+  const s = S.saved; if (!s) return [] as { x: Subject; si: number; mi: number; m: Meeting }[];
   const out: { x: Subject; si: number; mi: number; m: Meeting }[] = [];
   s.forEach((x, si) => x.m.forEach((m, mi) => { if (m[0] === today) out.push({ x, si, mi, m }); }));
   return out.sort((a, b) => mins(a.m[1]) - mins(b.m[1]));
