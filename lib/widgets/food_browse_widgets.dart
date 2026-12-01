@@ -5,6 +5,7 @@ import '../models/food.dart';
 import '../services/student_food_controller.dart';
 import '../screens/food_detail_screen.dart';
 import 'favorite_feedback.dart';
+import 'foodwise_icons.dart';
 
 /// Center and constrain content on large browser windows.
 class FoodWisePage extends StatelessWidget {
@@ -148,7 +149,12 @@ class FoodGrid extends StatelessWidget {
 
 class FoodImage extends StatelessWidget {
   final String? url;
-  const FoodImage({super.key, this.url});
+  final IconData fallbackIcon;
+  const FoodImage({
+    super.key,
+    this.url,
+    this.fallbackIcon = Icons.restaurant_menu_rounded,
+  });
   Widget _placeholder(IconData icon) => ColoredBox(
     color: FoodWiseColors.paleOrange,
     child: Center(
@@ -157,13 +163,16 @@ class FoodImage extends StatelessWidget {
   );
   @override
   Widget build(BuildContext context) => url == null || url!.trim().isEmpty
-      ? _placeholder(Icons.restaurant_rounded)
+      ? _placeholder(fallbackIcon)
       : Image.network(
           url!,
           fit: BoxFit.cover,
           width: double.infinity,
-          errorBuilder: (_, _, _) =>
-              _placeholder(Icons.image_not_supported_outlined),
+          frameBuilder: (context, child, frame, wasSynchronouslyLoaded) =>
+              wasSynchronouslyLoaded || frame != null
+                  ? child
+                  : _placeholder(fallbackIcon),
+          errorBuilder: (_, _, _) => _placeholder(fallbackIcon),
         );
 }
 
@@ -198,7 +207,10 @@ class FoodCard extends StatelessWidget {
                 child: Stack(
                   fit: StackFit.expand,
                   children: [
-                    FoodImage(url: food.imageUrl),
+                    FoodImage(
+                      url: food.imageUrl,
+                      fallbackIcon: FoodWiseIcons.category(food.categoryName),
+                    ),
                     if (!food.isAvailable)
                       const ColoredBox(color: Colors.black26),
                     Positioned(

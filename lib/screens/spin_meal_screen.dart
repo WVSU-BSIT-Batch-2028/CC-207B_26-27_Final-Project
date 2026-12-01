@@ -1,10 +1,16 @@
-
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../widgets/meal_exclusion_panel.dart';
+
+import '../widgets/foodwise_icons.dart';
+
 import '../foodwise_theme.dart';
+import '../models/food_category.dart';
 import '../services/meal_service.dart';
+import '../services/meal_eligibility_service.dart';
+import '../services/sanity_category_service.dart';
 import '../widgets/food_browse_widgets.dart';
 
 class SpinMealScreen extends StatefulWidget {
@@ -20,6 +26,9 @@ class _SpinMealScreenState extends State<SpinMealScreen>
   late final TextEditingController _budgetController;
 
   List<FoodWiseMeal> _meals = [];
+  List<FoodCategory> _catalogCategories = [];
+  List<MealExclusion> _exclusions = [];
+  List<MealExclusion> _profileExclusions = [];
   List<FoodWiseMeal> _filteredMeals = [];
   List<FoodWiseMeal>? _spinMeals;
 
@@ -62,153 +71,180 @@ class _SpinMealScreenState extends State<SpinMealScreen>
   }
 
   Future<void> _loadMeals() async {
-  setState(() {
-    _loading = true;
-    _error = null;
-  });
-
-  try {
-    // Load all published and available meals from Strapi.
-    final meals = await FoodWiseMealService.fetchAvailableMeals();
-
-    if (!mounted) return;
-
     setState(() {
-      _meals = meals;
-      _loading = false;
+      _loading = true;
+      _error = null;
     });
 
-    _applyFilters();
-  } catch (e) {
-    if (!mounted) return;
+    try {
+      // Refresh preferences before every selection; failures never bypass them.
+      final report = await MealEligibilityService.loadReport();
+      final meals = report.meals;
+      final categories = await SanityCategoryService.fetchCategories();
 
-    setState(() {
-      _loading = false;
-      _error = e.toString();
-    });
-  }
-}
+      if (!mounted) return;
 
-  List<String> get _categories {
-    final categories = _meals
-        .map((meal) => meal.category)
-        .where((category) =>
-            category.isNotEmpty && category != 'Not specified')
-        .toSet()
-        .toList()
-      ..sort();
-
-    return categories;
-  }
-
-void _applyFilters() {
-  final budgetText = _budgetController.text.trim();
-  final budget = budgetText.isEmpty
-      ? null
-      : double.tryParse(budgetText);
-
-  // Validate the budget input.
-  if (budgetText.isNotEmpty && (budget == null || budget <= 0)) {
-    setState(() {
-      _budgetError = 'Please enter a valid budget greater than zero.';
-    });
-    return;
-  }
-
-  setState(() {
-    _budgetError = null;
-  });
-
-  // Start with all meals that passed the existing
-  // availability and saved dietary-safety filtering.
-  var filtered = List<FoodWiseMeal>.from(_meals);
-
-  // Show meals within the entered budget.
-  if (budget != null) {
-    filtered = filtered.where((meal) {
-      return meal.price <= budget;
-    }).toList();
-  }
-
-  // Apply category filtering.
-  if (_selectedCategory != null) {
-    filtered = filtered.where((meal) {
-      return meal.category == _selectedCategory;
-    }).toList();
-  }
-
-  setState(() {
-    _filteredMeals = filtered;
-  });
-}
-
-Future<void> _spinWheel() async {
-  if (_spinning || _filteredMeals.isEmpty) return;
-
-  // Keep a snapshot so the selected meal cannot change during the spin.
-  final mealsAtSpin = List<FoodWiseMeal>.unmodifiable(_filteredMeals);
-
-  final random = math.Random();
-  final selectedIndex = random.nextInt(mealsAtSpin.length);
-  final selectedMeal = mealsAtSpin[selectedIndex];
-
-  final segmentAngle = (2 * math.pi) / mealsAtSpin.length;
-
-  // Calculate the angle that places the selected slice
-  // exactly under the pointer at the top.
-  final currentNormalized = _rotation % (2 * math.pi);
-  final desiredNormalized =
-      (-(selectedIndex + 0.5) * segmentAngle) % (2 * math.pi);
-
-  final extraRotation =
-      (desiredNormalized - currentNormalized + 2 * math.pi) %
-          (2 * math.pi);
-
-  // Add five complete spins before reaching the selected slice.
-  final targetRotation =
-      _rotation + (2 * math.pi * 5) + extraRotation;
-
-  setState(() {
-    _spinning = true;
-    _spinMeals = mealsAtSpin;
-  });
-
-  _controller.reset();
-
-  final animation = Tween<double>(
-    begin: _rotation,
-    end: targetRotation,
-  ).animate(
-    CurvedAnimation(
-      parent: _controller,
-      curve: Curves.easeOutQuart,
-    ),
-  );
-
-  void updateRotation() {
-    if (mounted) {
       setState(() {
-        _rotation = animation.value;
+        _meals = meals;
+        _catalogCategories = categories;
+        _profileExclusions = report.exclusions;
+        _loading = false;
+      });
+
+      _applyFilters();
+    } catch (e) {
+      if (!mounted) return;
+
+      setState(() {
+        _loading = false;
+        _error = e.toString();
       });
     }
   }
 
-  animation.addListener(updateRotation);
+  List<String> get _categories =>
+      _catalogCategories.map((category) => category.name).toSet().toList();
 
-  await _controller.forward();
+  Widget _categoryThumbnail(String? name) {
+    final photo = _catalogCategories
+        .where((category) => category.name == name)
+        .map((category) => category.imageUrl)
+        .whereType<String>()
+        .firstOrNull;
+    final icon = name == null ? Icons.grid_view_rounded : _categoryIcon(name);
+    return SizedBox.square(
+      dimension: 40,
+      child: photo == null
+          ? Icon(icon, color: FoodWiseColors.deepOrange)
+          : ClipOval(child: FoodImage(url: photo, fallbackIcon: icon)),
+    );
+  }
 
-  animation.removeListener(updateRotation);
+  void _applyFilters() {
+    final budgetText = _budgetController.text.trim();
+    final budget = budgetText.isEmpty ? null : double.tryParse(budgetText);
 
-  if (!mounted) return;
+    // Validate the budget input.
+    if (budgetText.isNotEmpty &&
+        (budget == null || !budget.isFinite || budget <= 0)) {
+      setState(() {
+        _budgetError = 'Please enter a valid budget greater than zero.';
+      });
+      return;
+    }
 
-  setState(() {
-    _rotation = targetRotation;
-    _spinning = false;
-  });
+    setState(() {
+      _budgetError = null;
+    });
 
-  // Show the exact same meal selected before the animation.
-  await _showResultDialog(selectedMeal);
-}
+    // Start with all meals that passed the existing
+    // availability and saved dietary-safety filtering.
+    var filtered = List<FoodWiseMeal>.from(_meals);
+
+    // Show meals within the entered budget.
+    if (budget != null) {
+      filtered = filtered.where((meal) {
+        return meal.price <= budget;
+      }).toList();
+    }
+
+    // Apply category filtering.
+    if (_selectedCategory != null) {
+      filtered = filtered.where((meal) {
+        return meal.category == _selectedCategory;
+      }).toList();
+    }
+
+    setState(() {
+      _filteredMeals = filtered;
+      _exclusions = [..._profileExclusions];
+      for (final meal in _meals) {
+        if (budget != null && meal.price > budget) {
+          _exclusions.add(
+            MealExclusion(
+              meal,
+              'Over budget: ₱${meal.price.toStringAsFixed(2)} exceeds ₱${budget.toStringAsFixed(2)}.',
+            ),
+          );
+        } else if (_selectedCategory != null &&
+            meal.category != _selectedCategory) {
+          _exclusions.add(
+            MealExclusion(meal, 'Does not match the selected category.'),
+          );
+        }
+      }
+    });
+  }
+
+  Future<void> _spinWheel() async {
+    if (_spinning || _loading || _filteredMeals.isEmpty) return;
+
+    // Re-read saved restrictions in case another tab changed them.
+    await _loadMeals();
+    if (!mounted ||
+        _error != null ||
+        _filteredMeals.isEmpty ||
+        _budgetError != null) {
+      return;
+    }
+
+    // Keep a snapshot so the selected meal cannot change during the spin.
+    final mealsAtSpin = List<FoodWiseMeal>.unmodifiable(_filteredMeals);
+
+    final random = math.Random();
+    final selectedIndex = random.nextInt(mealsAtSpin.length);
+    final selectedMeal = mealsAtSpin[selectedIndex];
+
+    final segmentAngle = (2 * math.pi) / mealsAtSpin.length;
+
+    // Calculate the angle that places the selected slice
+    // exactly under the pointer at the top.
+    final currentNormalized = _rotation % (2 * math.pi);
+    final desiredNormalized =
+        (-(selectedIndex + 0.5) * segmentAngle) % (2 * math.pi);
+
+    final extraRotation =
+        (desiredNormalized - currentNormalized + 2 * math.pi) % (2 * math.pi);
+
+    // Add five complete spins before reaching the selected slice.
+    final targetRotation = _rotation + (2 * math.pi * 5) + extraRotation;
+
+    setState(() {
+      _spinning = true;
+      _spinMeals = mealsAtSpin;
+    });
+
+    _controller.reset();
+
+    final animation = Tween<double>(
+      begin: _rotation,
+      end: targetRotation,
+    ).animate(CurvedAnimation(parent: _controller, curve: Curves.easeOutQuart));
+
+    void updateRotation() {
+      if (mounted) {
+        setState(() {
+          _rotation = animation.value;
+        });
+      }
+    }
+
+    animation.addListener(updateRotation);
+
+    await _controller.forward();
+
+    animation.removeListener(updateRotation);
+
+    if (!mounted) return;
+
+    setState(() {
+      _rotation = targetRotation;
+      _spinning = false;
+    });
+
+    // Show the exact same meal selected before the animation.
+    await _showResultDialog(selectedMeal);
+  }
 
   Future<void> _showResultDialog(FoodWiseMeal meal) async {
     final spinAgain = await showDialog<bool>(
@@ -217,7 +253,10 @@ Future<void> _spinWheel() async {
       builder: (dialogContext) {
         return Dialog(
           backgroundColor: Colors.transparent,
-          insetPadding: const EdgeInsets.symmetric(horizontal: 22, vertical: 24),
+          insetPadding: const EdgeInsets.symmetric(
+            horizontal: 22,
+            vertical: 24,
+          ),
           child: Container(
             decoration: BoxDecoration(
               color: const Color(0xFFFFFAF5),
@@ -281,7 +320,7 @@ Future<void> _spinWheel() async {
                     ),
                     const SizedBox(height: 6),
                     Text(
-                      '₱${meal.price.toStringAsFixed(2)}',
+                      '\u20B1${meal.price.toStringAsFixed(2)}',
                       style: const TextStyle(
                         color: FoodWiseColors.deepOrange,
                         fontSize: 19,
@@ -289,9 +328,17 @@ Future<void> _spinWheel() async {
                       ),
                     ),
                     const SizedBox(height: 12),
-                    _resultDetail(Icons.category_outlined, 'Category', meal.category),
+                    _resultDetail(
+                      Icons.category_outlined,
+                      'Category',
+                      meal.category,
+                    ),
                     const SizedBox(height: 7),
-                    _resultDetail(Icons.storefront_outlined, 'Business', meal.business),
+                    _resultDetail(
+                      FoodWiseIcons.provider,
+                      'Business',
+                      meal.business,
+                    ),
                     if (meal.description.isNotEmpty) ...[
                       const SizedBox(height: 12),
                       Text(
@@ -304,7 +351,7 @@ Future<void> _spinWheel() async {
                     ],
                     const SizedBox(height: 14),
                     const Text(
-                      'Please confirm ingredients and possible cross-contact with the seller. Food listings are not a guarantee of allergen safety.',
+                      'Confirm ingredients, seasoning/spiciness and possible cross-contact with the seller. Food listings are not a guarantee of dietary suitability.',
                       style: TextStyle(
                         color: FoodWiseColors.muted,
                         fontSize: 11,
@@ -335,7 +382,9 @@ Future<void> _spinWheel() async {
                         onPressed: () => Navigator.pop(dialogContext, false),
                         style: OutlinedButton.styleFrom(
                           foregroundColor: FoodWiseColors.deepOrange,
-                          side: const BorderSide(color: FoodWiseColors.deepOrange),
+                          side: const BorderSide(
+                            color: FoodWiseColors.deepOrange,
+                          ),
                           padding: const EdgeInsets.symmetric(vertical: 14),
                           shape: RoundedRectangleBorder(
                             borderRadius: BorderRadius.circular(15),
@@ -434,9 +483,6 @@ Future<void> _spinWheel() async {
                           children: categories.map((category) {
                             final isSelected = temporarySelection == category;
                             final title = category ?? 'All Categories';
-                            final icon = category == null
-                                ? Icons.grid_view_rounded
-                                : _categoryIcon(category);
 
                             return Padding(
                               padding: const EdgeInsets.only(bottom: 8),
@@ -457,7 +503,7 @@ Future<void> _spinWheel() async {
                                     ),
                                     child: Row(
                                       children: [
-                                        Icon(icon, color: FoodWiseColors.deepOrange),
+                                        _categoryThumbnail(category),
                                         const SizedBox(width: 12),
                                         Expanded(
                                           child: Text(
@@ -521,98 +567,169 @@ Future<void> _spinWheel() async {
     _applyFilters();
   }
 
-  IconData _categoryIcon(String category) {
-    final value = category.toLowerCase();
-    if (value.contains('rice')) return Icons.rice_bowl_rounded;
-    if (value.contains('noodle')) return Icons.ramen_dining_rounded;
-    if (value.contains('beverage') || value.contains('drink')) {
-      return Icons.local_cafe_rounded;
-    }
-    if (value.contains('dessert')) return Icons.cake_rounded;
-    if (value.contains('snack')) return Icons.fastfood_rounded;
-    return Icons.restaurant_menu_rounded;
-  }
+  IconData _categoryIcon(String category) => FoodWiseIcons.category(category);
 
   Widget _buildWheel() {
+    final wheelMeals =
+        _spinning ? (_spinMeals ?? _filteredMeals) : _filteredMeals;
+
     if (_filteredMeals.isEmpty) {
-      return const BrowseState(
+      return BrowseState(
         icon: Icons.restaurant_menu_rounded,
-        title: 'No meals available',
-        message:
-            'Try changing your budget or category to find more meals.',
+        title: 'No eligible meals found',
+        message: _meals.isEmpty
+            ? 'No listings passed availability and saved dietary checks. Listings with missing ingredient information may be excluded by allergies or strict ingredient exclusions.'
+            : 'No eligible meals match this budget or category. Try adjusting these filters; your saved dietary settings remain active.',
       );
     }
 
-    return Column(
-      children: [
-        SizedBox(
-          width: 310,
-          height: 310,
-          child: Stack(
-            alignment: Alignment.center,
-            children: [
-              Transform.rotate(
-                angle: _rotation,
-                child: CustomPaint(
-                  size: const Size(300, 300),
-                  painter: _MealWheelPainter(
-                    meals: _spinning ? (_spinMeals ?? _filteredMeals) : _filteredMeals,
-                    colors: _wheelColors,
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final availableWidth = constraints.hasBoundedWidth
+            ? constraints.maxWidth
+            : MediaQuery.sizeOf(context).width;
+
+        final wheelSize =
+            math.min(310.0, math.max(0.0, availableWidth));
+
+        final painterSize = math.max(0.0, wheelSize - 10.0);
+        final hubSize = math.min(66.0, wheelSize);
+        final pointerSize = math.min(48.0, wheelSize * 0.16);
+
+        return Column(
+          children: [
+            SizedBox(
+              width: wheelSize,
+              height: wheelSize,
+              child: Stack(
+                alignment: Alignment.center,
+                children: [
+                  Transform.rotate(
+                    angle: _rotation,
+                    child: CustomPaint(
+                      size: Size.square(painterSize),
+                      painter: _MealWheelPainter(
+                        meals: wheelMeals,
+                        colors: _wheelColors,
+                        rotation: _rotation,
+                      ),
+                    ),
+                  ),
+                  Positioned(
+                    top: 0,
+                    child: Icon(
+                      Icons.arrow_drop_down_rounded,
+                      size: pointerSize,
+                      color: FoodWiseColors.charcoal,
+                    ),
+                  ),
+                  Container(
+                    width: hubSize,
+                    height: hubSize,
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      shape: BoxShape.circle,
+                      border: Border.all(
+                        color: FoodWiseColors.deepOrange,
+                        width: math.min(4.0, hubSize * 0.06),
+                      ),
+                    ),
+                    child: Icon(
+                      Icons.restaurant_rounded,
+                      color: FoodWiseColors.deepOrange,
+                      size: math.min(30.0, hubSize * 0.45),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 12),
+            const Text(
+              'Browse the list below for full meal names and prices.',
+              textAlign: TextAlign.center,
+              style: FoodWiseTypography.caption,
+            ),
+            const SizedBox(height: 24),
+            SizedBox(
+              width: double.infinity,
+              child: ElevatedButton.icon(
+                onPressed: _spinning ? null : _spinWheel,
+                icon: const Icon(FoodWiseIcons.spin),
+                label: Text(
+                  _spinning ? 'Spinning...' : 'SPIN NOW',
+                ),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: FoodWiseColors.deepOrange,
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(vertical: 17),
+                  textStyle: const TextStyle(
+                    fontWeight: FontWeight.w900,
+                    fontSize: 16,
+                  ),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(16),
                   ),
                 ),
               ),
-              const Positioned(
-                top: 0,
-                child: Icon(
-                  Icons.arrow_drop_down_rounded,
-                  size: 48,
-                  color: FoodWiseColors.charcoal,
-                ),
-              ),
-              Container(
-                width: 66,
-                height: 66,
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  shape: BoxShape.circle,
-                  border: Border.all(
-                    color: FoodWiseColors.deepOrange,
-                    width: 4,
-                  ),
-                ),
-                child: const Icon(
-                  Icons.restaurant_rounded,
-                  color: FoodWiseColors.deepOrange,
-                  size: 30,
-                ),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 24),
-        SizedBox(
-          width: double.infinity,
-          child: ElevatedButton.icon(
-            onPressed: _spinning ? null : _spinWheel,
-            icon: const Icon(Icons.casino_rounded),
-            label: Text(
-              _spinning ? 'Spinning...' : 'SPIN NOW',
             ),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: FoodWiseColors.deepOrange,
-              foregroundColor: Colors.white,
-              padding: const EdgeInsets.symmetric(vertical: 17),
-              textStyle: const TextStyle(
-                fontWeight: FontWeight.w900,
-                fontSize: 16,
-              ),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(16),
+            const SizedBox(height: 16),
+            Card(
+              margin: EdgeInsets.zero,
+              child: ExpansionTile(
+                title: Text('Meals on the wheel (${wheelMeals.length})'),
+                subtitle: const Text('View full names and prices'),
+                childrenPadding:
+                    const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                children: [
+                  for (var i = 0; i < wheelMeals.length; i++)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 10),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          CircleAvatar(
+                            radius: 16,
+                            backgroundColor:
+                                _wheelColors[i % _wheelColors.length],
+                            foregroundColor: FoodWiseColors.charcoal,
+                            child: Text(
+                              '${i + 1}',
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment:
+                                  CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  wheelMeals[i].name,
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                                Text(
+                                  wheelMeals[i].business,
+                                  style: FoodWiseTypography.caption,
+                                ),
+                                Text(
+                                  '₱${wheelMeals[i].price.toStringAsFixed(2)}',
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                ],
               ),
             ),
-          ),
-        ),
-      ],
+          ],
+        );
+      },
     );
   }
 
@@ -638,136 +755,133 @@ Future<void> _spinWheel() async {
       child: _loading
           ? const Center(child: CircularProgressIndicator())
           : _error != null
-              ? ListView(
-                  padding: const EdgeInsets.all(20),
-                  children: [
-                    const Text(
-                      'Spin the Meal',
-                      style: TextStyle(
-                        fontSize: 27,
-                        fontWeight: FontWeight.w900,
-                        color: FoodWiseColors.charcoal,
-                      ),
-                    ),
-                    BrowseState(
-                      icon: Icons.error_outline,
-                      title: 'Unable to load meals',
-                      message: _error!,
-                      actionLabel: 'Try Again',
-                      onAction: _loadMeals,
-                    ),
-                  ],
-                )
-              : ListView(
-                  padding: const EdgeInsets.all(20),
-                  children: [
-                    const Text(
-                      'Spin the Meal',
-                      style: TextStyle(
-                        fontSize: 27,
-                        fontWeight: FontWeight.w900,
-                        color: FoodWiseColors.charcoal,
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    const Text(
-                      'Let FoodWise decide what you should eat!',
-                      style: TextStyle(
-                        color: FoodWiseColors.muted,
-                      ),
-                    ),
-                    const SizedBox(height: 22),
+          ? ListView(
+              padding: const EdgeInsets.all(20),
+              children: [
+                const Text(
+                  'Spin the Meal',
+                  style: TextStyle(
+                    fontSize: 27,
+                    fontWeight: FontWeight.w900,
+                    color: FoodWiseColors.charcoal,
+                  ),
+                ),
+                BrowseState(
+                  icon: Icons.error_outline,
+                  title: 'Unable to load meals',
+                  message: _error!,
+                  actionLabel: 'Try Again',
+                  onAction: _loadMeals,
+                ),
+              ],
+            )
+          : ListView(
+              padding: const EdgeInsets.all(20),
+              children: [
+                const Text(
+                  'Spin the Meal',
+                  style: TextStyle(
+                    fontSize: 27,
+                    fontWeight: FontWeight.w900,
+                    color: FoodWiseColors.charcoal,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                const Text(
+                  'Let FoodWise decide what you should eat!',
+                  style: TextStyle(color: FoodWiseColors.muted),
+                ),
+                const SizedBox(height: 22),
 
-                    // Budget filter
-                    TextField(
-                      controller: _budgetController,
-                      enabled: !_spinning,
-                      keyboardType:
-                          const TextInputType.numberWithOptions(
-                        decimal: true,
+                // Budget filter
+                TextField(
+                  controller: _budgetController,
+                  enabled: !_spinning,
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
+                  decoration: InputDecoration(
+                    labelText: 'Budget (₱)',
+                    hintText: 'Example: 100',
+                    errorText: _budgetError,
+                    prefixIcon: const Icon(Icons.payments_outlined),
+                    filled: true,
+                    fillColor: Colors.white,
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                  ),
+                  onChanged: (_) => _applyFilters(),
+                ),
+                const SizedBox(height: 14),
+
+                // Custom category selector
+                InkWell(
+                  borderRadius: BorderRadius.circular(16),
+                  onTap: _spinning ? null : _showCategoryPicker,
+                  child: InputDecorator(
+                    decoration: InputDecoration(
+                      labelText: 'Meal Category',
+                      prefixIcon: Padding(
+                        padding: const EdgeInsets.all(8),
+                        child: _categoryThumbnail(_selectedCategory),
                       ),
-                      decoration: InputDecoration(
-                        labelText: 'Budget (₱)',
-                        hintText: 'Example: 100',
-                        errorText: _budgetError,
-                        prefixIcon:
-                            const Icon(Icons.payments_outlined),
-                        filled: true,
-                        fillColor: Colors.white,
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(14),
+                      filled: true,
+                      fillColor: Colors.white,
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 17,
+                      ),
+                      enabledBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(16),
+                        borderSide: const BorderSide(
+                          color: FoodWiseColors.border,
                         ),
                       ),
-                      onChanged: (_) => _applyFilters(),
-                    ),
-                    const SizedBox(height: 14),
-
-                    // Custom category selector
-                    InkWell(
-                      borderRadius: BorderRadius.circular(16),
-                      onTap: _spinning ? null : _showCategoryPicker,
-                      child: InputDecorator(
-                        decoration: InputDecoration(
-                          labelText: 'Meal Category',
-                          prefixIcon: const Icon(
-                            Icons.category_outlined,
-                            color: FoodWiseColors.deepOrange,
-                          ),
-                          filled: true,
-                          fillColor: Colors.white,
-                          contentPadding: const EdgeInsets.symmetric(
-                            horizontal: 14,
-                            vertical: 17,
-                          ),
-                          enabledBorder: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(16),
-                            borderSide: const BorderSide(
-                              color: FoodWiseColors.border,
-                            ),
-                          ),
-                          focusedBorder: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(16),
-                            borderSide: const BorderSide(
-                              color: FoodWiseColors.deepOrange,
-                              width: 1.5,
-                            ),
-                          ),
-                        ),
-                        child: Row(
-                          children: [
-                            Expanded(
-                              child: Text(
-                                _selectedCategory ?? 'All Categories',
-                                style: const TextStyle(
-                                  color: FoodWiseColors.charcoal,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                            ),
-                            const Icon(
-                              Icons.keyboard_arrow_down_rounded,
-                              color: FoodWiseColors.muted,
-                            ),
-                          ],
+                      focusedBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(16),
+                        borderSide: const BorderSide(
+                          color: FoodWiseColors.deepOrange,
+                          width: 1.5,
                         ),
                       ),
                     ),
-                    const SizedBox(height: 24),
-
-                    Center(
-                      child: Text(
-                        '${_filteredMeals.length} meals available',
-                        style: const TextStyle(
-                          fontWeight: FontWeight.w700,
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            _selectedCategory ?? 'All Categories',
+                            style: const TextStyle(
+                              color: FoodWiseColors.charcoal,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                        const Icon(
+                          Icons.keyboard_arrow_down_rounded,
                           color: FoodWiseColors.muted,
                         ),
-                      ),
+                      ],
                     ),
-                    const SizedBox(height: 12),
-
-                    _buildWheel(),
-                  ],
+                  ),
                 ),
+                const SizedBox(height: 24),
+
+                Center(
+                  child: Text(
+                    '${_filteredMeals.length} meals available',
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w700,
+                      color: FoodWiseColors.muted,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+
+                _buildWheel(),
+                MealExclusionPanel(exclusions: _exclusions),
+              ],
+            ),
     );
   }
 }
@@ -775,15 +889,13 @@ Future<void> _spinWheel() async {
 class _MealWheelPainter extends CustomPainter {
   final List<FoodWiseMeal> meals;
   final List<Color> colors;
+  final double rotation;
 
-  _MealWheelPainter({
-    required this.meals,
-    required this.colors,
-  });
+  _MealWheelPainter({required this.meals, required this.colors, required this.rotation});
 
   @override
   void paint(Canvas canvas, Size size) {
-    if (meals.isEmpty) return;
+    if (meals.isEmpty || size.shortestSide <= 16) return;
 
     final center = Offset(size.width / 2, size.height / 2);
     final radius = size.width / 2;
@@ -805,38 +917,49 @@ class _MealWheelPainter extends CustomPainter {
       );
 
       final textAngle = startAngle + segmentAngle / 2;
-      final textRadius = radius * 0.68;
+      final textRadius = radius * 0.66;
 
       final textPosition = Offset(
         center.dx + math.cos(textAngle) * textRadius,
         center.dy + math.sin(textAngle) * textRadius,
       );
 
-      final text = meals[i].name.length > 15
-          ? '${meals[i].name.substring(0, 13)}...'
-          : meals[i].name;
+      final text = meals[i].name;
 
       final textPainter = TextPainter(
         text: TextSpan(
           text: text,
           style: const TextStyle(
             color: FoodWiseColors.charcoal,
-            fontSize: 10,
+            fontSize: 11,
             fontWeight: FontWeight.w800,
           ),
         ),
         textDirection: TextDirection.ltr,
         maxLines: 1,
-      )..layout(maxWidth: 85);
+        ellipsis: '…',
+      )..layout(maxWidth: radius * 0.52);
 
       canvas.save();
+      // Keep text inside its slice even with a large catalog.
+      final wedge = Path()
+        ..moveTo(center.dx, center.dy)
+        ..arcTo(Rect.fromCircle(center: center, radius: radius - 8),
+            startAngle, segmentAngle, false)
+        ..close();
+      canvas.clipPath(wedge);
       canvas.translate(textPosition.dx, textPosition.dy);
-      canvas.rotate(textAngle + math.pi / 2);
+      // Radial labels use the length of the wedge, not its narrow arc.
+      // Flip the left-hand half using the current on-screen wheel angle.
+      final screenAngle = (textAngle + rotation) % (2 * math.pi);
+      final flip = screenAngle > math.pi / 2 && screenAngle < 3 * math.pi / 2;
+      canvas.rotate(textAngle + (flip ? math.pi : 0));
       textPainter.paint(
         canvas,
         Offset(-textPainter.width / 2, -textPainter.height / 2),
       );
       canvas.restore();
+      textPainter.dispose();
     }
 
     canvas.drawCircle(
@@ -851,6 +974,6 @@ class _MealWheelPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _MealWheelPainter oldDelegate) {
-    return oldDelegate.meals != meals;
+    return oldDelegate.meals != meals || oldDelegate.rotation != rotation;
   }
 }

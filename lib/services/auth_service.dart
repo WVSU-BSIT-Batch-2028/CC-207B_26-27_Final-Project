@@ -40,7 +40,11 @@ class AuthService {
   }
 
   static Future<void> sendPasswordReset(String email) async {
-    await _client.auth.resetPasswordForEmail(email.trim());
+    const redirect = String.fromEnvironment('AUTH_REDIRECT_URL');
+    await _client.auth.resetPasswordForEmail(
+      email.trim(),
+      redirectTo: redirect.isEmpty ? null : redirect,
+    );
   }
 
   /// Returns the signed-in student's row from the profiles table.

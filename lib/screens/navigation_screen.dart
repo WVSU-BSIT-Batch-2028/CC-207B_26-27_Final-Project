@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../widgets/foodwise_icons.dart';
+
 import '../foodwise_theme.dart';
 import '../services/auth_service.dart';
 import '../services/student_food_controller.dart';
@@ -156,7 +158,7 @@ class _BrandHeader extends StatelessWidget {
   );
 }
 
-/// The AI Assistant remains visually prominent even when another tab is active.
+/// Active navigation is distinct from the AI shortcut's permanent accent.
 class _FoodWiseBottomBar extends StatelessWidget {
   const _FoodWiseBottomBar({
     required this.selectedIndex,
@@ -198,12 +200,7 @@ class _FoodWiseBottomBar extends StatelessWidget {
                   Icons.auto_awesome_rounded,
                   featured: true,
                 ),
-                _item(
-                  3,
-                  'Spin Meal',
-                  Icons.casino_outlined,
-                  Icons.casino_rounded,
-                ),
+                _item(3, 'Spin Meal', FoodWiseIcons.spin, FoodWiseIcons.spin),
                 _item(
                   4,
                   'Profile',
@@ -226,9 +223,7 @@ class _FoodWiseBottomBar extends StatelessWidget {
     bool featured = false,
   }) {
     final selected = selectedIndex == index;
-    final color = selected || featured
-        ? FoodWiseColors.deepOrange
-        : FoodWiseColors.muted;
+    final color = selected ? FoodWiseColors.deepOrange : FoodWiseColors.muted;
 
     return Expanded(
       child: Semantics(
@@ -243,29 +238,31 @@ class _FoodWiseBottomBar extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               children: [
                 SizedBox(
-                  height: 54,
+                  height: 44,
                   child: Center(
                     child: featured
                         ? AnimatedContainer(
                             duration: const Duration(milliseconds: 180),
-                            width: 52,
-                            height: 52,
+                            width: 42,
+                            height: 42,
                             decoration: BoxDecoration(
                               color: selected
                                   ? FoodWiseColors.deepOrange
-                                  : FoodWiseColors.orange,
+                                  : FoodWiseColors.paleOrange,
                               borderRadius: BorderRadius.circular(17),
                             ),
-                            child: const Icon(
+                            child: Icon(
                               Icons.auto_awesome_rounded,
-                              color: Colors.white,
-                              size: 29,
+                              color: selected
+                                  ? Colors.white
+                                  : FoodWiseColors.deepOrange,
+                              size: 24,
                             ),
                           )
                         : Icon(
                             selected ? selectedIcon : icon,
                             color: color,
-                            size: 25,
+                            size: 24,
                           ),
                   ),
                 ),

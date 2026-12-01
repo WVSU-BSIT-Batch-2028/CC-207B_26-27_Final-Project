@@ -1,12 +1,8 @@
 import 'dart:convert';
 
-import 'package:http/http.dart' as http;
+import '../models/ai_result.dart';
+import 'sanity_service.dart';
 
-import 'ai_service.dart';
-import 'strapi_service.dart';
-
-/// Real published Strapi food item. Allergen fields are seller-reported;
-/// an empty list is not proof that an item is safe from cross-contact.
 class FoodWiseMeal {
   const FoodWiseMeal({
     required this.id,
@@ -22,6 +18,12 @@ class FoodWiseMeal {
     required this.allergenNotes,
     this.allergenDataValid = true,
     this.imageUrl,
+    this.lastVerifiedAt,
+    this.mealTimes = const <String>{},
+    this.mealType,
+    this.businessId,
+    this.portionDescription,
+    this.riceIncluded,
   });
 
   final String id;
@@ -37,6 +39,26 @@ class FoodWiseMeal {
   final String allergenNotes;
   final bool allergenDataValid;
   final String? imageUrl;
+  final DateTime? lastVerifiedAt;
+  final Set<String> mealTimes;
+  final String? mealType;
+  final String? businessId;
+  final String? portionDescription;
+  final String? riceIncluded;
+
+  String get mealTypeLabel => switch (mealType) {
+    'main' => 'Main meal',
+    'snack' => 'Snack',
+    'drink' => 'Drink',
+    'side' => 'Side dish',
+    'addon' => 'Add-on',
+    _ => 'Meal type not provided',
+  };
+
+  bool get hasCompleteIngredientInfo =>
+      allergenInfoProvided &&
+      ingredients.trim().isNotEmpty &&
+      allergenDataValid;
 
   static String _asText(dynamic value) => value == null ? '' : '$value';
 
@@ -60,30 +82,41 @@ class FoodWiseMeal {
   }
 
   static String? _mediaUrl(dynamic value) {
-    if (value is List && value.isNotEmpty) {
-      value = value.first;
+    if (value is! String) {
+      return null;
     }
-    final raw = _asText(_asMap(value)['url']).trim();
+
+    final raw = value.trim();
+
     if (raw.isEmpty) {
       return null;
     }
+
     final uri = Uri.tryParse(raw);
-    if (uri != null && uri.hasScheme) {
-      return raw;
+
+    if (uri == null || (uri.scheme != 'https' && uri.scheme != 'http')) {
+      return null;
     }
-    return Uri.parse(StrapiService.baseUrl).resolve(raw).toString();
+
+    return uri.toString();
   }
 
-  /// Returns true only when Strapi supplied a parseable allergen array.
-  /// Null or malformed data must not be treated as a verified empty list.
+  static bool _knownAllergen(String value) {
+    final normalized = value.trim().toLowerCase();
+    return FoodWiseMealService._allergenAliases.entries.any(
+      (entry) => entry.key == normalized || entry.value.contains(normalized),
+    );
+  }
+
   static bool _isValidAllergenArray(dynamic value) {
     if (value is List) {
-      return value.every((item) => item is String);
+      return value.every((item) => item is String && _knownAllergen(item));
     }
     if (value is String) {
       try {
         final decoded = jsonDecode(value);
-        return decoded is List && decoded.every((item) => item is String);
+        return decoded is List &&
+            decoded.every((item) => item is String && _knownAllergen(item));
       } catch (_) {
         return false;
       }
@@ -114,23 +147,44 @@ class FoodWiseMeal {
         .toSet();
   }
 
-  static FoodWiseMeal? fromStrapi(Map<String, dynamic> record) {
+  static FoodWiseMeal? fromSanity(Map<String, dynamic> record) {
     final data = _asMap(record);
+
     if (data['isAvailable'] != true) {
-      return null;
-    }
-    if (data.containsKey('publishedAt') && data['publishedAt'] == null) {
       return null;
     }
 
     final name = _asText(data['name']).trim();
+    final documentId = _asText(data['_id']).trim();
+
     final price = double.tryParse(_asText(data['price']));
-    if (name.isEmpty || price == null || !price.isFinite || price < 0) {
+
+    if (documentId.isEmpty ||
+        name.isEmpty ||
+        price == null ||
+        !price.isFinite ||
+        price < 0) {
       return null;
     }
 
     return FoodWiseMeal(
-      id: _asText(data['documentId'] ?? data['id']),
+      id: documentId,
+      businessId: _asText(_asMap(data['business'])['_id']).trim(),
+      mealType:
+          const {
+            'main',
+            'snack',
+            'drink',
+            'side',
+            'addon',
+          }.contains(data['mealType'])
+          ? data['mealType'] as String
+          : null,
+      portionDescription: _asText(data['portionDescription']).trim(),
+      riceIncluded:
+          const {'yes', 'no', 'unknown'}.contains(data['riceIncluded'])
+          ? data['riceIncluded'] as String
+          : null,
       name: name,
       description: _asText(data['description']).trim(),
       price: price,
@@ -144,9 +198,19 @@ class FoodWiseMeal {
       allergenDataValid:
           _isValidAllergenArray(data['containsAllergens']) &&
           _isValidAllergenArray(data['mayContainAllergens']),
-      imageUrl: _mediaUrl(data['image']),
+      imageUrl: _mediaUrl(data['imageUrl']),
+      lastVerifiedAt: DateTime.tryParse(_asText(data['lastVerifiedAt'])),
+      mealTimes: data['mealTimes'] is List
+          ? (data['mealTimes'] as List).whereType<String>().toSet()
+          : const <String>{},
     );
   }
+}
+
+class MealExclusion {
+  const MealExclusion(this.meal, this.reason);
+  final FoodWiseMeal meal;
+  final String reason;
 }
 
 class FoodWiseMealMatch {
@@ -166,73 +230,21 @@ class FoodWiseMealMatch {
 }
 
 class FoodWiseMealService {
-  static Future<List<FoodWiseMeal>> fetchAvailableMeals() async {
-    const pageSize = 100;
-    // Avoid silently returning a partial catalog if pagination is misconfigured
-    // or the catalog grows unexpectedly large.
-    const maxPages = 100;
+  static Future<List<FoodWiseMeal>> fetchAvailableMeals({
+    String language = 'en',
+  }) async {
+    final records = await SanityService.fetchFoodItemRecords(
+      language: language,
+      availableOnly: true,
+    );
 
     final meals = <FoodWiseMeal>[];
-    final seen = <String>{};
 
-    // Strapi's public API returns published entries by default.
-    for (var page = 1; page <= maxPages; page++) {
-      final url = Uri.parse('${StrapiService.baseUrl}/api/food-items').replace(
-        queryParameters: {
-          'populate': '*',
-          'pagination[page]': '$page',
-          'pagination[pageSize]': '$pageSize',
-          'filters[isAvailable][\$eq]': 'true',
-        },
-      );
-      final response = await http
-          .get(url, headers: const {'Accept': 'application/json'})
-          .timeout(const Duration(seconds: 15));
-      if (response.statusCode != 200) {
-        throw Exception(
-          'Strapi HTTP ${response.statusCode}: check CMS, public permissions and CORS.',
-        );
-      }
+    for (final record in records) {
+      final meal = FoodWiseMeal.fromSanity(record);
 
-      final decoded = jsonDecode(response.body);
-      if (decoded is! Map || decoded['data'] is! List) {
-        throw const FormatException('Unexpected Strapi response format.');
-      }
-
-      final records = decoded['data'] as List;
-      for (final value in records) {
-        if (value is! Map) {
-          continue;
-        }
-        final meal = FoodWiseMeal.fromStrapi(Map<String, dynamic>.from(value));
-        if (meal == null) {
-          continue;
-        }
-        final key = meal.id.isNotEmpty
-            ? meal.id
-            : '${meal.name}|${meal.business}';
-        if (seen.add(key)) {
-          meals.add(meal);
-        }
-      }
-
-      final meta = decoded['meta'];
-      final paging = meta is Map ? meta['pagination'] : null;
-      final pages = paging is Map
-          ? (paging['pageCount'] as num?)?.toInt()
-          : null;
-      final hasMorePages =
-          records.isNotEmpty &&
-          (pages != null ? page < pages : records.length == pageSize);
-
-      if (!hasMorePages) {
-        break;
-      }
-      if (page == maxPages) {
-        throw StateError(
-          'The meal catalog exceeds the supported pagination limit. '
-          'Increase maxPages or review the Strapi pagination response.',
-        );
+      if (meal != null) {
+        meals.add(meal);
       }
     }
 
@@ -259,8 +271,6 @@ class FoodWiseMealService {
     return null;
   }
 
-  // Standardized vocabulary used in Strapi's JSON allergen arrays.
-  // NOTE: wheat is not the only source of gluten. Seller confirmation remains essential.
   static const Map<String, Set<String>> _allergenAliases = {
     'milk': {
       'milk',
@@ -564,6 +574,7 @@ class FoodWiseMealService {
   static List<FoodWiseMealMatch> rank({
     required List<FoodWiseMeal> meals,
     required FoodWiseAiResult interpretation,
+    List<MealExclusion>? exclusions,
     Set<String> acceptedSuggestions = const {},
     bool restrictionsConfirmed = false,
     Set<String> savedLabels = const <String>{},
@@ -874,6 +885,14 @@ class FoodWiseMealService {
       nonOverrideableFoods.addAll({'fish', 'seafood'});
     }
     if (requestedFoods.intersection(nonOverrideableFoods).isNotEmpty) {
+      for (final meal in meals) {
+        exclusions?.add(
+          MealExclusion(
+            meal,
+            'Your request conflicts with a saved allergy or Always exclude setting.',
+          ),
+        );
+      }
       return const <FoodWiseMealMatch>[];
     }
 
@@ -1199,10 +1218,34 @@ class FoodWiseMealService {
     }
 
     final safetyRestrictionsActive = safetyLabels.isNotEmpty;
+    // Spiciness is a taste preference, not an allergen declaration. Missing
+    // allergen fields alone must not exclude every listing for avoid_spicy.
+    // Other strict exclusions and all allergy restrictions still fail closed.
+    final requiresCompleteIngredientInfo =
+        safetyRestrictionsActive ||
+        normalizedAlwaysExclude.any((label) => label != 'avoid_spicy');
     final ranked = <FoodWiseMealMatch>[];
 
     for (final meal in meals) {
-      if (budget != null && meal.price > budget) continue;
+      void reject(String reason) =>
+          exclusions?.add(MealExclusion(meal, reason));
+      if (!meal.price.isFinite || meal.price < 0) {
+        reject('Missing or invalid price.');
+        continue;
+      }
+      if (budget != null && meal.price > budget) {
+        reject(
+          'Over budget: ₱${meal.price.toStringAsFixed(2)} exceeds ₱${budget.toStringAsFixed(2)}.',
+        );
+        continue;
+      }
+      // Unknown ingredients cannot qualify for a hard restriction.
+      if (requiresCompleteIngredientInfo && !meal.hasCompleteIngredientInfo) {
+        reject(
+          'Missing seller ingredient or allergen information required by your saved restrictions.',
+        );
+        continue;
+      }
 
       final contains = _standardize(meal.containsAllergens);
       final mayContain = _standardize(meal.mayContainAllergens);
@@ -1215,17 +1258,38 @@ class FoodWiseMealService {
         combinedText,
       );
 
-      if (contains.intersection(excludedAllergens).isNotEmpty) continue;
-      if (mayContain.intersection(excludedAllergens).isNotEmpty) continue;
+      if (contains.intersection(excludedAllergens).isNotEmpty) {
+        reject(
+          'Contains an excluded ingredient: ${contains.intersection(excludedAllergens).join(', ')}.',
+        );
+        continue;
+      }
+      if (mayContain.intersection(excludedAllergens).isNotEmpty) {
+        reject(
+          'Seller reports possible cross-contact with: ${mayContain.intersection(excludedAllergens).join(', ')}.',
+        );
+        continue;
+      }
 
       // Use the dairy-specific checker so clearly plant-based alternatives
       // are not rejected, while actual dairy ingredients remain excluded.
       if (excludedAllergens.contains('milk') &&
           _hasDairyIngredient(combinedText)) {
+        reject('Contains an excluded ingredient: dairy.');
         continue;
       }
 
-      if (_hasWord(restrictionCheckText, textExclusions)) continue;
+      if (_hasWord(restrictionCheckText, textExclusions)) {
+        final terms =
+            textExclusions
+                .where((term) => _hasWord(restrictionCheckText, [term]))
+                .toList()
+              ..sort();
+        reject(
+          'Contains an excluded ingredient or description: ${terms.join(', ')}.',
+        );
+        continue;
+      }
 
       final matchedRequestedFoods = <String>{};
       for (final food in requestedFoods) {
@@ -1237,6 +1301,9 @@ class FoodWiseMealService {
 
       // Every positively requested food must be present in the listing.
       if (matchedRequestedFoods.length != requestedFoods.length) {
+        reject(
+          'Listing does not specify the requested ${requestedFoods.difference(matchedRequestedFoods).join(', ')}.',
+        );
         continue;
       }
 
@@ -1283,11 +1350,14 @@ class FoodWiseMealService {
       }
 
       // Seller-provided details are not independently verified.
-      final infoComplete =
-          meal.allergenInfoProvided &&
-          meal.ingredients.isNotEmpty &&
-          meal.allergenDataValid;
+      final infoComplete = meal.hasCompleteIngredientInfo;
       final verificationMessages = <String>[];
+      if (activeAvoidLabels.contains('avoid_spicy')) {
+        verificationMessages.add(
+          'No spicy ingredients were identified in the listing. '
+          'Spiciness is not verified; confirm seasoning with the seller.',
+        );
+      }
       if (!infoComplete) {
         verificationMessages.add(
           'Ingredient/allergen information is missing or incomplete. '

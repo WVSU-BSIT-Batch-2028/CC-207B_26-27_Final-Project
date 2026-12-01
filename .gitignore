@@ -2,6 +2,7 @@
 *.class
 *.log
 *.pyc
+__pycache__/
 *.swp
 .DS_Store
 .atom/
@@ -49,4 +50,11 @@ app.*.map.json
 .widget_preview/
 
 .env
+.env.*
+!.env.example
+config.local.json
+evaluation/private/
+ml/.venv/
+ml/runs/
+*.tsbuildinfo
 .vscode/settings.json

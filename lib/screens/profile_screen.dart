@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'saved_plans_screen.dart';
+
 import '../utils/app_feedback.dart';
 import '../widgets/feedback_banner.dart';
 import '../foodwise_theme.dart';
@@ -172,14 +174,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         color: FoodWiseColors.muted,
                       ),
                     ),
-                    const SizedBox(height: 10),
-                    OutlinedButton.icon(
-                      onPressed: _signingOut
-                          ? null
-                          : () => _openSettings(const ProfileSettingsScreen()),
-                      icon: const Icon(Icons.edit_outlined),
-                      label: const Text('Edit profile'),
-                    ),
                   ],
                 ),
               );
@@ -194,6 +188,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
             onTap: () => _openSettings(const ProfileSettingsScreen()),
           ),
           const SizedBox(height: FoodWiseSpacing.xl),
+          _tile(
+            icon: Icons.event_note,
+            title: 'Saved meal plans',
+            subtitle: 'Revisit plans and planned daily spending',
+            onTap: () => _openSettings(const SavedPlansScreen()),
+          ),
+          const SizedBox(height: 16),
           _heading('Personalization'),
           _tile(
             icon: Icons.restaurant_menu_rounded,

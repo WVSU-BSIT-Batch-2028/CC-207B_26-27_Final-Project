@@ -86,7 +86,11 @@ class DietaryPreferenceService {
         .from('dietary_preferences')
         .select('labels, always_exclude_labels')
         .eq('user_id', id)
-        .maybeSingle();
+        .maybeSingle()
+        .timeout(const Duration(seconds: 20));
+    if (_userId != id) {
+      throw StateError('Your session changed. Please try again.');
+    }
 
     final rawLabels = record?['labels'];
     final labels = rawLabels is List
@@ -124,12 +128,18 @@ class DietaryPreferenceService {
         .where((label) => label.startsWith('avoid_'))
         .toSet();
 
-    await _db.from('dietary_preferences').upsert({
-      'user_id': id,
-      'labels': labels.toList()..sort(),
-      'always_exclude_labels': strictAvoidances.toList()..sort(),
-      'updated_at': DateTime.now().toUtc().toIso8601String(),
-    }, onConflict: 'user_id');
+    await _db
+        .from('dietary_preferences')
+        .upsert({
+          'user_id': id,
+          'labels': labels.toList()..sort(),
+          'always_exclude_labels': strictAvoidances.toList()..sort(),
+          'updated_at': DateTime.now().toUtc().toIso8601String(),
+        }, onConflict: 'user_id')
+        .timeout(const Duration(seconds: 20));
+    if (_userId != id) {
+      throw StateError('Your session changed. Please try again.');
+    }
 
     return DietaryPreferences(
       labels: labels,

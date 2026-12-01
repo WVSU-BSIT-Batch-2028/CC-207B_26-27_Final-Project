@@ -1,11 +1,14 @@
 import 'package:flutter/material.dart';
 
+import '../widgets/meal_exclusion_panel.dart';
+
 import '../services/dietary_preference_service.dart';
 import '../services/ai_service.dart';
 import '../services/meal_service.dart';
 import 'dietary_settings_screen.dart';
+import 'meal_planner_screen.dart';
 
-/// Student-facing meal search using published Strapi listings and FoodWise AI.
+/// Student-facing meal search using published Sanity listings and FoodWise AI.
 class AiAssistantScreen extends StatefulWidget {
   /// When embedded, StudentNavigationScreen owns the outer Scaffold/header.
   final bool embedded;
@@ -45,6 +48,7 @@ class _AiAssistantScreenState extends State<AiAssistantScreen> {
 
   List<FoodWiseMeal> _meals = [];
   List<FoodWiseMealMatch> _matches = [];
+  final List<MealExclusion> _exclusions = [];
   FoodWiseAiResult? _result;
   final Set<String> _acceptedSuggestions = {};
 
@@ -186,7 +190,9 @@ class _AiAssistantScreenState extends State<AiAssistantScreen> {
     final result = _result;
     if (result == null) return;
 
+    _exclusions.clear();
     _matches = FoodWiseMealService.rank(
+      exclusions: _exclusions,
       meals: _meals,
       interpretation: result,
       acceptedSuggestions: _acceptedSuggestions,
@@ -576,7 +582,7 @@ class _AiAssistantScreenState extends State<AiAssistantScreen> {
           tilePadding: EdgeInsets.zero,
           childrenPadding: const EdgeInsets.only(bottom: 8),
           title: const Text(
-            'Optional refinements',
+            'AI suggested refinements',
             style: TextStyle(
               color: _charcoal,
               fontSize: 13,
@@ -827,6 +833,40 @@ class _AiAssistantScreenState extends State<AiAssistantScreen> {
             ),
             const SizedBox(height: 14),
             _profileCard(),
+            if (!_busy)
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: Icon(
+                  _ai.modelReady && _ai.modelError == null
+                      ? Icons.check_circle_outline
+                      : Icons.info_outline,
+                ),
+                title: Text(
+                  _ai.modelReady && _ai.modelError == null
+                      ? 'On-device AI ready'
+                      : 'Basic search fallback',
+                ),
+                subtitle: Text(
+                  _ai.modelReady && _ai.modelError == null
+                      ? 'AI suggestions are optional. Review before applying.'
+                      : 'The model is unavailable. Explicit search filters still work.',
+                ),
+                trailing: _ai.modelError != null
+                    ? TextButton(
+                        onPressed: _initialize,
+                        child: const Text('Retry'),
+                      )
+                    : null,
+              ),
+            OutlinedButton.icon(
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => const MealPlannerScreen(),
+                ),
+              ),
+              icon: const Icon(Icons.account_balance_wallet_outlined),
+              label: const Text('Plan two meals within one budget'),
+            ),
             const SizedBox(height: 12),
             _panel(
               child: Column(
@@ -996,6 +1036,7 @@ class _AiAssistantScreenState extends State<AiAssistantScreen> {
                     ],
                   ),
                 ),
+              MealExclusionPanel(exclusions: _exclusions),
               for (final match in _matches.take(30)) _mealCard(match),
               if (_matches.length > 30)
                 Text(

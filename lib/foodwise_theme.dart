@@ -225,6 +225,19 @@ class FoodWiseTheme {
       progressIndicatorTheme: const ProgressIndicatorThemeData(
         color: FoodWiseColors.deepOrange,
       ),
+      switchTheme: SwitchThemeData(
+        thumbColor: WidgetStateProperty.resolveWith(
+          (states) => states.contains(WidgetState.selected)
+              ? FoodWiseColors.surface
+              : FoodWiseColors.muted,
+        ),
+        trackColor: WidgetStateProperty.resolveWith(
+          (states) => states.contains(WidgetState.selected)
+              ? FoodWiseColors.deepOrange
+              : FoodWiseColors.paleOrange,
+        ),
+        trackOutlineColor: const WidgetStatePropertyAll(FoodWiseColors.muted),
+      ),
       snackBarTheme: SnackBarThemeData(
         behavior: SnackBarBehavior.floating,
         backgroundColor: FoodWiseColors.charcoal,

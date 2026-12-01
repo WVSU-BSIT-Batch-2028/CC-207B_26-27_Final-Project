@@ -10,6 +10,8 @@
     1,
     27
   ],
-  "confidence_threshold": 0.75,
-  "number_of_labels": 27
+  "confidence_threshold": 0.725,
+  "number_of_labels": 27,
+  "model_version": "v2-cnn",
+  "dataset_sha256": "43a3f207059dcc69ab0794c481375f0e56f3bef7ab2323673984deb1cf725cb0"
 }

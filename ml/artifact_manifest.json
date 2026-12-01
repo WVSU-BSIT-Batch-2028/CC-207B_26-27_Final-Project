@@ -1,0 +1,18 @@
+{
+  "foodwise_intent.tflite": {
+    "bytes": 167352,
+    "sha256": "ff9bfe6e0a6828d54826fba56a50474653844272b9362f99bfe27a15ea8e6ed1"
+  },
+  "labels.json": {
+    "bytes": 514,
+    "sha256": "00b46a18b2bfa9251c1d85f1b30359868f29d5df57a3f5368f766f344bad87d0"
+  },
+  "model_config.json": {
+    "bytes": 390,
+    "sha256": "2adeb8ab3aac93f89efc0d8e34fdda375d6b169e0a1bb3edfc025c22ad6c2255"
+  },
+  "vocabulary.json": {
+    "bytes": 4724,
+    "sha256": "7218cb80ec46bc10ab0fe41d25895206ea42a9f3561a955495df06ceb7919bdb"
+  }
+}
