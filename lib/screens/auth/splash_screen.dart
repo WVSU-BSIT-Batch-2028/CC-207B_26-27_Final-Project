@@ -67,7 +67,7 @@ class _SplashScreenState extends State<SplashScreen> {
                     ],
                   ),
                   child: const Icon(
-                    Icons.restaurant_rounded,
+                    Icons.restaurant_menu_rounded,
                     color: FoodWiseColors.deepOrange,
                     size: 57,
                   ),
