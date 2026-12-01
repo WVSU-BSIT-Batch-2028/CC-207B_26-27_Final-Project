@@ -92,3 +92,6 @@ flutter test
 ```
 
 The mode tests cover the Demo indicator, state isolation, unavailable routes, offline routes, and faculty behavior. Live smoke tests against a configured project and on-campus or device verification are separate from these local checks.
+
+
+ph.edu.wvsu.wayfinder://login-callback/
