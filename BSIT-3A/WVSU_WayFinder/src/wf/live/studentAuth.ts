@@ -1,14 +1,15 @@
 import { createClient, type User } from "@supabase/supabase-js";
 import { useEffect, useState } from "react";
+import type { StudentDatabase } from "./account";
 
 const domain = "wvsu.edu.ph";
 const url = import.meta.env.VITE_SUPABASE_URL;
 const key = import.meta.env.VITE_SUPABASE_ANON_KEY;
-let client: ReturnType<typeof createClient> | undefined;
+let client: ReturnType<typeof createClient<StudentDatabase>> | undefined;
 let callback: Promise<string | null> | undefined;
 
-function authClient() {
-  return client ??= createClient(url!, key!, {
+export function authClient() {
+  return client ??= createClient<StudentDatabase>(url!, key!, {
     auth: { flowType: "pkce", detectSessionInUrl: false, storageKey: "wayfinder-student-auth" },
   });
 }
@@ -17,6 +18,25 @@ export function studentEmail(user?: User): string | null {
   const email = user?.email;
   return email && user.email_confirmed_at && user.app_metadata.provider === "google"
     && /^[^@]+@wvsu\.edu\.ph$/i.test(email) ? email : null;
+}
+
+export async function saveAccountMetadata(owner: string, profile: object) {
+  const { data: { session }, error } = await authClient().auth.getSession();
+  if (error || session?.user.id !== owner || !studentEmail(session.user)) {
+    throw new Error("Your account changed.");
+  }
+  // Bind the write to this session's token even if another tab switches accounts.
+  const response = await fetch(`${url!.replace(/\/$/, "")}/auth/v1/user`, {
+    method: "PUT",
+    headers: { apikey: key!, Authorization: `Bearer ${session.access_token}`, "Content-Type": "application/json" },
+    body: JSON.stringify({
+      data: { wayfinder_profile: { ...session.user.user_metadata.wayfinder_profile, ...profile } },
+    }),
+  });
+  if (!response.ok) throw new Error("Could not save your profile.");
+  const user: User = await response.json();
+  if (user.id !== owner || !studentEmail(user)) throw new Error("Your account changed.");
+  return user;
 }
 
 function finishCallback() {
@@ -42,19 +62,49 @@ function finishCallback() {
 
 export function useStudentAuth(live: boolean) {
   const enabled = Boolean(live && url && key && !key.startsWith("sb_secret_"));
-  const [email, setEmail] = useState<string | null>(null);
+  const [user, setUser] = useState<User | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(enabled);
   useEffect(() => {
     if (!enabled) return;
     let active = true;
-    const { data: { subscription } } = authClient().auth.onAuthStateChange((_, session) => {
-      if (active) setEmail(studentEmail(session?.user));
+    let revision = 0;
+    let eventOwner: string | null | undefined;
+    const accept = (value?: User) => setUser(value && studentEmail(value) ? value : null);
+    const { data: { subscription } } = authClient().auth.onAuthStateChange((event, session) => {
+      if (event === "INITIAL_SESSION") return;
+      if (!active) return;
+      const next = session?.user;
+      const nextOwner = next && studentEmail(next) ? next.id : null;
+      if (event === "SIGNED_IN" && eventOwner === nextOwner) return;
+      eventOwner = nextOwner;
+      revision++;
+      accept(next);
     });
     void finishCallback().then(async (message) => {
+      const beforeRestore = revision;
       const { data } = await authClient().auth.getSession();
+      const session = data.session;
+      const requested = revision;
+      const compatible = beforeRestore === requested || eventOwner === (session?.user.id ?? null);
+      let restored = session?.user;
+      if (active && compatible && session?.access_token) {
+        // A profile update on this or another client can be newer than the cached session.
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        try {
+          const result = await Promise.race([
+            authClient().auth.getUser(session.access_token),
+            new Promise<null>(resolve => { timer = setTimeout(() => resolve(null), 4000); }),
+          ]);
+          if (result?.data.user && result.data.user.id === restored?.id) restored = result.data.user;
+        } catch { /* Keep the restored profile when the network is unavailable. */ }
+        finally { clearTimeout(timer); }
+      }
       if (active) {
-        setEmail(studentEmail(data.session?.user));
+        if (compatible && requested === revision) {
+          eventOwner = restored && studentEmail(restored) ? restored.id : null;
+          accept(restored);
+        }
         if (message) setError(message);
         setPending(false);
       }
@@ -91,5 +141,6 @@ export function useStudentAuth(live: boolean) {
     setError("Couldn’t sign out. Try again.");
     return false;
   }
-  return { enabled, email, error, pending, signIn, signOut };
+  const refreshProfile = (updated: User) => setUser(current => current?.id === updated.id ? updated : current);
+  return { enabled, user, email: studentEmail(user ?? undefined), error, pending, signIn, signOut, refreshProfile };
 }

@@ -188,9 +188,18 @@ const toProcess = (r: ProcessRow): ProcessGuide => ({
 });
 
 export async function liveProcesses(q: string): Promise<ProcessGuide[]> {
-  const n = clean(q);
-  const filter = n ? `&or=(name.ilike.*${encodeURIComponent(n)}*,summary.ilike.*${encodeURIComponent(n)}*)` : "";
-  return (await get<ProcessRow[]>(`processes?${PROCESS_SELECT}&is_published=eq.true&status=eq.verified${filter}&order=name.asc`)).map(toProcess);
+  const query = q.trim().toLowerCase();
+  const guides: ProcessGuide[] = [];
+  for (let offset = 0; ; offset += 500) {
+    const rows = await get<ProcessRow[]>(`processes?${PROCESS_SELECT}&is_published=eq.true&status=eq.verified&order=name.asc,id.asc&limit=500&offset=${offset}`);
+    for (const row of rows) {
+      const guide = toProcess(row);
+      const text = [guide.name, guide.summary, guide.beforeYouStart,
+        ...guide.requirements.map(r => r.text), ...guide.steps.flatMap(step => [step.title, step.action])];
+      if (!query || text.join(" ").toLowerCase().includes(query)) guides.push(guide);
+    }
+    if (rows.length < 500) return guides;
+  }
 }
 
 export async function liveProcess(id: string): Promise<ProcessGuide | null> {

@@ -115,3 +115,20 @@ npm run build     # type-check + production build
 - Deploy `ai-guide`.
 - Have a native speaker review the Tagalog and Hiligaynon text.
 - Add background push reminders, which need a service worker, VAPID keys and a scheduler.
+
+### React timetable parity with Flutter
+
+React Live now offers Google sign-in and first-time profile setup while retaining
+guest access. Signed-in users share `class_sessions`, private schedule uploads, and
+profile metadata with Flutter. Guests save schedules only in the current browser.
+Home and My Schedule use the same timetable state, including uploaded and edited
+classes. PDF/image imports open a review before saving; additional uploads append
+and skip duplicate meetings. Replacement requires confirmation and saves atomically.
+Class details support code, description, selected meeting room, and subject professor.
+
+Migration `supabase/migrations/0014_manage_student_timetable.sql` defines the cloud
+class edit and replacement RPCs. Allow the React `/login` callback URL
+(for example `http://localhost:5173/login`) in Supabase Auth redirect settings.
+Browser reminders require explicit permission and the tab to remain open; Flutter
+provides native background reminders. Notifications are available in profile settings
+and the notifications screen. No passwords or authentication tokens are displayed.

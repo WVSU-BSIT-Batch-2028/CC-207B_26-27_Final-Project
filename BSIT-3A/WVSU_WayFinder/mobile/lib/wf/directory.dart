@@ -32,7 +32,7 @@ class DirectoryProcessScreen extends StatelessWidget {
     if (!verified && (state.demo || state.processFor(id) != null)) {
       return ProcessScreen(id: id, step: step);
     }
-    final repo = state.services.processes;
+    final repo = state.processes;
     if (state.demo || repo == null || !_processId.hasMatch(id)) {
       return const UnavailableScreen('University process', 'This process guide is unavailable.', back: _processTab);
     }
@@ -64,7 +64,7 @@ class _LiveProcessList extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final repo = context.wf.services.processes;
+    final repo = context.wf.processes;
     if (repo == null) return const Text('Connect to Live Mode to browse verified processes.', style: T.small);
     return Loader<List<ProcessGuide>>(
       loadKey: query, what: 'process guides', load: () => repo.list(query),
@@ -215,7 +215,7 @@ class _DirState extends State<DirectoryScreen> {
       Expanded(child: ListView(padding: const EdgeInsets.fromLTRB(20, 0, 20, 110), children: [
         Text('Directory', style: T.h1()), const SizedBox(height: 16),
         TextField(controller: tc, textInputAction: TextInputAction.search, onSubmitted: (v) => context.replace('/directory?tab=$tab&q=${enc(v)}'),
-          decoration: fieldDeco(tab == 'faculty' ? 'Search by name, title or email' : tab == 'processes' && !s.demo ? 'Search verified processes' : 'Try “Registrar” or “transcript”', prefix: const Icon(Ic.search, color: C.navy2))),
+          decoration: fieldDeco(tab == 'faculty' ? 'Search by name, title or email' : tab == 'processes' && !s.demo ? 'Search guides, documents or requirements' : 'Try “Registrar” or “transcript”', prefix: const Icon(Ic.search, color: C.navy2))),
         const SizedBox(height: 16),
         SingleChildScrollView(scrollDirection: Axis.horizontal, child: Row(children: [for (final c in chips) Padding(padding: const EdgeInsets.only(right: 8), child: Semantics(selected: c.$1 == tab, button: true, child: Material(color: c.$1 == tab ? C.navy2 : Colors.white, shape: StadiumBorder(side: c.$1 == tab ? BorderSide.none : const BorderSide(color: C.line2)),
           child: InkWell(customBorder: const StadiumBorder(), onTap: () => context.replace('/directory?tab=${c.$1}${q.isNotEmpty ? '&q=${enc(q)}' : ''}'), child: Container(height: 40, padding: const EdgeInsets.symmetric(horizontal: 16), alignment: Alignment.center,

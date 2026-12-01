@@ -16,10 +16,17 @@ class LiveTimetableImport extends StatefulWidget {
 
 class _LiveTimetableImportState extends State<LiveTimetableImport> {
   ScheduleDocumentStore? _documents;
+  String? _reviewOwner;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    final owner = context.wf.timetable?.userId;
+    if (_reviewOwner != null && _reviewOwner != owner) {
+      _documents?.dispose();
+      _documents = null;
+    }
+    _reviewOwner = owner;
     _documents ??= ScheduleDocumentStore(
       temporary: context.wf.timetable != null,
     );
@@ -37,6 +44,7 @@ class _LiveTimetableImportState extends State<LiveTimetableImport> {
     return Scaffold(
       body: SafeArea(
         child: ImportScheduleScreen(
+          key: ObjectKey(_documents),
           documents: _documents!,
           replacesTimetable: widget.replace,
           savesToAccount: state.timetable != null,

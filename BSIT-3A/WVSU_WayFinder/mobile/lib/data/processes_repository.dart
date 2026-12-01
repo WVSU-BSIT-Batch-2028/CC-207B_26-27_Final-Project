@@ -15,9 +15,10 @@ class ProcessStep {
 }
 
 class ProcessGuide {
-  const ProcessGuide({required this.id, required this.name, this.summary, this.beforeYouStart, this.source, required this.documents, required this.notes, required this.steps, required this.isDemo});
+  const ProcessGuide({required this.id, required this.name, this.summary, this.beforeYouStart, required this.documents, required this.notes, required this.steps, required this.isDemo, this.source});
   final String id, name;
-  final String? summary, beforeYouStart, source;
+  final String? source;
+  final String? summary, beforeYouStart;
   final List<String> documents, notes;
   final List<ProcessStep> steps;
   final bool isDemo;
@@ -56,21 +57,26 @@ class LiveProcessesRepository implements ProcessesRepository {
   bool get isDemo => false;
 
   Future<List<ProcessGuide>> _get(String filter) async {
-    final http.Response res;
-    try {
-      res = await _client.get(Uri.parse('${config.restBase}/processes?$_select&is_published=eq.true&status=eq.verified$filter&order=name.asc'),
-          headers: {'apikey': config.supabasePublishableKey, 'Accept': 'application/json'});
-    } catch (_) {
-      throw PlacesException('network error');
+    final guides = <ProcessGuide>[];
+    for (var offset = 0; ; offset += 500) {
+      final http.Response res;
+      try {
+        res = await _client.get(Uri.parse('${config.restBase}/processes?$_select&is_published=eq.true&status=eq.verified$filter&order=name.asc,id.asc&limit=500&offset=$offset'),
+          headers: {'apikey': config.supabasePublishableKey, 'Accept': 'application/json'}).timeout(const Duration(seconds: 20));
+      } catch (_) { throw PlacesException('network error'); }
+      if (res.statusCode != 200) throw PlacesException('HTTP ${res.statusCode}');
+      final rows = (jsonDecode(res.body) as List).cast<Map<String, dynamic>>();
+      guides.addAll(rows.map((j) => _parse(j, demo: false)));
+      if (rows.length < 500) return guides;
     }
-    if (res.statusCode != 200) throw PlacesException('HTTP ${res.statusCode}');
-    return (jsonDecode(res.body) as List).cast<Map<String, dynamic>>().map((j) => _parse(j, demo: false)).toList();
   }
 
   @override
-  Future<List<ProcessGuide>> list(String query) {
-    final q = query.replaceAll(RegExp(r'[*,()\\]'), ' ').trim();
-    return _get(q.isEmpty ? '' : '&name=ilike.*${Uri.encodeQueryComponent(q)}*');
+  Future<List<ProcessGuide>> list(String query) async {
+    final q = query.trim().toLowerCase();
+    final guides = await _get('');
+    return guides.where((p) => q.isEmpty || [p.name, p.summary, p.beforeYouStart, ...p.documents, ...p.notes,
+      ...p.steps.expand((s) => [s.title, s.action])].whereType<String>().join(' ').toLowerCase().contains(q)).toList();
   }
 
   @override
