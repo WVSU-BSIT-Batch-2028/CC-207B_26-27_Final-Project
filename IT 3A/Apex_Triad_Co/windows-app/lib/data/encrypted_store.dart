@@ -5,6 +5,7 @@ import 'package:cryptography/cryptography.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:path_provider/path_provider.dart';
 import '../core/outbox.dart';
+import 'firebase_identity.dart';
 
 String uniqueId() {
   final random = Random.secure();
@@ -12,7 +13,7 @@ String uniqueId() {
       .replaceAll('=', '');
 }
 
-class Vault {
+class Vault implements FirebaseRefreshTokenStore {
   Vault({this.namespace = ''});
   final String namespace;
   String _storageKey(String type) =>
@@ -77,6 +78,15 @@ class Vault {
   Future<void> writeToken(String value) =>
       _secure.write(key: _storageKey('bearer'), value: value);
   Future<void> clearToken() => _secure.delete(key: _storageKey('bearer'));
+  @override
+  Future<String?> readFirebaseRefreshToken() =>
+      _secure.read(key: _storageKey('firebase-refresh-token'));
+  @override
+  Future<void> writeFirebaseRefreshToken(String value) =>
+      _secure.write(key: _storageKey('firebase-refresh-token'), value: value);
+  @override
+  Future<void> clearFirebaseRefreshToken() =>
+      _secure.delete(key: _storageKey('firebase-refresh-token'));
 
   Future<Json?> _read(String name) async {
     final target = File('${_directory.path}${Platform.pathSeparator}$name.enc');
