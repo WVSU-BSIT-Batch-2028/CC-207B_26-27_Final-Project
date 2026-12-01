@@ -1,0 +1,16 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "TaraIlo (Contentful)",
+      "request": "launch",
+      "type": "dart",
+      "toolArgs": ["--dart-define-from-file=config.json"]
+    },
+    {
+      "name": "TaraIlo (offline, no Supabase)",
+      "request": "launch",
+      "type": "dart"
+    }
+  ]
+}
