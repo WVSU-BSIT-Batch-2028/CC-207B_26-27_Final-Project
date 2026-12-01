@@ -24,3 +24,11 @@ dialog{border:1px solid #5a6047;max-width:min(540px,calc(100vw - 32px));max-heig
 }
 
 @media(max-width:760px){.mobile-brand{display:inline-flex;gap:9px}.mobile-brand .brand-mark{width:32px;height:32px;border-radius:10px}.mobile-brand .brand-mark .icon{width:20px;height:20px}.mobile-brand .brand-word{font-size:23px}.mobile-brand .brand-word>span{font-size:6px}.topbar>.breadcrumb{display:none}.topbar-right{gap:10px}.topbar .account-button{width:31px;height:31px;font-size:10px}}
+.audit-filters .audit-action-filter{margin-left:0;flex:0 0 170px}
+.audit-filters .audit-action-filter select{background:var(--surface);color:var(--text);border:1px solid var(--line);border-radius:10px;min-height:42px;width:100%;padding:10px 14px;font-size:12px}
+.audit-date-range{display:flex;align-items:flex-end;gap:8px;flex-wrap:wrap}
+.audit-range-label{display:block;width:100%;font-size:9px;color:var(--muted);letter-spacing:.08em;text-transform:uppercase}
+.audit-date-range .filter-date{display:flex;flex-direction:column;gap:5px;margin-left:0;flex:0 0 137px;min-width:0}
+.audit-date-range .filter-date>span{display:block;font-size:9px;color:var(--muted)}
+.audit-date-range .filter-date input{width:100%}
+@media(max-width:760px){.audit-date-range{flex:1 1 100%}.audit-date-range .filter-date{flex:1 1 125px}}

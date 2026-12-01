@@ -3,6 +3,7 @@ import '../core/outbox.dart';
 import '../core/money.dart';
 import '../core/pending_sales.dart';
 import '../data/owner_controller.dart';
+import 'audit_filter.dart';
 import 'receipt_history.dart';
 import 'receipt_scanner.dart';
 import 'terminal_panel.dart';
@@ -1382,18 +1383,187 @@ class Workspace extends StatelessWidget {
                                     }
                                   })))),
             const SizedBox(height: 28),
-            Text('RECENT AUDIT ACTIVITY',
+            Row(children: [
+              const Expanded(
+                  child: Text('Job openings',
+                      style: TextStyle(
+                          fontSize: 23, fontWeight: FontWeight.w600))),
+              TextButton.icon(
+                  onPressed:
+                      !c.online || c.busy ? null : () => jobDialog(context, c),
+                  icon: const Icon(Icons.add_business_outlined),
+                  label: const Text('Add opening'))
+            ]),
+            const SizedBox(height: 14),
+            if (c.records('jobs').isEmpty)
+              const EmptyState(text: 'No job openings yet.'),
+            ...c.records('jobs').map((job) => Card(
+                child: ListTile(
+                    leading:
+                        const CircleAvatar(child: Icon(Icons.work_outline)),
+                    title: Text('${job['title']}'),
+                    subtitle: Text(
+                        '${job['type']} · ${job['open'] == true || job['open'] == 1 ? 'Accepting applications' : 'Closed'}'),
+                    trailing: TextButton(
+                        onPressed: !c.online || c.busy
+                            ? null
+                            : () => jobDialog(context, c, job),
+                        child: const Text('Edit'))))),
+            const SizedBox(height: 28),
+            Text('RECENT ACTIVITY',
                 style: const TextStyle(
                     color: gold, letterSpacing: 2, fontSize: 11)),
             const SizedBox(height: 12),
-            ...c.records('audit').take(20).map((entry) => ListTile(
-                contentPadding: EdgeInsets.zero,
-                leading: const Icon(Icons.history, size: 20),
-                title:
-                    Text('${entry['action'] ?? entry['type'] ?? 'Activity'}'),
-                subtitle: Text(
-                    '${entry['createdAt'] ?? ''} · ${entry['actorId'] ?? entry['userId'] ?? ''}'))),
+            AuditActivityPanel(entries: c.records('audit')),
           ]);
+}
+
+class AuditActivityPanel extends StatefulWidget {
+  const AuditActivityPanel({super.key, required this.entries});
+  final List<Json> entries;
+
+  @override
+  State<AuditActivityPanel> createState() => _AuditActivityPanelState();
+}
+
+class _AuditActivityPanelState extends State<AuditActivityPanel> {
+  final _search = TextEditingController();
+  String _action = 'all';
+  DateTimeRange? _dateRange;
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
+  Future<void> _chooseDateRange() async {
+    final today = DateTime.now();
+    final range = await showDateRangePicker(
+      context: context,
+      firstDate: DateTime(2000),
+      lastDate: DateTime(today.year, today.month, today.day),
+      initialDateRange: _dateRange,
+    );
+    if (!mounted || range == null) return;
+    setState(() => _dateRange = range);
+  }
+
+  String _dateLabel(DateTime date) =>
+      "${date.year}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}";
+
+  @override
+  Widget build(BuildContext context) {
+    final matches = filterAuditEntries(
+      entries: widget.entries,
+      search: _search.text,
+      action: _action,
+      dateRange: _dateRange,
+    );
+    final visible = matches.take(20);
+    final actions = widget.entries.map(auditActionCode).toSet().toList()
+      ..sort();
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Wrap(
+          spacing: 12,
+          runSpacing: 12,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            SizedBox(
+              width: 280,
+              child: TextField(
+                controller: _search,
+                decoration: InputDecoration(
+                  labelText: 'Search activity, person, or details',
+                  prefixIcon: const Icon(Icons.search),
+                  suffixIcon: _search.text.isEmpty
+                      ? null
+                      : IconButton(
+                          tooltip: 'Clear search',
+                          onPressed: () {
+                            _search.clear();
+                            setState(() {});
+                          },
+                          icon: const Icon(Icons.clear)),
+                ),
+                onChanged: (_) => setState(() {}),
+              ),
+            ),
+            SizedBox(
+              width: 180,
+              child: InputDecorator(
+                decoration: const InputDecoration(
+                  labelText: 'Activity',
+                  border: OutlineInputBorder(),
+                ),
+                child: DropdownButtonHideUnderline(
+                  child: DropdownButton<String>(
+                    value: _action,
+                    isExpanded: true,
+                    items: [
+                      const DropdownMenuItem(
+                          value: 'all', child: Text('All activity')),
+                      ...actions.map((action) => DropdownMenuItem(
+                          value: action,
+                          child: Text(
+                            auditActionLabel({'action': action}),
+                            overflow: TextOverflow.ellipsis,
+                            maxLines: 1,
+                          ))),
+                    ],
+                    onChanged: (value) {
+                      if (value != null) setState(() => _action = value);
+                    },
+                  ),
+                ),
+              ),
+            ),
+            OutlinedButton.icon(
+              onPressed: _chooseDateRange,
+              icon: const Icon(Icons.date_range),
+              label: Text(_dateRange == null
+                  ? 'Date range'
+                  : '${_dateLabel(_dateRange!.start)} – ${_dateLabel(_dateRange!.end)}'),
+            ),
+            if (_search.text.isNotEmpty ||
+                _action != 'all' ||
+                _dateRange != null)
+              TextButton(
+                onPressed: () {
+                  _search.clear();
+                  setState(() {
+                    _action = 'all';
+                    _dateRange = null;
+                  });
+                },
+                child: const Text('Clear filters'),
+              ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        Text(
+            'Showing ${matches.length < 20 ? matches.length : 20} of ${matches.length} matches in the latest ${widget.entries.length} activities.',
+            style: const TextStyle(color: Colors.white54, fontSize: 12)),
+        if (matches.isEmpty)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 20),
+            child: Text(widget.entries.isEmpty
+                ? 'No activity recorded yet.'
+                : 'No activity matches those filters.'),
+          ),
+        ...visible.map((entry) => ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.history, size: 20),
+            title: Text(auditActionLabel(entry)),
+            subtitle: Text(
+                "${entry['createdAt'] ?? ''} · ${auditActorLabel(entry)}\n${auditDetailsLabel(entry)}"),
+            isThreeLine: true)),
+      ],
+    );
+  }
 }
 
 class FirebaseConnectDialog extends StatefulWidget {
@@ -1524,6 +1694,96 @@ Future<void> employeeDialog(BuildContext context, OwnerController c) async {
   name.dispose();
   email.dispose();
   password.dispose();
+}
+
+Future<void> jobDialog(BuildContext context, OwnerController c,
+    [Json? job]) async {
+  final title = TextEditingController(text: '${job?['title'] ?? ''}'),
+      type = TextEditingController(text: '${job?['type'] ?? ''}'),
+      description = TextEditingController(text: '${job?['description'] ?? ''}');
+  var open = job == null || job['open'] == true || job['open'] == 1;
+  String? error;
+  await showDialog<void>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+          builder: (context, update) => AlertDialog(
+                  title: Text(
+                      job == null ? 'Add a job opening' : 'Edit job opening'),
+                  content: SizedBox(
+                      width: 460,
+                      child: SingleChildScrollView(
+                          child:
+                              Column(mainAxisSize: MainAxisSize.min, children: [
+                        TextField(
+                            controller: title,
+                            maxLength: 120,
+                            decoration:
+                                const InputDecoration(labelText: 'Job title')),
+                        const SizedBox(height: 12),
+                        TextField(
+                            controller: type,
+                            maxLength: 60,
+                            decoration: const InputDecoration(
+                                labelText: 'Work arrangement')),
+                        const SizedBox(height: 12),
+                        TextField(
+                            controller: description,
+                            maxLength: 2000,
+                            minLines: 3,
+                            maxLines: 6,
+                            decoration: const InputDecoration(
+                                labelText: 'About the role')),
+                        if (job != null)
+                          SwitchListTile(
+                              contentPadding: EdgeInsets.zero,
+                              title: const Text('Accepting applications'),
+                              value: open,
+                              onChanged: (value) => update(() => open = value)),
+                        if (error != null)
+                          Padding(
+                              padding: const EdgeInsets.only(top: 12),
+                              child: Text(error!,
+                                  style: const TextStyle(
+                                      color: Colors.orangeAccent))),
+                      ]))),
+                  actions: [
+                    TextButton(
+                        onPressed: () => Navigator.pop(context),
+                        child: const Text('Cancel')),
+                    FilledButton(
+                        onPressed: () async {
+                          if (title.text.trim().isEmpty ||
+                              type.text.trim().isEmpty ||
+                              description.text.trim().isEmpty) {
+                            update(() => error = 'Complete all job details.');
+                            return;
+                          }
+                          final ok = await c.run(() async {
+                            if (job == null) {
+                              await c.createJob(title.text.trim(),
+                                  type.text.trim(), description.text.trim());
+                            } else {
+                              await c.updateJob(
+                                  job,
+                                  title.text.trim(),
+                                  type.text.trim(),
+                                  description.text.trim(),
+                                  open);
+                            }
+                          });
+                          if (!context.mounted) return;
+                          if (ok) {
+                            Navigator.pop(context);
+                          } else {
+                            update(() => error = c.error);
+                          }
+                        },
+                        child:
+                            Text(job == null ? 'Post opening' : 'Save changes'))
+                  ])));
+  title.dispose();
+  type.dispose();
+  description.dispose();
 }
 
 Future<bool> confirm(BuildContext context, String title, String body) async =>

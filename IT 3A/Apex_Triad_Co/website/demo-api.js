@@ -410,8 +410,33 @@
       requireRole(actor, 'owner');
       object(input);
       const title = text(input.title, 'Title', 120), type = text(input.type, 'Employment type', 60), description = text(input.description, 'Description', 2000);
-      state.jobs.push({id: uniqueId(), title, type, description, open: true});
+      state.jobs.push({id: uniqueId(), title, type, description, open: true, version: 1, createdAt: stamp()});
       audit(state, actor, 'job.create', title);
+      state.revision++;
+      return {ok: true};
+    }
+    const jobMatch = path.match(/^\/jobs\/([^/]+)$/);
+    if (jobMatch) {
+      requireRole(actor, 'owner');
+      object(input);
+      const id = decodeURIComponent(jobMatch[1]);
+      const job = state.jobs.find(item => item.id === id);
+      if (!job) fail(404, 'NOT_FOUND', 'Job opening was not found.');
+      const version = job.version ?? 1;
+      if (input.version !== version) fail(409, 'STALE_VERSION', 'This opening changed. Refresh before editing it.');
+      if (typeof input.open !== 'boolean') fail(400, 'VALIDATION', 'Open must be true or false.');
+      const title = text(input.title, 'Title', 120);
+      const type = text(input.type, 'Employment type', 60);
+      const description = text(input.description, 'Description', 2000);
+      const action = job.title !== title || job.type !== type || job.description !== description ? 'job.update' : 'job.status';
+      if (job.title === title && job.type === type && job.description === description && job.open === input.open) {
+        return {ok: true};
+      }
+      Object.assign(job, {
+        title, type, description, open: input.open,
+        version: version + 1, updatedAt: stamp()
+      });
+      audit(state, actor, action, `${title}: ${input.open ? 'open' : 'closed'}`);
       state.revision++;
       return {ok: true};
     }

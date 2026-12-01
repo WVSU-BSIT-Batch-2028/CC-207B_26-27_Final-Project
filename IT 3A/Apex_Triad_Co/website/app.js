@@ -1,7 +1,7 @@
 (async () => {
 'use strict';
 const {api,setSession,subscribe,localDemo,realtime}=globalThis.ClinchApi;
-const {authView,shellView,bookingReview,bookingDetails,receiptView,field,reservationRows}=globalThis.ClinchViews;
+const {authView,shellView,bookingReview,bookingDetails,receiptView,field,reservationRows,auditRows}=globalThis.ClinchViews;
 const {icon}=globalThis.ClinchIcons;
 const {phtDate,minStartHourForDate,escapeHTML:e,newOperationId,isCollectibleBooking,cartTotal}=globalThis.ClinchDomain;
 const {CheckoutGuard}=globalThis.ClinchCheckout;
@@ -11,7 +11,8 @@ const initialNextDay=phtDate(new Date(Date.now()+86400000));
 const state={
   localDemo,user:null,snapshot:null,page:'home',loginRole:'customer',authMode:'login',
   loading:false,offline:false,bookingFilter:'upcoming',staffDate:initialToday,lastKnownToday:initialToday,
-  search:'',category:'All',cart:{},posBooking:'',tenderedInput:'',terminalStatusText:'',
+  search:'',auditSearch:'',auditAction:'all',auditFrom:'',auditTo:'',
+  category:'All',cart:{},posBooking:'',tenderedInput:'',terminalStatusText:'',
   availability:[],availabilityError:'',availabilityLoading:false,
   reserve:{date:initialNextDay,startHour:13,endHour:16,resourceId:'',customerName:'',year:Number(initialNextDay.slice(0,4)),month:Number(initialNextDay.slice(5,7))-1}
 };
@@ -89,6 +90,10 @@ function render(){
     if(email)email.value='1234';if(password)password.value='1234';
   }
   if(selector)app.querySelector(selector)?.focus({preventScroll:true});
+}
+function updateAuditRows(){
+  const tbody=document.querySelector('#audit-rows');
+  if(tbody)tbody.innerHTML=auditRows(state);
 }
 function toast(message){const el=document.querySelector('#toast');el.textContent=message;el.classList.add('visible');clearTimeout(toastTimer);toastTimer=setTimeout(()=>el.classList.remove('visible'),4800);}
 function showDialog(content){dialog.innerHTML=`<button class="dialog-close icon-btn" data-action="close-dialog" aria-label="Close dialog">${icon('close')}</button>${content}`;if(!dialog.open)dialog.showModal();}
@@ -316,7 +321,17 @@ document.addEventListener('submit',async event=>{
     await api('/terminal/reviews/'+encodeURIComponent(data.id),{note:data.note});closeDialog();await refresh();toast('Reconciliation note saved.');
   },'dialog-error');
   if(form.id==='employee-form')await submitting(form,async()=>{await api('/employees',data);closeDialog();await refresh();toast('Employee account created.');},'dialog-error');
-  if(form.id==='job-form')await submitting(form,async()=>{await api('/jobs',data);closeDialog();await refresh();toast('Your Clinch opening is posted.');},'dialog-error');
+  if(form.id==='job-form')await submitting(form,async()=>{
+    const payload={...data};
+    if(payload.id){
+      payload.version=Number(payload.version);
+      payload.open=payload.open==='true';
+      await api(`/jobs/${encodeURIComponent(payload.id)}`,payload);
+    }else{
+      await api('/jobs',payload);
+    }
+    closeDialog();await refresh();toast(payload.id?'Job opening updated.':'Your Clinch opening is posted.');
+  },'dialog-error');
   if(form.id==='application-form')await submitting(form,async()=>{await api('/applications',data);closeDialog();await refresh();toast('Application sent to the Clinch team.');},'dialog-error');
 });
 
@@ -413,7 +428,12 @@ document.addEventListener('click',async event=>{
     else if(action==='add-employee')showDialog(`<div class="dialog-emblem">${icon('users')}</div><h2 id="dialog-title">Make room for a teammate.</h2><p class="muted">Only you can create an employee account.</p><form id="employee-form" class="form-stack">${field('Full name','name','text','Employee’s name','required maxlength="100"')}${field('Email address','email','email','name@example.com','required maxlength="254" autocomplete="off"')}${field('Temporary password','password','password','At least 12 characters','required minlength="12" maxlength="128" autocomplete="new-password"')}<p id="dialog-error" class="form-error" role="alert"></p><button class="btn primary wide" type="submit">Create employee account</button></form>`);
     else if(action==='employee-status')showDialog(`<h2 id="dialog-title">${value==='true'?'Activate':'Deactivate'} employee?</h2><p class="muted">${value==='true'?'This restores their access to the hub workspace.':'Their sign-in access will stop. Existing records and transactions stay in the hub.'}</p><p id="dialog-error" class="form-error" role="alert"></p><button class="btn primary wide" data-action="confirm-employee-status" data-id="${e(id)}" data-value="${value}">Confirm</button><button class="btn secondary wide" data-action="close-dialog">Keep editing</button>`);
     else if(action==='confirm-employee-status'){target.disabled=true;try{await api(`/employees/${encodeURIComponent(id)}/status`,{active:value==='true'});closeDialog();await refresh();toast('Employee access updated.');}catch(error){showError('dialog-error',error);if(target.isConnected)target.disabled=false;}}
-    else if(action==='add-job')showDialog(`<h2 id="dialog-title">A new opportunity at Clinch.</h2><form id="job-form" class="form-stack">${field('Job title','title','text','e.g. Study Hub Associate','required maxlength="100"')}${field('Work arrangement','type','text','e.g. Part-time','required maxlength="50"')}<label class="field"><span>About the role</span><textarea name="description" rows="5" required maxlength="2000" placeholder="Tell future teammates about the role…"></textarea></label><p id="dialog-error" class="form-error" role="alert"></p><button type="submit" class="btn primary wide">Post opening</button></form>`);
+    else if(action==='add-job'||action==='edit-job'){
+      const job=action==='edit-job'?state.snapshot?.jobs.find(item=>item.id===id):null;
+      if(action==='edit-job'&&!job){toast('That opening is no longer available.');return;}
+      const editing=Boolean(job);
+      showDialog(`<h2 id="dialog-title">${editing?'Edit job opening':'A new opportunity at Clinch.'}</h2><form id="job-form" class="form-stack">${editing?`<input type="hidden" name="id" value="${e(job.id)}"><input type="hidden" name="version" value="${e(job.version||1)}">`:''}${field('Job title','title','text','e.g. Study Hub Associate',`required maxlength="120" value="${e(job?.title||'')}"`)}${field('Work arrangement','type','text','e.g. Part-time',`required maxlength="60" value="${e(job?.type||'')}"`)}<label class="field"><span>About the role</span><textarea name="description" rows="5" required maxlength="2000" placeholder="Tell future teammates about the role…">${e(job?.description||'')}</textarea></label>${editing?`<label class="field"><span>Application status</span><select name="open"><option value="true" ${job.open?'selected':''}>Open — accepting applications</option><option value="false" ${job.open?'':'selected'}>Closed — not accepting applications</option></select></label>`:''}<p id="dialog-error" class="form-error" role="alert"></p><button type="submit" class="btn primary wide">${editing?'Save changes':'Post opening'}</button></form>`);
+    }
     else if(action==='apply-job'){const job=state.snapshot?.jobs.find(j=>j.id===id);if(!job){toast('That opening is no longer available.');return;}showDialog(`<div class="dialog-emblem">${icon('briefcase')}</div><h2 id="dialog-title">${e(job.title)}</h2><p class="muted">Introduce yourself to the Clinch team. Your account name and email will accompany your application.</p><form id="application-form" class="form-stack"><input type="hidden" name="jobId" value="${e(id)}"><label class="field"><span>Why would you like to work at Clinch?</span><textarea name="message" rows="6" required minlength="20" maxlength="2000" placeholder="A little about you, your availability, and your experience…"></textarea></label><p id="dialog-error" class="form-error" role="alert"></p><button class="btn primary wide" type="submit">Send application</button></form>`);}
     else if(action==='logout'){
       if(state.checkout.locked){toast('Resolve the pending checkout before logging out.');return;}
@@ -430,6 +450,9 @@ document.addEventListener('change',async event=>{
   if(el.id==='end-hour'){state.reserve.endHour=Number(el.value);pendingBooking=null;await loadAvailability();}
   if(el.id==='pos-booking'){if(!state.checkout.locked)state.posBooking=el.value;render();}
   if(el.id==='staff-date'){state.staffDate=el.value;render();}
+  if(el.id==='audit-action'){state.auditAction=el.value;updateAuditRows();}
+  if(el.id==='audit-from'){state.auditFrom=el.value;updateAuditRows();}
+  if(el.id==='audit-to'){state.auditTo=el.value;updateAuditRows();}
 });
 
 document.addEventListener('input',event=>{
@@ -438,6 +461,9 @@ document.addEventListener('input',event=>{
     state.search=el.value;
     const tbody=document.querySelector('#reservations-tbody');
     if(tbody)tbody.innerHTML=reservationRows(state);
+  }else if(el.id==='audit-search'){
+    state.auditSearch=el.value;
+    updateAuditRows();
   }else if(el.id==='walk-in-name'){
     state.reserve.customerName=el.value;
   }else if(el.name==='tendered'&&el.closest('#checkout-form')&&!state.checkout.locked){
