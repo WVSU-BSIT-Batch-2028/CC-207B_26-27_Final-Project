@@ -53,7 +53,7 @@ function LiveProcessList({ query }: { query: string }) {
   if (!processes) return <p className="small">Connect to Live Mode to browse verified processes.</p>;
   if (list.state === "loading") return <p role="status">Loading process guides…</p>;
   if (list.state === "error") return <LoadError what="process guides" onRetry={list.reload} />;
-  const guides = list.result.data.filter(({ id }) => isCampusId(id));
+  const guides = list.result.data.filter(guide => !guide.isDemo && isCampusId(guide.id));
   return guides.length ? <div className="stack gap-12">{guides.map((guide) =>
     <Link key={guide.id} className="proc-card" to={`/directory/process/${enc(guide.id)}?verified=1`}>
       <span className="proc-ic"><I n="list" /></span>
@@ -156,7 +156,7 @@ export function Directory() {
       <div className="scroll" style={{ top: 60 }}><div className="pad stack gap-16" style={{ paddingBottom: 28 }}>
         <h1 className="h1">Directory</h1>
         <form className="field" role="search" onSubmit={submit}><I n="search" /><input name="q" key={raw} defaultValue={raw}
-          placeholder={tab === "faculty" ? "Search by name, title or email" : tab === "rooms" ? "Try “NAB 201”, “ICT 302” or “Dean’s Office”" : tab === "processes" && !demo ? "Search verified processes" : "Try “Registrar” or “transcript”"}
+          placeholder={tab === "faculty" ? "Search by name, title or email" : tab === "rooms" ? "Try “NAB 201”, “ICT 302” or “Dean’s Office”" : tab === "processes" && !demo ? "Search guides, documents or requirements" : "Try “Registrar” or “transcript”"}
           aria-label={tab === "faculty" ? "Search faculty" : "Search offices, processes and buildings"} /></form>
         <div className="chips" role="tablist" aria-label="Directory sections">{chips.map(([k, l]) => <button key={k} role="tab" className="chip" aria-selected={k === tab} onClick={() => nav(`/directory?tab=${k}${q ? `&q=${enc(q)}` : ""}`, { replace: true })}>{l}</button>)}</div>
         {content}

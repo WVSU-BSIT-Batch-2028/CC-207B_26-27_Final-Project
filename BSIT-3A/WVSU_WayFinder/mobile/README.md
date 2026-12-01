@@ -18,9 +18,30 @@ Live Google sign-in uses the configured Supabase Google provider. Add the Flutte
 
 `env.json` is gitignored. Use public Supabase and map keys only. Android builds use Gradle 8.14.3, Android Gradle Plugin 8.11.1 and Kotlin 2.2.20 to support the installed Flutter toolchain. Use a full Java 21 JDK that includes `jlink`; a stripped runtime such as an IDE’s bundled JBR may not work. Select it with `flutter config --jdk-dir=/path/to/jdk21` if Flutter selects a newer incompatible JDK. iOS builds require full Xcode and CocoaPods; the Podfile sets the ML Kit minimum deployment target.
 
+## Live sign-in and first-time profiles
+
+Live login offers one Continue with Google button for new and returning users,
+alongside Continue as guest. Email account access remains available in My Schedule.
+After authentication, accounts missing profile fields or consent complete the same
+three-step profile setup used in Demo. Profile details are saved in the signed-in
+user's Supabase metadata. Email sign-up may require email confirmation before login.
+
+For Google redirects, add the Flutter web origin to Supabase Authentication → URL
+Configuration → Redirect URLs. A stable local launch is:
+
+```bash
+flutter run -d chrome --web-port=7357 --dart-define=DEMO_MODE=false --dart-define-from-file=env.json
+```
+
+Allow `http://localhost:7357/` for that launch, the deployed app origin for production,
+and `ph.edu.wvsu.wayfinder://login-callback/` for Android/iOS. The native callback scheme
+is registered in AndroidManifest.xml and Info.plist. Google must also be enabled
+in Supabase Authentication → Providers with the corresponding Google OAuth client.
+The client never saves passwords in profile metadata.
+
 ## Legacy schedule importer
 
-The following importer, document storage, SQL mappings, and OS reminders belong to the previous Flutter UI. The redesigned Live app currently supports manual class entry. The redesigned Demo app simulates the scan and reminder.
+The following importer, document storage, SQL mappings, and OS reminders belong to the previous Flutter UI. The redesigned Live app supports manual class entry and import. The redesigned Demo app simulates the scan and reminder.
 
 1. On Home, tap **Add my Schedule**, then **Choose schedule file**.
 2. Select the IUIS timetable or Certificate of Registration (COR) exported as a PDF, PNG, JPG or WebP (up to 20 MB; PDFs up to 20 pages).
@@ -66,3 +87,13 @@ flutter test --dart-define-from-file=env.json integration_live/
 ```
 
 Before releasing, verify an actual IUIS/COR export and a clear screenshot on a phone. Confirm notification delivery with the app closed, permission denial, an edited/deleted class and Android reboot behavior. Native OCR and actual notification delivery need a device; Dart tests cover parser/import review, persistence, timezone calculations and native scheduling through a fake backend.
+
+## Timetable edits and replacement
+
+Migration `../supabase/migrations/0014_manage_student_timetable.sql` defines the
+account-scoped edit and replacement RPCs using existing RLS. Replacement deletes
+and inserts inside one database transaction; failed imports preserve the old classes.
+Original upload records/files remain available. Upload additional classes keeps the
+existing timetable and skips duplicates. Class code/description changes apply to all
+meetings of the subject; room changes apply only to the selected meeting and clear
+the old mapped room. Local device schedules support both operations without SQL.

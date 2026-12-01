@@ -1,7 +1,8 @@
 /* WayFinder UI core: data wiring, formatting helpers, icons and the app state store.
    Ported from the clickable prototype (~/Downloads/WayFinder-Prototype/site/app.js), which the
    WayFinder-SVGs design exports were made from. Class names match src/wf/app.css. */
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { accountProfile, loadTimetable, mergeTimetables, importClasses, updateClass, updateProfessor } from "./live/account";
 import { WF } from "./data/data";
 import { CAMPUS } from "./data/campus";
 import { WF_BUILDINGS } from "./data/buildings";
@@ -10,7 +11,7 @@ import { catalog, mergeMapCatalog, normalize, resolveRoom } from "./data/mapCata
 import { studentStorageKey, type AppMode } from "../config/mode";
 import { appMode } from "../config/runtimeMode";
 import { servicesFor, type WayFinderServices } from "./services";
-import { useStudentAuth } from "./live/studentAuth";
+import { saveAccountMetadata, useStudentAuth } from "./live/studentAuth";
 
 export const W = WF;
 export { CAMPUS };
@@ -52,23 +53,23 @@ for (const [oid, key] of Object.entries(W.officeRooms || {})) {
 }
 
 /* ---------- types ---------- */
-export type Meeting = [number, string, string, string]; // day (1 = Mon), start, end, room
+export type Meeting = [number, string, string, string, (string | null)?, string?]; // day (1 = Mon), start, end, room
 export interface Subject { code: string; title: string; row?: number; m: Meeting[] }
 export interface Note { id: string; kind: "class" | "info"; at: string; title: string; body: string; map?: string; cls?: string; room?: string; code?: string; time?: string; read: boolean }
 export interface Profile { role: string; first: string; mi: string; last: string; id: string; college: string; program: string; year: string; section: string; campus: string; dept: string; office: string; position: string; consent?: boolean }
 export interface Start { kind: "named" | "gps" | "pin"; id?: string; label: string; shape?: string; pt?: number[] }
 export interface State {
-  signed: boolean; firstTime: boolean; saved: Subject[] | null; draft: Subject[] | null; draftWarnings?: string[];
+  notificationsEnabled?: boolean; signed: boolean; firstTime: boolean; saved: Subject[] | null; draft: Subject[] | null; draftWarnings?: string[];
   lastEdit: { key: string; prev: Meeting; label: string } | null; openSubj: number[];
   start: Start | null; view: "today" | "week"; weekDay: number;
-  ask: string[]; profile: Profile | null; pf: Profile | null; pfErr: Record<string, string> | null;
+  ask: string[]; profile: Profile | null;
   notes: Note[]; notified: boolean; moved: { code: string; mi: number; from: string; to: string } | null;
   now: number; introPlayed: boolean; procDone: Record<string, number[]>; orgOpen: boolean; toast: string | null; from: string | null;
 }
 export const copySchedule = (): Subject[] => W.schedule.map((s: Subject) => ({ ...s, m: s.m.map((m) => m.slice() as Meeting) }));
 const fresh = (mode: AppMode): State => ({
   signed: false, firstTime: false, saved: null, draft: null, lastEdit: null, openSubj: [], start: null,
-  view: "today", weekDay: mode === "demo" ? W.today.day : new Date().getDay() || 7, ask: [], profile: null, pf: null, pfErr: null, notes: [], notified: false, moved: null,
+  view: "today", weekDay: mode === "demo" ? W.today.day : new Date().getDay() || 7, ask: [], profile: null, notes: [], notified: false, moved: null,
   now: mode === "demo" ? W.today.minutes : 0, introPlayed: false, procDone: {}, orgOpen: false, toast: null, from: null,
 });
 
@@ -154,7 +155,8 @@ export const GoogleG = () => (
 );
 
 /* ---------- store ---------- */
-interface Ctx { S: State; set: (fn: (d: State) => void) => void; reset: () => void; reduced: boolean; demo: boolean; services: WayFinderServices; auth: ReturnType<typeof useStudentAuth> }
+type ClassEdit = { code: string; description: string; room: string } | { professor: string | null };
+interface Ctx { email: string; loading: boolean; accountError: string; reloadTimetable: () => Promise<void>; stageUpload: (file: File | null) => void; saveTimetable: (subjects: Subject[], replace?: boolean, includeUpload?: boolean) => Promise<void>; editTimetable: (subject: Subject, index: number, edit: ClassEdit) => Promise<void>; saveProfile: (profile: Profile) => Promise<void>; S: State; set: (fn: (d: State) => void) => void; reset: () => void; reduced: boolean; demo: boolean; services: WayFinderServices; auth: ReturnType<typeof useStudentAuth> }
 const StoreCtx = createContext<Ctx | null>(null);
 function load(mode: AppMode): State {
   try {
@@ -162,7 +164,9 @@ function load(mode: AppMode): State {
     if (raw) {
       const stored = JSON.parse(raw);
       delete stored.pinPt;
-      return { ...fresh(mode), ...stored, start: stored.start?.kind === "named" ? stored.start : null, toast: null, pfErr: null };
+      delete stored.pf;
+      delete stored.pfErr;
+      return { ...fresh(mode), ...stored, start: stored.start?.kind === "named" ? stored.start : null, toast: null };
     }
   } catch { /* ignore */ }
   return fresh(mode);
@@ -176,15 +180,137 @@ export function StoreProvider({ children, mode = appMode }: { children: ReactNod
     const d = structuredClone(ref.current); fn(d); ref.current = d; setS(d);
   }, []);
   const reset = useCallback(() => { ref.current = fresh(mode); setS(ref.current); }, [mode]);
+  const [loading, setLoading] = useState(false);
+  const [accountError, setAccountError] = useState("");
+  const owner = useRef<string | null>(null);
+  const ownerId = auth.user?.id ?? null;
+  const reads = useRef(0);
+  const currentRead = useRef<Promise<void> | null>(null);
+  const upload = useRef<File | null>(null);
+  const stageUpload = (file: File | null) => { upload.current = file; };
   useEffect(() => {
+    if (mode === "live" && (auth.pending || ownerId || owner.current)) return;
     try {
-      const { toast: _t, pfErr: _e, start, ...keep } = S;
-      localStorage.setItem(key, JSON.stringify({ ...keep, start: start?.kind === "named" ? start : null }));
-    } catch { /* ignore */ }
-  }, [key, S]);
+      const { toast: _t, start, ...keep } = S;
+      const guest = mode === "live" ? { profile: null } : {};
+      localStorage.setItem(key, JSON.stringify({ ...keep, ...guest, start: start?.kind === "named" ? start : null }));
+    } catch { /* Ignore storage errors. */ }
+  }, [key, S, mode, ownerId, auth.pending]);
+  const reloadTimetable = useCallback(function reload(afterWrite = false): Promise<void> {
+    const expected = owner.current;
+    if (!expected) return Promise.resolve();
+    const pending = currentRead.current;
+    if (pending) {
+      if (!afterWrite) return pending;
+      const previous = reads.current;
+      // A read started before the write may still return its old snapshot.
+      return pending.then(() => {
+        if (owner.current !== expected) return;
+        return reload(reads.current === previous);
+      });
+    }
+    const version = ++reads.current;
+    setLoading(true);
+    setAccountError("");
+    const request = loadTimetable(expected).then(rows => {
+      if (reads.current === version) set(d => { d.saved = rows; });
+    }).catch(() => {
+      if (reads.current === version) setAccountError("Could not load your timetable. Try again.");
+    }).finally(() => {
+      if (reads.current === version) {
+        currentRead.current = null;
+        setLoading(false);
+      }
+    });
+    currentRead.current = request;
+    return request;
+  }, [set]);
+  useLayoutEffect(() => {
+    if (owner.current === ownerId) return;
+    owner.current = ownerId;
+    reads.current++;
+    currentRead.current = null;
+    upload.current = null;
+    setAccountError("");
+    setLoading(false);
+    ref.current = ownerId ? fresh(mode) : load(mode);
+    setS(ref.current);
+    if (ownerId) void reloadTimetable();
+  }, [ownerId, mode, reloadTimetable]);
+  useEffect(() => {
+    if (!ownerId || auth.pending) return;
+    const refresh = () => { if (document.visibilityState === "visible") void reloadTimetable(); };
+    window.addEventListener("focus", refresh);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      window.removeEventListener("focus", refresh);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, [ownerId, auth.pending, reloadTimetable]);
+  const saveProfile = async (profile: Profile) => {
+    if (mode === "demo") return;
+    if (!ownerId || owner.current !== ownerId) throw new Error("Sign in to save your profile.");
+    const updated = await saveAccountMetadata(ownerId, profile);
+    if (owner.current !== ownerId) throw new Error("Your account changed.");
+    auth.refreshProfile(updated);
+  };
+  const saveTimetable = async (subjects: Subject[], replace = false, includeUpload = false) => {
+    if (!subjects.length) throw new Error("Choose at least one meeting.");
+    if (mode === "live" && (auth.pending || owner.current !== ownerId)) throw new Error("Your account changed.");
+    if (ownerId) {
+      await importClasses(ownerId, subjects, replace, includeUpload ? upload.current : null);
+      if (owner.current !== ownerId) throw new Error("Your account changed.");
+      await reloadTimetable(true);
+      if (owner.current !== ownerId) throw new Error("Your account changed.");
+    } else {
+      set(d => { d.saved = replace ? structuredClone(subjects) : mergeTimetables(d.saved || [], subjects); });
+    }
+    if (includeUpload) upload.current = null;
+  };
+  const editTimetable: Ctx["editTimetable"] = async (subject, index, edit) => {
+    if (mode === "live" && (auth.pending || owner.current !== ownerId)) throw new Error("Your account changed.");
+    if (ownerId) {
+      if ("professor" in edit) await updateProfessor(ownerId, subject, edit.professor);
+      else await updateClass(ownerId, subject, index, edit.code, edit.description, edit.room);
+      if (owner.current !== ownerId) throw new Error("Your account changed.");
+      await reloadTimetable(true);
+      if (owner.current !== ownerId) throw new Error("Your account changed.");
+      return;
+    }
+    set(d => {
+      const current = d.saved?.find(s => s.code === subject.code);
+      if (!current?.m[index]) throw new Error("Reload your timetable.");
+      if ("professor" in edit) {
+        for (const meeting of current.m) meeting[4] = edit.professor;
+      } else {
+        current.code = edit.code;
+        current.title = edit.description;
+        current.m[index][3] = edit.room;
+      }
+    });
+  };
+  useEffect(()=>{
+    if(mode==='demo'||!S.notificationsEnabled || auth.pending)return;
+    const check=()=>{
+      if (owner.current !== ownerId) return;
+      const time=new Date(new Date().toLocaleString('en-US',{timeZone:'Asia/Manila'}));
+      const today=time.getDay()||7, now=time.getHours()*60+time.getMinutes();
+      for(const subject of ref.current.saved||[]) subject.m.forEach((m,index)=>{
+        const delta=((m[0]-today+7)%7)*1440+mins(m[1])-now;
+        const id=`class:${time.toDateString()}:${subject.code}:${index}`;
+        if(delta<0||delta>15||ref.current.notes.some(n=>n.id===id))return;
+        const title=`${subject.code} in ${delta} minutes`,body=`${subject.title} · ${m[3]||'Room not assigned'}${m[4]?' · '+m[4]:''}`;
+        set(d=>{d.notes.unshift({id,kind:'class',at:fmtMin(now),title,body,read:false,room:m[3],cls:`/class/${enc(subject.code)}/${index}`,map:`/map?q=${enc(m[3])}`});});
+        if(typeof Notification!=='undefined'&&Notification.permission==='granted')new Notification(title,{body});
+      });
+    };
+    check();const timer=setInterval(check,30000);return()=>clearInterval(timer);
+  },[mode,S.saved,S.notificationsEnabled,auth.pending,ownerId,set]);
   const reduced = useMemo(() => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches, []);
-  const visibleState = mode === "live" ? { ...S, signed: Boolean(auth.email) } : S;
-  return <StoreCtx.Provider value={{ S: visibleState, set, reset, reduced, demo: mode === "demo", services: servicesFor(mode), auth }}>{children}</StoreCtx.Provider>;
+  const visibleState = mode === "live"
+    ? { ...(auth.pending || owner.current !== ownerId ? fresh(mode) : S), signed: Boolean(ownerId), profile: auth.user ? accountProfile(auth.user.user_metadata ?? {}) : null }
+    : S;
+  return <StoreCtx.Provider value={{ S: visibleState, set, reset, reduced, demo: mode === "demo", services: servicesFor(mode), auth, email: auth.email ?? "", loading, accountError, reloadTimetable, stageUpload, saveTimetable, editTimetable, saveProfile }}>{children}</StoreCtx.Provider>;
 }
 export function useWF() {
   const c = useContext(StoreCtx); if (!c) throw new Error("useWF outside StoreProvider");
@@ -201,6 +327,6 @@ export function upcoming(S: State, today = W.today.day) {
 }
 export const movedNote = (S: State, code: string, mi: number) => (S.moved && S.moved.code === code && S.moved.mi === mi ? S.moved : null);
 export const unread = (S: State) => S.notes.filter((n) => !n.read).length;
-export const me = (S: State) => S.profile || S.pf || pfBlank();
+export const me = (S: State) => S.profile || pfBlank();
 export function addNote(d: State, n: Note) { d.notes = [n, ...d.notes.filter((x) => x.id !== n.id)]; }
 export function draftOf(d: State) { if (!d.draft) d.draft = copySchedule(); return d.draft; }

@@ -24,8 +24,12 @@ GoRouter buildWFRouter(WFState s, {String? initial}) {
   Widget signIn(Widget screen) => s.demo ? screen : const UnavailableScreen('Student sign-in', 'Student sign-in is not available yet.', back: '/login');
   Widget scan(BuildContext c, Widget screen) => s.demo ? _signed(c, screen) : const LiveTimetableImport();
   Widget notifications(BuildContext c, Widget screen) => s.demo ? _signed(c, screen) : const UnavailableScreen('Notifications', 'Class reminders are not available yet.');
-  return GoRouter(initialLocation: initial ?? (s.signed ? '/home' : '/welcome'), routes: [
-    GoRoute(path: '/', redirect: (_, __) => s.signed ? '/home' : '/welcome'),
+  String startPath() {
+    if (!s.signed) return '/welcome';
+    return !s.demo && s.needsProfileSetup ? '/profile' : '/home';
+  }
+  return GoRouter(initialLocation: initial ?? startPath(), routes: [
+    GoRoute(path: '/', redirect: (_, __) => startPath()),
     GoRoute(path: '/welcome', builder: (_, __) => const SplashScreen()),
     GoRoute(path: '/intro', builder: (_, __) => const IntroScreen()),
     GoRoute(path: '/login', builder: (_, st) => LoginScreen(state: q(st)['state'])),
@@ -33,9 +37,15 @@ GoRouter buildWFRouter(WFState s, {String? initial}) {
       builder: (_, __) => const LoginScreen(google: true)),
     GoRoute(path: '/signing-in', builder: (_, __) => signIn(const SplashScreen(signing: true))),
     GoRoute(path: '/wrong-account', builder: (_, __) => signIn(const LoginScreen(wrong: true))),
-    GoRoute(path: '/profile', builder: (c, st) => s.demo
-        ? _signed(c, ProfileScreen(key: ValueKey(st.uri.toString()), step: (int.tryParse(q(st)['step'] ?? '1') ?? 1).clamp(1, 3), edit: q(st)['edit'] != null, logout: q(st)['logout'] != null))
-        : const LiveAccountScreen()),
+    GoRoute(path: '/settings', builder: (_, __) => const AccountProfileScreen(step: 3, edit: true)),
+    GoRoute(path: '/profile', redirect: (_, st) =>
+      !s.demo && s.signed && !s.needsProfileSetup && !q(st).containsKey('edit') ? '/home' : null,
+      builder: (c, st) {
+      final screen = AccountProfileScreen(key: ValueKey(st.uri.toString()),
+        step: (int.tryParse(q(st)['step'] ?? '1') ?? 1).clamp(1, 3),
+        edit: q(st)['edit'] != null, logout: q(st)['logout'] != null);
+      return s.demo ? _signed(c, screen) : screen;
+    }),
     GoRoute(path: '/home', builder: (c, st) => _signed(c, HomeScreen(returning: q(st)['returning'] != null, first: q(st)['first'] != null))),
     GoRoute(path: '/notifications', builder: (c, __) => notifications(c, const NotificationsScreen())),
     GoRoute(path: '/lock', builder: (c, __) => notifications(c, const LockScreen())),
@@ -82,10 +92,28 @@ class WFApp extends StatefulWidget {
   }
   @override State<WFApp> createState() => _WFAppState();
 }
-class _WFAppState extends State<WFApp> {
+class _WFAppState extends State<WFApp> with WidgetsBindingObserver {
   late final router = buildWFRouter(widget.state, initial: widget.initial);
-  @override void initState() { super.initState(); registerAsk(); widget.state.startScheduleSync(); }
-  @override void dispose() { widget.state.stopScheduleSync(); router.dispose(); super.dispose(); }
+  late bool wasSigned;
+  void accountChanged() {
+    final state = widget.state;
+    final newlySignedIn = state.signed && !wasSigned;
+    wasSigned = state.signed;
+    if (!state.demo && newlySignedIn) {
+      final path = router.routeInformationProvider.value.uri.path;
+      if (['/login', '/google', '/welcome', '/intro', '/'].contains(path)) {
+        router.go(state.needsProfileSetup ? '/profile' : '/home');
+      }
+    }
+  }
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && widget.state.timetable?.userId != null) {
+      widget.state.refreshSchedule();
+    }
+  }
+  @override void initState() { super.initState(); registerAsk(); wasSigned = widget.state.signed; WidgetsBinding.instance.addObserver(this); widget.state.addListener(accountChanged); widget.state.startScheduleSync(); }
+  @override void dispose() { WidgetsBinding.instance.removeObserver(this); widget.state.removeListener(accountChanged); widget.state.stopScheduleSync(); router.dispose(); super.dispose(); }
   @override
   Widget build(BuildContext context) => WF(state: widget.state, child: MaterialApp.router(
         title: 'WayFinder — WVSU', debugShowCheckedModeBanner: false, theme: wfTheme(), routerConfig: router,

@@ -2,15 +2,31 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../data/schedule.dart';
 import '../../data/schedule_documents.dart';
+import 'student_auth.dart';
 
 class StudentTimetable {
   StudentTimetable(this._client);
   final SupabaseClient _client;
 
-  String? get userId => _client.auth.currentSession?.user.id;
-  String? get email => _client.auth.currentSession?.user.email;
+  String? get userId {
+    final user = _client.auth.currentSession?.user;
+    if (user?.appMetadata['provider'] == 'google' && StudentAuth.campusEmail(user) == null) return null;
+    return user?.id;
+  }
+  String? get email => userId == null ? null : _client.auth.currentSession?.user.email;
+  Map<String, dynamic> get profileDetails =>
+      Map<String, dynamic>.from(_client.auth.currentUser?.userMetadata ?? const {});
+
+  Future<void> saveProfileDetails(Map<String, dynamic> profile) async {
+    if (userId == null) throw StateError('Sign in to save your profile.');
+    final previous = profileDetails['wayfinder_profile'];
+    await _client.auth.updateUser(UserAttributes(data: {
+      'wayfinder_profile': {if (previous is Map) ...previous, ...profile},
+    }));
+  }
+
   Stream<String?> get accountChanges =>
-      _client.auth.onAuthStateChange.map((event) => event.session?.user.id);
+      _client.auth.onAuthStateChange.map((_) => userId);
 
   Future<void> signIn(String email, String password) async {
     await _client.auth.signInWithPassword(email: email, password: password);
@@ -73,15 +89,24 @@ class StudentTimetable {
           );
     }
     _requireAccount(owner);
-    return await _client.rpc<int>(
-      replace ? 'replace_student_timetable' : 'import_student_timetable',
-      params: {
-        'expected_user': owner,
-        'import_upload': document?.id,
-        'original_path': path,
-        'meetings': meetings.map((meeting) => meeting.toJson()).toList(),
-      },
-    );
+    try {
+      return await _client.rpc<int>(
+        replace ? 'replace_student_timetable' : 'import_student_timetable',
+        params: {
+          'expected_user': owner,
+          'import_upload': document?.id,
+          'original_path': path,
+          'meetings': meetings.map((meeting) => meeting.toJson()).toList(),
+        },
+      );
+    } on PostgrestException catch (error) {
+      if (replace && error.code == 'PGRST202') {
+        throw const ScheduleSaveFailure(
+          'Timetable replacement is not available on the server yet. Your current timetable has not changed. Contact the app administrator to enable replacement.',
+        );
+      }
+      rethrow;
+    }
   }
 
   Future<void> editClass(

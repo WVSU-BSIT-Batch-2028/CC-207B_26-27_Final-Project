@@ -1,8 +1,10 @@
+import { ReminderSwitch } from "./Schedule";
+import { needsSetup } from "../live/account";
 /* Splash, intro, Google sign-in, and profile screens. */
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { CAMPUS, GoogleG, I, Needle, ROLES, W, YEARS, college, initials, pfBlank, pfLine, pfName, pfSample, useWF, type Profile } from "../core";
-import { esc, toastHtml, useBack } from "../ui/chrome";
+import { esc, toastHtml } from "../ui/chrome";
 
 const Emblem = ({ cls }: { cls: string }) => <img src="/wf/emblem-white-flat.png" alt="" width={457} height={457} className={cls} />;
 const Wordmark = ({ cls }: { cls: string }) => <img src="/wf/logo-lockup-white.png" alt="WVSU WayFinder" width={881} height={399} className={cls} />;
@@ -152,7 +154,7 @@ export function Login({ google = false }: { google?: boolean }) {
   const [play] = useState(() => !S.introPlayed || !!p.get("replay"));
   useEffect(() => { if (!S.introPlayed) set((d) => { d.introPlayed = true; }); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (!google) return; const t = setTimeout(() => nav("/signing-in", { replace: true }), 1600); return () => clearTimeout(t); }, [google, nav]);
-  useEffect(() => { if (!demo && auth.email && !auth.pending) nav("/home", { replace: true }); }, [demo, auth.email, auth.pending, nav]);
+  useEffect(() => { if (!demo && auth.email && !auth.pending) nav(needsSetup(S.profile) ? "/profile" : "/home", { replace: true }); }, [demo, auth.email, auth.pending, S.profile, nav]);
   return (
     <section className="view login2">
       <Hero play={play && !google} />
@@ -234,6 +236,7 @@ function pfCheck(x: Profile, step: number) {
     else if (!/^[A-Za-z0-9-]{6,14}$/.test(x.id.trim())) e.id = "Use 6 to 14 letters, numbers or hyphens, as printed on your ID.";
   }
   if (step === 2) {
+    if (!x.campus) e.campus = "Choose your campus.";
     if (x.role !== "staff" && !x.college) e.college = "Choose your college.";
     if (x.role === "student") { if (!x.program) e.program = "Choose your course."; if (!x.year) e.year = "Choose your year level."; if (!x.section.trim()) e.section = "Enter your section, for example B."; }
     if (x.role === "faculty" && !x.dept.trim()) e.dept = "Enter your department.";
@@ -243,12 +246,13 @@ function pfCheck(x: Profile, step: number) {
   return e;
 }
 function IdCard({ x }: { x: Profile }) {
+  const account = useWF();
   const c = college(x.college), off = x.office && W.offices[x.office];
   return (
     <div className="idc"><div className="idc-top"><img src="/wf/emblem-white-flat.png" alt="" width={34} height={34} /><span><b>West Visayas State University</b><span>{x.campus || ""}</span></span></div>
       <div className="idc-body"><span className="idc-ph" aria-hidden="true">{initials(x)}</span><div className="idc-who"><span className="idc-role">{ROLES.find((r) => r[0] === x.role)![1]}</span><p className="idc-name">{pfName(x) || "Your name"}</p>
         <p className="idc-line">{pfLine(x) || "Your course and year"}</p>{c ? <p className="idc-col">{c.name}</p> : off ? <p className="idc-col">{W.places[off.place] ? W.places[off.place].name : ""}</p> : null}</div></div>
-      <div className="idc-foot"><span><span className="idc-k">{x.role === "student" ? "Student no." : "Employee no."}</span><b>{x.id || "—"}</b></span><span className="idc-mail">{W.student.email}</span></div></div>
+      <div className="idc-foot"><span><span className="idc-k">{x.role === "student" ? "Student no." : "Employee no."}</span><b>{x.id || "—"}</b></span><span className="idc-mail">{account.demo ? W.student.email : account.email || "No account connected"}</span></div></div>
   );
 }
 
@@ -269,34 +273,89 @@ function Select({ k, label, opts, ph, c }: { k: keyof Profile; label: string; op
       <span className="field pf-sel"><select name={k} value={(c.x[k] as string) || ""} onChange={(e) => c.put(k, e.target.value)} {...pfInv(c.err, k)}><option value="">{ph}</option>{opts.map(([v, t]) => <option key={v} value={v}>{t}</option>)}</select><I n="chev" cls="ico pf-chev" /></span><Err k={k} err={c.err} /></label>
   );
 }
+const profileViewPath = "/profile?view=1";
+
+export function ProfileView() {
+  const { S } = useWF();
+  const [params] = useSearchParams();
+  const { state } = useLocation();
+  const nav = useNavigate();
+  return (
+    <section className="view pfview">
+      <header className="pf-top"><button className="back" type="button" onClick={() => state?.fromHome ? nav(-1) : nav("/home", { replace: true })}><I n="back" /> Back</button></header>
+      <div className="scroll pf-scroll"><div className="pad pf-form">
+        <h1 className="pf-title">Your profile</h1>
+        {S.profile && <IdCard x={S.profile} />}
+        <Link className="btn primary wide" to="/profile?edit=1" state={{ fromProfile: true }}>Edit your information</Link>
+        <ReminderSwitch />
+        <Link className="btn wide pf-logout" to={profileViewPath + "&logout=1"} state={state} replace><I n="logout" /> Log out</Link>
+      </div></div>
+      {params.has("logout") && <>
+        <Link className="scrim" to={profileViewPath} state={state} replace aria-label="Close sign-out confirmation" />
+        <div className="sheet" role="dialog" aria-modal="true" aria-labelledby="lo-title"><div className="grab" />
+          <h2 className="h2" id="lo-title">Log out of WayFinder?</h2>
+          <p className="body" style={{ marginTop: 6 }}>Sign back in with your WVSU Google account.</p>
+          <LogoutButtons />
+        </div>
+      </>}
+    </section>
+  );
+}
+
 export function ProfileSetup() {
-  const [p] = useSearchParams(), nav = useNavigate(), { S, set } = useWF(), goBack = useBack("/home");
+  const [p] = useSearchParams(), nav = useNavigate(), { S, set, demo, email, saveProfile, auth } = useWF();
+  const { state } = useLocation();
+  const [saveError, setSaveError] = useState("");
+  const [saving, setSaving] = useState(false);
   const step = Math.max(1, Math.min(3, +(p.get("step") || 1))), edit = !!p.get("edit");
-  useEffect(() => {
-    if (p.get("fill")) set((d) => { d.pf = pfSample(); });
-    else if (edit && !S.pf) set((d) => { d.pf = { ...(d.profile || pfSample()), consent: true }; });
-    else if (!S.pf) set((d) => { d.pf = pfBlank(); });
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  const x = S.pf || pfBlank(), err = S.pfErr || {}, stu = x.role === "student";
+  const [x, setDraft] = useState<Profile>(() =>
+    demo && p.get("fill") ? pfSample() : S.profile ?? (demo ? pfBlank() : { ...pfBlank(), first: "", last: "", campus: "" }));
+  const [err, setErrors] = useState<Record<string, string>>({});
+  const stu = x.role === "student";
   const qs2 = (n: number) => `/profile?step=${n}${edit ? "&edit=1" : ""}`;
-  const put = (k: keyof Profile, v: string | boolean) => set((d) => { d.pf = { ...(d.pf || pfBlank()), [k]: v } as Profile; if (k === "college") d.pf.program = ""; if (d.pfErr) delete d.pfErr[k as string]; });
-  const titles = ["About you", stu ? "Your course" : x.role === "faculty" ? "Where you teach" : "Where you work", edit ? "Your profile" : "Check your details"];
-  const subs = ["Your name came from your Google account. Fix it if it’s wrong.", stu ? "WayFinder uses this to suggest your rooms and your college’s offices." : "WayFinder uses this to point you to your building and offices.", edit ? "This is what WayFinder knows about you." : "Make sure everything is right before you start."];
+  const goStep = (n: number) => nav(qs2(n), { replace: edit, state });
+  const exitEdit = () => {
+    if (state?.fromProfile) nav(-1);
+    else nav(profileViewPath, { replace: true });
+  };
+  const put = (k: keyof Profile, v: string | boolean) => {
+    setDraft(previous => ({ ...previous, [k]: v, ...(k === "college" && { program: "" }) }));
+    setErrors(previous => { const next = { ...previous }; delete next[k]; return next; });
+  };
+  const titles = ["About you", stu ? "Your course" : x.role === "faculty" ? "Where you teach" : "Where you work", "Check your details"];
+  const subs = ["Your name came from your Google account. Fix it if it’s wrong.", stu ? "WayFinder uses this to suggest your rooms and your college’s offices." : "WayFinder uses this to point you to your building and offices.", "Make sure everything is right before you save."];
   const c3 = { x, err, put };
   const inv = (k: string) => (err[k] ? { "aria-invalid": true, "aria-describedby": `err-${k}` } : {});
-  const submit = (e: FormEvent<HTMLFormElement>) => {
+  const submit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const fd = new FormData(e.currentTarget), cur: Profile = { ...x };
     fd.forEach((v, k) => { if (k !== "consent") (cur as any)[k] = String(v); });
     if (step === 3 && !edit) cur.consent = fd.has("consent");
     const errs = pfCheck(cur, edit && step === 3 ? 0 : step);
-    if (Object.keys(errs).length) { set((d) => { d.pf = cur; d.pfErr = errs; }); setTimeout(() => (document.querySelector("[aria-invalid=true]") as HTMLElement | null)?.focus(), 0); return; }
-    if (step < 3) { set((d) => { d.pf = cur; d.pfErr = null; }); nav(qs2(step + 1)); return; }
+    if (Object.keys(errs).length) { setDraft(cur); setErrors(errs); setTimeout(() => (document.querySelector("[aria-invalid=true]") as HTMLElement | null)?.focus(), 0); return; }
+    if (step < 3) { setDraft(cur); setErrors({}); goStep(step + 1); return; }
+    if (!demo) {
+      for (const previous of [1, 2]) {
+        const fields = pfCheck(cur, previous);
+        if (!Object.keys(fields).length) continue;
+        setDraft(cur); setErrors(fields);
+        goStep(previous);
+        return;
+      }
+    }
+    setSaveError("");
+    setSaving(true);
+    try {
+      await saveProfile(cur);
+    } catch {
+      setSaveError("Could not save your profile. Try again.");
+      return;
+    } finally {
+      setSaving(false);
+    }
     const newProfile = !edit && !S.profile;
     set((d) => {
       d.profile = cur;
-      d.pf = null;
-      d.pfErr = null;
       if (newProfile && d.saved?.every(subject => subject.row !== undefined)) {
         // Older demo sign-ins could seed a sample timetable before setup.
         d.saved = null;
@@ -305,7 +364,8 @@ export function ProfileSetup() {
       }
       d.toast = toastHtml(edit ? "Profile saved" : `Welcome, <b>${esc(cur.first)}</b>. Your profile is set up.`);
     });
-    nav(newProfile ? "/schedule" : "/home");
+    if (edit) exitEdit();
+    else nav(newProfile ? "/schedule" : "/home", { replace: !demo });
   };
   const next = step < 3 ? "Continue" : edit ? "Save changes" : "Finish setup";
   let body;
@@ -314,7 +374,7 @@ export function ProfileSetup() {
     <Input c={c3} k="first" label="First name" autoComplete="given-name" autoCapitalize="words" />
     <div className="pf-row"><Input c={c3} k="mi" label={<>M.I. <span className="pf-opt">(optional)</span></>} maxLength={3} autoComplete="additional-name" aria-label="Middle initial, optional" /><Input c={c3} k="last" label="Last name" autoComplete="family-name" /></div>
     <Input c={c3} k="id" label={stu ? "Student number" : "Employee number"} hint="As printed on your WVSU ID" autoComplete="off" spellCheck={false} placeholder="e.g. 2023M0482" />
-    <div className="pf-f"><span className="label">WVSU email</span><span className="field fake pf-locked"><span className="g-mini"><GoogleG /></span>{W.student.email}</span></div>
+    <div className="pf-f"><span className="label">WVSU email</span><span className="field fake pf-locked"><span className="g-mini"><GoogleG /></span>{demo ? W.student.email : email || "No account connected"}</span></div>
   </>;
   else if (step === 2) {
     const c = college(x.college);
@@ -331,16 +391,15 @@ export function ProfileSetup() {
   } else body = <>
     <IdCard x={x} />
     <div className="list pf-sum">
-      <Link className="item" to={qs2(1)}><span className="grow"><span className="label">Name and {stu ? "student" : "employee"} number</span><span className="h3">{pfName(x)} · {x.id}</span></span><span className="pf-edit">Edit</span></Link>
-      <Link className="item" to={qs2(2)}><span className="grow"><span className="label">{stu ? "Course, year and section" : x.role === "faculty" ? "College and department" : "Office and position"}</span><span className="h3">{pfLine(x)}</span><span className="small">{x.campus}</span></span><span className="pf-edit">Edit</span></Link>
+      <Link className="item" to={qs2(1)} replace={edit} state={state}><span className="grow"><span className="label">Name and {stu ? "student" : "employee"} number</span><span className="h3">{pfName(x)} · {x.id}</span></span><span className="pf-edit">Edit</span></Link>
+      <Link className="item" to={qs2(2)} replace={edit} state={state}><span className="grow"><span className="label">{stu ? "Course, year and section" : x.role === "faculty" ? "College and department" : "Office and position"}</span><span className="h3">{pfLine(x)}</span><span className="small">{x.campus}</span></span><span className="pf-edit">Edit</span></Link>
     </div>
-    {!edit && <><label className={`pf-consent${err.consent ? " bad" : ""}`}><input type="checkbox" name="consent" defaultChecked={!!x.consent} {...inv("consent")} /><span className="pf-box" aria-hidden="true"><I n="check" /></span><span>I agree that WayFinder may keep these details on this phone to show my schedule and directions, as allowed by the Data Privacy Act of 2012. I can change them anytime.</span></label><Err k="consent" err={err} /></>}
+    {!edit && <><label className={`pf-consent${err.consent ? " bad" : ""}`}><input type="checkbox" name="consent" defaultChecked={!!x.consent} {...inv("consent")} /><span className="pf-box" aria-hidden="true"><I n="check" /></span><span>I agree that WayFinder may save these details to your profile to show my schedule and directions, as allowed by the Data Privacy Act of 2012. I can change them anytime.</span></label><Err k="consent" err={err} /></>}
   </>;
-  const logout = edit && p.get("logout");
   return (
     <section className="view pfview">
       <header className="pf-top">
-        {step > 1 || edit ? <button className="back" type="button" onClick={() => (step > 1 ? nav(qs2(step - 1)) : goBack())}><I n="back" /><span>Back</span></button>
+        {step > 1 || edit ? <button className="back" type="button" disabled={saving} onClick={() => (edit ? exitEdit() : goStep(step - 1))}><I n="back" /><span>Back</span></button>
           : <img className="pf-logo" src="/wf/logo-lockup.png" alt="WVSU WayFinder" width={881} height={399} />}
         {!edit && <span className="pf-step" aria-live="polite">Step {step} of 3</span>}
       </header>
@@ -348,27 +407,22 @@ export function ProfileSetup() {
       <div className="scroll pf-scroll"><form key={`${step}-${x.role}`} className="pad pf-form" onSubmit={submit} noValidate>
         <div className="pf-head"><h1 className="pf-title">{titles[step - 1]}</h1><p className="pf-sub">{subs[step - 1]}</p></div>
         {body}
-        <div className="pf-actions"><button className="btn primary wide" type="submit">{next}<I n={step < 3 ? "arrow" : "check"} /></button>
-          {step === 1 && !edit && <Link className="link" to="/login">Not you? Use another account</Link>}
-          {edit && step === 3 && <Link className="btn wide pf-logout" to="/profile?step=3&edit=1&logout=1"><I n="logout" /> Log out</Link>}</div>
+        {saveError && <p role="alert">{saveError}</p>}
+        <div className="pf-actions"><button className="btn primary wide" type="submit" disabled={saving}>{saving ? "Saving…" : next}<I n={step < 3 ? "arrow" : "check"} /></button>
+          {step === 1 && !edit && (demo ? <Link className="link" to="/login">Not you? Use another account</Link> : <button className="link" type="button" onClick={async () => { if (await auth.signOut()) nav("/login?out=1", { replace: true }); }}>Use another account</button>)}
+          {edit && <button className="link" type="button" disabled={saving} onClick={exitEdit}>Cancel</button>}</div>
       </form></div>
-      {logout && <>
-        <Link className="scrim" to="/profile?step=3&edit=1" aria-label="Cancel" />
-        <div className="sheet" role="dialog" aria-modal="true" aria-labelledby="lo-title"><div className="grab" />
-          <h2 className="h2" id="lo-title">Log out of WayFinder?</h2>
-          <p className="body" style={{ marginTop: 6 }}>Sign back in with your WVSU Google account.</p>
-          <LogoutButtons />
-        </div>
-      </>}
     </section>
   );
 }
 function LogoutButtons() {
-  const nav = useNavigate(), { reset } = useWF();
+  const nav = useNavigate(), { reset, demo, auth } = useWF();
+  const { state } = useLocation();
   return (
     <div className="stack gap-8" style={{ marginTop: 18 }}>
-      <button className="btn wide pf-logout-go" type="button" onClick={() => { reset(); nav("/login?out=1", { replace: true }); }}>Log out</button>
-      <Link className="btn outline wide" to="/profile?step=3&edit=1">Cancel</Link>
+      <button className="btn wide pf-logout-go" type="button" onClick={async () => { if (!demo && !await auth.signOut()) return; if (demo) reset(); nav("/login?out=1", { replace: true }); }}>Log out</button>
+      {auth.error && <p role="alert">{auth.error}</p>}
+      <Link className="btn outline wide" to={profileViewPath} state={state} replace>Cancel</Link>
     </div>
   );
 }

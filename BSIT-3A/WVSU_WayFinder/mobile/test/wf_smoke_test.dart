@@ -35,6 +35,10 @@ class _StalledTimetable implements StudentTimetable {
   @override
   String get userId => 'student';
   @override
+  Map<String, dynamic> get profileDetails => const {};
+  @override
+  String? get email => null;
+  @override
   Stream<String?> get accountChanges => const Stream.empty();
   @override
   Future<List<ClassSession>> load(String owner) async {
