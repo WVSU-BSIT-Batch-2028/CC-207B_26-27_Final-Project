@@ -2,6 +2,10 @@ Good day!
 
 This is your Github repository for submitting your source codes, documentation and other requirements for your Final Project.
 
+## MediTech — setup and run
+
+The Flutter app and Supabase backend live in **[`meditech/`](meditech/)**. For prerequisites, environment files, local vs hosted Supabase, run commands (admin / pharmacy / customer), tests, and demo accounts, see **[`meditech/README.md`](meditech/README.md)**.
+
 Instructions for your submission:
 
 For video instruction, you can refer to this vidoes:
@@ -19,12 +23,12 @@ Before submitting any activities, especially if it is your first time, please do
 
 ## Demo accounts (local only, password: Demo1234)
 
-| Role | Sign in with | App |
-| --- | --- | --- |
-| Admin | demo_admin | Admin |
-| Owner (La Paz) | demo_owner | Pharmacy |
-| Pharmacist (La Paz, verified) | demo_pharma | Pharmacy |
-| Staff (La Paz) | demo_staff | Pharmacy |
-| Owner, waiting for approval (Molo) | demo_pending | Pharmacy |
-| Customer | juan@demo.meditech.dev or 09170000001 | Customer |
-| Customer | luke@demo.meditech.dev or 09170000002 | Customer |
+| Role                               | Sign in with                          | App      |
+| ---                                | ---                                   | ---      |
+| Admin                              | demo_admin                            | Admin    |
+| Owner (La Paz)                     | demo_owner                            | Pharmacy |
+| Pharmacist (La Paz, verified)      | demo_pharma                           | Pharmacy |
+| Staff (La Paz)                     | demo_staff                            | Pharmacy |
+| Owner, waiting for approval (Molo) | demo_pending                          | Pharmacy |
+| Customer                           | juan@demo.meditech.dev or 09170000001 | Customer |
+| Customer                           | luke@demo.meditech.dev or 09170000002 | Customer |

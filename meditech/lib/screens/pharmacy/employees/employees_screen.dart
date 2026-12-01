@@ -18,7 +18,7 @@ import '../../../widgets/tablet/tablet_dialogs.dart';
 import '../../../widgets/tablet/tablet_filter_panel.dart';
 import '../../../widgets/theme/app_colors.dart';
 import '../../../widgets/theme/app_spacing.dart';
-import '../../../widgets/theme/status_badge.dart';
+import '../../../widgets/common/status_badge.dart';
 import 'employee_dialogs.dart';
 
 // Ph-33 & Ph-34: Owner-only. Pharmacists submit PRC on Profile; owner verifies here.

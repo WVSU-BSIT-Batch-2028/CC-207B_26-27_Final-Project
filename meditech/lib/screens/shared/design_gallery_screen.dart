@@ -6,7 +6,7 @@ import '../../widgets/dialogs/confirm_dialog.dart';
 import '../../widgets/dialogs/reason_dialog.dart';
 import '../../widgets/theme/app_spacing.dart';
 import '../../widgets/theme/app_theme.dart';
-import '../../widgets/theme/status_badge.dart';
+import '../../widgets/common/status_badge.dart';
 // Shows every shared component, for checking the design kit
 class DesignGalleryScreen extends StatelessWidget {
   const DesignGalleryScreen({super.key});

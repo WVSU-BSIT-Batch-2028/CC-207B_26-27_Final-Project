@@ -17,6 +17,8 @@ Customer chat uses the **Gemini API**. The key is **not** in Flutter `env/prod.j
 
 **"Recommend a pharmacy for …"** is answered from live inventory when possible — no Gemini call required.
 
+Each Gemini request stops after 20 seconds and the function tries the next model. If every model fails, the function returns HTTP 503 and tells the customer to use Search and My Reservations. The Flutter client stops waiting after 75 seconds and shows the same kind of fallback. Replies in the chat are labeled "Medipal · AI-generated". Diagnosis, dosing, and off-topic questions are refused before any model call. A reply that invents a reservation reference or pickup code is replaced with a MediTech-only sentence.
+
 ## Local
 
 ```bash
