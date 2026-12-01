@@ -8,13 +8,26 @@ import '../core/receipts.dart';
 import '../core/snapshot_store.dart';
 import 'api.dart';
 import 'encrypted_store.dart';
+import 'firebase_identity.dart';
 import 'terminal_engine.dart';
 import 'terminal_ledger.dart';
 import 'windows_printer.dart';
 
 class OwnerController extends ChangeNotifier {
-  OwnerController(this.api);
+  OwnerController(
+    this.api, {
+    this.firebaseApiKey = '',
+    this.firebaseFunctionUrl = '',
+    this.firebaseReceiptFunctionUrl = '',
+    this.firebaseAuthEmulatorUrl,
+    this.firebasePrimaryAuth = false,
+  });
   final Api api;
+  final String firebaseApiKey;
+  final String firebaseFunctionUrl;
+  final String firebaseReceiptFunctionUrl;
+  final String? firebaseAuthEmulatorUrl;
+  final bool firebasePrimaryAuth;
   late final Vault vault;
   TerminalEngine? terminal;
   late final Outbox outbox;
@@ -25,6 +38,11 @@ class OwnerController extends ChangeNotifier {
   OwnerLease? _lease;
   Timer? _timer;
   Timer? _expiryTimer;
+  FirebaseIdentityClient? _firebaseIdentity;
+  FirebaseOwnerFunctionClient? _firebaseFunction;
+  FirebaseReceiptFunctionClient? _firebaseReceiptFunction;
+  String? firebaseOwnerUid;
+  bool firebaseSessionSaved = false;
   bool ready = false, busy = false, online = false, locked = true;
   String? error, fatal;
   String? lastSync;
@@ -35,6 +53,10 @@ class OwnerController extends ChangeNotifier {
   String get binding => '$endpoint|${snapshot['user']?['id']}';
   bool get accessible =>
       ready && !locked && (_lease?.allows(DateTime.now().toUtc()) ?? false);
+  bool get firebaseConfigured =>
+      firebaseApiKey.isNotEmpty && firebaseFunctionUrl.isNotEmpty;
+  bool get receiptScanningConfigured =>
+      firebaseConfigured && firebaseReceiptFunctionUrl.isNotEmpty;
   DateTime? get leaseExpiry => _lease?.expiresAt;
   List<Json> get pending => ready ? outbox.operations : [];
   int get pendingCount => ready ? outbox.count : 0;
@@ -69,6 +91,21 @@ class OwnerController extends ChangeNotifier {
         cached = await cache.read();
       }
       vault = selected;
+      if (firebaseApiKey.isNotEmpty) {
+        _firebaseIdentity = FirebaseIdentityClient(
+            apiKey: firebaseApiKey,
+            store: vault,
+            authEmulatorUrl: firebaseAuthEmulatorUrl);
+        if (firebaseFunctionUrl.isNotEmpty) {
+          _firebaseFunction =
+              FirebaseOwnerFunctionClient(functionUrl: firebaseFunctionUrl);
+        }
+        if (firebaseReceiptFunctionUrl.isNotEmpty) {
+          _firebaseReceiptFunction = FirebaseReceiptFunctionClient(
+              functionUrl: firebaseReceiptFunctionUrl);
+        }
+        firebaseSessionSaved = await vault.readFirebaseRefreshToken() != null;
+      }
       outbox = Outbox(vault.store('outbox'), newId: uniqueId);
       _cache = cache;
       await outbox.restore();
@@ -167,7 +204,8 @@ class OwnerController extends ChangeNotifier {
 
   Future<void> login(String email, String password) async {
     final address = email.trim();
-    final localDemoLogin = kDebugMode &&
+    final localDemoLogin = !firebasePrimaryAuth &&
+        kDebugMode &&
         address == '1234' &&
         password == '1234' &&
         const ['localhost', '127.0.0.1', '::1']
@@ -178,12 +216,31 @@ class OwnerController extends ChangeNotifier {
       throw const FormatException('Enter your Owner email address.');
     }
     if (password.isEmpty) throw const FormatException('Enter your password.');
-    final response = await api.call('/login', body: {
-      'role': 'owner',
-      'email': address,
-      'password': password,
-      'client': 'native'
-    });
+    final Json response;
+    if (firebasePrimaryAuth) {
+      final identity = _firebaseIdentity;
+      if (identity == null) {
+        throw StateError(
+            'Firebase primary sign-in is not configured in this app build.');
+      }
+      await identity.signIn(address, password);
+      final idToken = await identity.idToken();
+      firebaseOwnerUid = null;
+      firebaseSessionSaved = true;
+      response = await api.call('/login', body: {
+        'role': 'owner',
+        'email': address,
+        'idToken': idToken,
+        'client': 'native'
+      });
+    } else {
+      response = await api.call('/login', body: {
+        'role': 'owner',
+        'email': address,
+        'password': password,
+        'client': 'native'
+      });
+    }
     online = true;
     final user = response['user'] as Json;
     if (user['role'] != 'owner' || response['token'] is! String) {
@@ -219,6 +276,92 @@ class OwnerController extends ChangeNotifier {
       rethrow;
     }
     await synchronize();
+  }
+
+  Future<void> connectFirebase(String email, String password) async {
+    requireLease();
+    final identity = _firebaseIdentity;
+    final function = _firebaseFunction;
+    if (identity == null || function == null) {
+      throw StateError(
+          'Configure the Firebase API key and owner function URL before connecting.');
+    }
+    firebaseOwnerUid = null;
+    await identity.signIn(email, password);
+    firebaseSessionSaved = true;
+    await _verifyFirebaseOwner(identity, function);
+    notifyListeners();
+  }
+
+  Future<void> verifyFirebaseConnection() async {
+    requireLease();
+    final identity = _firebaseIdentity;
+    final function = _firebaseFunction;
+    if (identity == null || function == null) {
+      throw StateError('Firebase owner verification is not configured.');
+    }
+    await _verifyFirebaseOwner(identity, function);
+    firebaseSessionSaved = true;
+    notifyListeners();
+  }
+
+  Future<void> _verifyFirebaseOwner(FirebaseIdentityClient identity,
+      FirebaseOwnerFunctionClient function) async {
+    try {
+      firebaseOwnerUid = await function.verifyOwner(await identity.idToken());
+    } on FirebaseIdentityFailure catch (error) {
+      firebaseOwnerUid = null;
+      if (error.statusCode == 401 || error.statusCode == 403) {
+        await identity.clear();
+        firebaseSessionSaved = false;
+      }
+      rethrow;
+    }
+  }
+
+  Future<void> disconnectFirebase() async {
+    await _firebaseIdentity?.clear();
+    firebaseOwnerUid = null;
+    firebaseSessionSaved = false;
+    notifyListeners();
+  }
+
+  Future<Json> extractPurchaseReceipt(Uint8List image, String mimeType) async {
+    requireLease();
+    if (firebaseOwnerUid == null) {
+      throw StateError('Verify the Firebase Owner connection before scanning.');
+    }
+    final identity = _firebaseIdentity;
+    final function = _firebaseReceiptFunction;
+    if (identity == null || function == null) {
+      throw StateError('Configure the receipt extraction Function first.');
+    }
+    try {
+      return await function.extractReceipt(
+          idToken: await identity.idToken(), image: image, mimeType: mimeType);
+    } on FirebaseIdentityFailure catch (error) {
+      if (error.statusCode == 401 || error.statusCode == 403) {
+        await identity.clear();
+        firebaseOwnerUid = null;
+        firebaseSessionSaved = false;
+      }
+      rethrow;
+    }
+  }
+
+  Future<Json> savePurchaseReceipt(Json data) async {
+    requireLease();
+    if (!online) {
+      throw StateError(
+          'Connect to the business API before saving reviewed receipt data.');
+    }
+    final saved = await api.call('/purchase-receipts', body: {
+      ...data,
+      'operationId': uniqueId(),
+    });
+    online = true;
+    await refresh();
+    return saved;
   }
 
   void requireLease() {
@@ -336,6 +479,7 @@ class OwnerController extends ChangeNotifier {
           'Resolve or explicitly discard each queued change before logging out.');
     }
     await api.call('/logout', body: {});
+    await disconnectFirebase();
     await vault.clearToken();
     api.token = null;
     locked = true;
@@ -355,6 +499,9 @@ class OwnerController extends ChangeNotifier {
   void dispose() {
     _timer?.cancel();
     _expiryTimer?.cancel();
+    _firebaseIdentity?.dispose();
+    _firebaseFunction?.dispose();
+    _firebaseReceiptFunction?.dispose();
     terminal?.dispose();
     api.dispose();
     super.dispose();

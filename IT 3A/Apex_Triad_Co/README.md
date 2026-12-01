@@ -9,8 +9,8 @@ A study-hub management system for **Clinch Study Hub, La Paz, Iloilo City**. It 
 | Member | Responsibility |
 |---|---|
 | _Christian Paul De la Cruz_ | _e.g. Flutter UI and scan screen_ |
-| _Kliu Maverick Villanueva_ | _e.g. Flutter core, data layer, AI logic_ |
-| _Eliza May Calisa_ | _e.g. Website, Firebase hosting, repo setup_ |
+| _Kliu Maverick Villanueva_ | _e.g. Flutter core, data layer_ |
+| _Eliza May Calisa_ | _e.g. Website, Firebase hosting, AI logic_ |
 
 ## Project structure
 
