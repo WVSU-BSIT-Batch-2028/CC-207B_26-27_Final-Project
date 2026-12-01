@@ -4,7 +4,7 @@ This is your Github repository for submitting your source codes, documentation a
 
 ## MediTech — setup and run
 
-The Flutter app and Supabase backend live in **[`meditech/`](meditech/)**. For prerequisites, environment files, local vs hosted Supabase, run commands (admin / pharmacy / customer), tests, and demo accounts, see **[`meditech/README.md`](meditech/README.md)**.
+The Flutter app and Supabase backend live in **[`3L2J_Meditech/`](3L2J_Meditech/)**. For prerequisites, environment files, local vs hosted Supabase, run commands (admin / pharmacy / customer), tests, and demo accounts, see **[`3L2J_Meditech/README.md`](3L2J_Meditech/README.md)**.
 
 Instructions for your submission:
 

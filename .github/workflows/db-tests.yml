@@ -11,7 +11,7 @@ jobs:
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: meditech
+        working-directory: 3L2J_Meditech
 
     steps:
       - uses: actions/checkout@v4
@@ -33,7 +33,7 @@ jobs:
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: meditech
+        working-directory: 3L2J_Meditech
 
     steps:
       - uses: actions/checkout@v4
