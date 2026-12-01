@@ -4,7 +4,9 @@ import {
   authorizeWayfinderAdmin,
   fetchAdminFaculty,
   fetchAdminPlaces,
+  fetchAdminUsers,
   isAdminSupabaseConfigured,
+  uploadBuildingPhoto,
   restoreWayfinderAdminSession,
   saveAdminFaculty,
   saveAdminPlace,
@@ -23,6 +25,7 @@ import type {
   AdminPlaceInput,
   AdminPlaceKind,
   AdminSession,
+  AdminUser,
 } from "./types";
 
 export type {
@@ -35,6 +38,7 @@ export type {
   AdminPlaceInput,
   AdminPlaceKind,
   AdminPublicationStatus,
+  AdminUser,
 } from "./types";
 
 interface AdminDataValue {
@@ -50,6 +54,10 @@ interface AdminDataValue {
   logout: () => Promise<void>;
   refreshPlaces: () => Promise<void>;
   refreshFaculty: () => Promise<void>;
+  /** Loads the account list on demand. The Users page owns the result, so the global refresh does not depend on it. */
+  loadUsers: () => Promise<AdminUser[]>;
+  /** Uploads a building photo for the given place and returns its public URL. */
+  uploadPhoto: (placeId: string, file: File) => Promise<string>;
   savePlace: (place: AdminPlaceInput, expectedUpdatedAt: string | null) => Promise<void>;
   saveFaculty: (faculty: AdminFacultyInput, isEditing: boolean) => Promise<void>;
   clearError: () => void;
@@ -297,6 +305,8 @@ export function AdminDataProvider({ children }: PropsWithChildren) {
     logout,
     refreshPlaces,
     refreshFaculty,
+    loadUsers: async () => fetchAdminUsers(await getUsableSession()),
+    uploadPhoto: async (placeId: string, file: File) => uploadBuildingPhoto(await getUsableSession(), placeId, file),
     savePlace,
     saveFaculty,
     clearError: () => setError(""),

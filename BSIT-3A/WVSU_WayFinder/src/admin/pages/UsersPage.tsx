@@ -1,0 +1,157 @@
+import { useEffect, useMemo, useState } from "react";
+import { useAdminData } from "../AdminData";
+import type { AdminUser } from "../AdminData";
+import AdminIcon from "../components/AdminIcon";
+
+function formatDate(value: string | null, withTime = false) {
+  if (!value) return null;
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return null;
+  return date.toLocaleDateString("en-US", {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+    ...(withTime ? { hour: "numeric", minute: "2-digit" } : {}),
+  });
+}
+
+function roleLabel(user: AdminUser) {
+  if (user.isAdmin) return user.isActive ? "Administrator" : "Former administrator";
+  return "Account";
+}
+
+export default function UsersPage() {
+  const { loadUsers } = useAdminData();
+  const [users, setUsers] = useState<AdminUser[]>([]);
+  const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
+  const [error, setError] = useState("");
+  const [query, setQuery] = useState("");
+
+  function load() {
+    setStatus("loading");
+    setError("");
+    return loadUsers()
+      .then((rows) => {
+        setUsers(rows);
+        setStatus("ready");
+      })
+      .catch((failure: unknown) => {
+        setError(failure instanceof Error ? failure.message : "The user list could not be loaded.");
+        setStatus("error");
+      });
+  }
+
+  useEffect(() => {
+    let active = true;
+    loadUsers()
+      .then((rows) => {
+        if (!active) return;
+        setUsers(rows);
+        setStatus("ready");
+      })
+      .catch((failure: unknown) => {
+        if (!active) return;
+        setError(failure instanceof Error ? failure.message : "The user list could not be loaded.");
+        setStatus("error");
+      });
+    return () => {
+      active = false;
+    };
+    // Load once when the page opens; the Refresh button reloads explicitly.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const filtered = useMemo(() => {
+    const needle = query.trim().toLowerCase();
+    return users.filter((user) => !needle || user.email.toLowerCase().includes(needle));
+  }, [users, query]);
+
+  const adminCount = users.filter((user) => user.isAdmin && user.isActive).length;
+
+  return (
+    <>
+      <div className="admin-page-heading">
+        <div>
+          <h1>Users</h1>
+          <p>Read-only list of every account, with administrator membership. Passwords are never shown.</p>
+        </div>
+        <div className="admin-faculty-heading-actions">
+          <button type="button" className="admin-button admin-button-outline" onClick={() => void load()} disabled={status === "loading"}>
+            <AdminIcon name="refresh" size={17} /> Refresh
+          </button>
+        </div>
+      </div>
+
+      <section className="admin-stat-grid">
+        <article className="admin-stat-card">
+          <div className="admin-stat-top">Total accounts <AdminIcon name="faculty" size={17} /></div>
+          <strong>{users.length}</strong>
+          <small>Signed up in Supabase Auth</small>
+        </article>
+        <article className="admin-stat-card">
+          <div className="admin-stat-top">Active administrators <AdminIcon name="check" size={17} /></div>
+          <strong>{adminCount}</strong>
+          <small>Can manage the directory</small>
+        </article>
+      </section>
+
+      <section className="admin-directory-controls">
+        <label className="admin-directory-search">
+          <AdminIcon name="search" size={19} />
+          <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search by email" aria-label="Search users" />
+        </label>
+      </section>
+
+      <div className="admin-category-toolbar">
+        <span className="admin-result-count"><strong>{filtered.length}</strong> of {users.length} accounts</span>
+        <span className="admin-help-text">Administrator changes are made in Supabase, not here.</span>
+      </div>
+
+      <section className="admin-panel admin-table-panel">
+        {status === "loading" && <div className="admin-empty"><strong>Loading accounts…</strong></div>}
+        {status === "error" && (
+          <div className="admin-empty" role="alert">
+            <span className="admin-empty-icon"><AdminIcon name="alert" size={24} /></span>
+            <strong>Users could not be loaded</strong>
+            <p>{error}</p>
+          </div>
+        )}
+        {status === "ready" && filtered.length === 0 && (
+          <div className="admin-empty">
+            <span className="admin-empty-icon"><AdminIcon name="faculty" size={24} /></span>
+            <strong>{users.length ? "No matching accounts" : "No accounts yet"}</strong>
+            <p>{users.length ? "Try another email search." : "Accounts appear here after students or administrators sign up."}</p>
+          </div>
+        )}
+        {status === "ready" && filtered.length > 0 && (
+          <div className="admin-table-wrap">
+            <table className="admin-table">
+              <thead>
+                <tr>
+                  <th>Email</th>
+                  <th>Role</th>
+                  <th>Sign-in method</th>
+                  <th>Signed up</th>
+                  <th>Last sign-in</th>
+                  <th>Email confirmed</th>
+                </tr>
+              </thead>
+              <tbody>
+                {filtered.map((user) => (
+                  <tr key={user.id}>
+                    <td><strong>{user.email || user.id}</strong></td>
+                    <td><span className={`admin-status ${user.isAdmin && user.isActive ? "admin-status-verified" : ""}`}>{roleLabel(user)}</span></td>
+                    <td>{user.provider}</td>
+                    <td>{formatDate(user.createdAt) ?? "—"}</td>
+                    <td>{formatDate(user.lastSignInAt, true) ?? "Never"}</td>
+                    <td>{formatDate(user.emailConfirmedAt) ?? "Not confirmed"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+    </>
+  );
+}

@@ -413,7 +413,7 @@ class _DirState extends State<DirectoryScreen> {
                       Container(
                         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
                         decoration: const BoxDecoration(
-                          gradient: LinearGradient(colors: [Color(0xFFFFF8E8), Colors.white], stops: [0, .7]),
+                          color: C.blueSoft,
                           border: Border(bottom: BorderSide(color: C.line)),
                         ),
                         child: Row(children: [
@@ -552,11 +552,7 @@ class _DirState extends State<DirectoryScreen> {
       child: DecoratedBox(
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(28),
-          gradient: const LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [Colors.white, Color(0xFFF2F6FD)],
-          ),
+          color: C.blueSoft,
           border: Border.all(color: const Color(0x16132D6B)),
           boxShadow: const [
             BoxShadow(color: Color(0x12132D6B), blurRadius: 24, offset: Offset(0, 10), spreadRadius: -8),
@@ -565,22 +561,10 @@ class _DirState extends State<DirectoryScreen> {
         child: ClipRRect(
           borderRadius: BorderRadius.circular(28),
           child: DecoratedBox(
-            decoration: const BoxDecoration(
-              gradient: RadialGradient(
-                center: Alignment(-1.0, -.62),
-                radius: .95,
-                colors: [Color(0x2EF3B53A), Color(0x00F3B53A)],
-              ),
-            ),
+            decoration: const BoxDecoration(),
             child: Container(
               padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
-              decoration: const BoxDecoration(
-                gradient: RadialGradient(
-                  center: Alignment.topRight,
-                  radius: .95,
-                  colors: [Color(0x3D3F8FD2), Color(0x003F8FD2)],
-                ),
-              ),
+              decoration: const BoxDecoration(),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [

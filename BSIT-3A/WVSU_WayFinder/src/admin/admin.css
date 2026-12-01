@@ -49,7 +49,7 @@
   transition: background .15s ease, color .15s ease;
 }
 .admin-nav-link:hover { background: #f7f4ed; }
-.admin-nav-link.active { background: #e7eef9; color: var(--ad-navy-deep); box-shadow: inset 4px 0 0 var(--ad-gold); }
+.admin-nav-link.active { background: #e7eef9; color: var(--ad-navy-deep); box-shadow: inset 0 0 0 1px var(--ad-gold); }
 .admin-nav-link > svg { flex: none; }
 .admin-nav-count { margin-left: auto; min-width: 34px; padding: 3px 8px; border: 1px solid var(--ad-line); border-radius: 999px; background: #fffdf8; color: var(--ad-muted); text-align: center; font-size: .75rem; font-weight: 700; }
 .admin-account { display: flex; align-items: center; gap: 11px; margin-top: auto; padding: 16px 8px 4px; border-top: 1px solid var(--ad-line); }

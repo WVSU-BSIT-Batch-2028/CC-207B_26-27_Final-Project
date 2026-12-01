@@ -556,7 +556,7 @@ class AskFab extends StatelessWidget {
   const AskFab({super.key});
   @override
   Widget build(BuildContext context) => Semantics(button: true, label: 'Ask WayFinder', child: GestureDetector(onTap: () => openAsk(context),
-      child: Container(width: 58, height: 58, decoration: const BoxDecoration(shape: BoxShape.circle, gradient: RadialGradient(center: Alignment(-.4, -.5), colors: [Color(0xFF2A55B0), C.navy], stops: [0, .7]),
+      child: Container(width: 58, height: 58, decoration: const BoxDecoration(shape: BoxShape.circle, color: C.navy,
           boxShadow: [BoxShadow(color: C.cream, spreadRadius: 3), BoxShadow(color: C.gold, spreadRadius: 5), BoxShadow(color: Color(0x99132D6B), blurRadius: 28, offset: Offset(0, 14), spreadRadius: -8)]),
         child: const Icon(Ic.ask, color: Colors.white, size: 26))));
 }

@@ -98,3 +98,15 @@ export interface AdminSession {
 }
 
 export type AdminAuthState = "checking" | "signed-out" | "authenticated" | "not-configured";
+
+/** A read-only account summary. Passwords and account metadata are never sent to the admin dashboard. */
+export interface AdminUser {
+  id: string;
+  email: string;
+  createdAt: string | null;
+  lastSignInAt: string | null;
+  emailConfirmedAt: string | null;
+  provider: string;
+  isAdmin: boolean;
+  isActive: boolean;
+}

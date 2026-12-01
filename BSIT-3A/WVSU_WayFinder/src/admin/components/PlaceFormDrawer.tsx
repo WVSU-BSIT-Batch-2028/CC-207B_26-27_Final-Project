@@ -62,11 +62,26 @@ const kinds: AdminPlaceKind[] = ["building", "room", "office", "college", "unit"
 const statuses: AdminPublicationStatus[] = ["unverified", "verified", "archived"];
 
 export default function PlaceFormDrawer({ onClose, initialKind = "building", place }: Props) {
-  const { places, savePlace } = useAdminData();
+  const { places, savePlace, uploadPhoto: uploadPhotoFile } = useAdminData();
   const [form, setForm] = useState<FormState>(() => place ? fromPlace(place) : emptyForm(initialKind));
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
+  const [uploading, setUploading] = useState(false);
   const newPlaceId = useRef<string | null>(null);
+
+  // Photos go into the place's own folder. A new place reuses the ID it will be saved with.
+  async function uploadPhoto(file: File) {
+    const placeId = place?.id ?? (newPlaceId.current ??= `wf-${form.kind}-${crypto.randomUUID()}`);
+    setUploading(true);
+    setError("");
+    try {
+      update("photoUrl", await uploadPhotoFile(placeId, file));
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : "The photo could not be uploaded.");
+    } finally {
+      setUploading(false);
+    }
+  }
 
   useEffect(() => {
     setForm(place ? fromPlace(place) : emptyForm(initialKind));
@@ -224,6 +239,17 @@ export default function PlaceFormDrawer({ onClose, initialKind = "building", pla
               <textarea rows={3} value={form.description} onChange={(event) => update("description", event.target.value)} placeholder="One line that helps students recognize this location" />
             </label>
 
+            {form.kind === "building" && (
+              <label className="admin-field">
+                <span className="admin-field-label">Upload photo <em>{uploading ? "Uploading…" : "PNG, JPG or WEBP, up to 5 MB"}</em></span>
+                <input type="file" accept="image/png,image/jpeg,image/webp" disabled={uploading || saving} onChange={(event) => {
+                  const file = event.target.files?.[0];
+                  event.target.value = "";
+                  if (file) void uploadPhoto(file);
+                }} />
+              </label>
+            )}
+
             <label className="admin-field">
               <span className="admin-field-label">Photo URL <em>Optional</em></span>
               <input type="url" value={form.photoUrl} onChange={(event) => update("photoUrl", event.target.value)} placeholder="https://..." />
@@ -295,7 +321,7 @@ export default function PlaceFormDrawer({ onClose, initialKind = "building", pla
         <footer className="admin-drawer-footer">
           <span>Changes are saved directly to Supabase.</span>
           <button type="button" className="admin-button admin-button-outline" onClick={onClose}>Cancel</button>
-          <button type="button" className="admin-button admin-button-primary" disabled={saving} onClick={() => {
+          <button type="button" className="admin-button admin-button-primary" disabled={saving || uploading} onClick={() => {
             const formElement = document.querySelector<HTMLFormElement>("#admin-place-form");
             formElement?.requestSubmit();
           }}><AdminIcon name="check" size={17} /> {saving ? "Saving…" : "Save"}</button>

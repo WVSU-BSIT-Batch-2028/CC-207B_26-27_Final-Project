@@ -138,7 +138,7 @@ class _HomeState extends State<HomeScreen> {
         ]))]),
         if (moved != null) ...[const SizedBox(height: 12), NoteBox(rich('Moved today from **${moved.from}** to **${moved.to}**', style: const TextStyle(fontFamily: T.ui, fontSize: 14, color: Color(0xFF5C3A00))), kind: NK.warn, icon: Ic.alert)],
         const SizedBox(height: 14),
-        Container(padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10), decoration: BoxDecoration(borderRadius: BorderRadius.circular(16), gradient: const LinearGradient(colors: [C.goldSoft, Color(0xFFFFF6E2)]), border: Border.all(color: C.goldLine)),
+        Container(padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10), decoration: BoxDecoration(borderRadius: BorderRadius.circular(16), color: C.goldSoft, border: Border.all(color: C.goldLine)),
           child: IntrinsicHeight(child: Row(children: [Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.center, children: [
             const Text('ROOM', style: T.label),
             Text(featured.m.room.isEmpty ? 'TBA' : featured.m.room, style: T.room()),
@@ -182,18 +182,14 @@ class _HomeState extends State<HomeScreen> {
       Padding(padding: const EdgeInsets.fromLTRB(10, 10, 10, 0), child: DecoratedBox(
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(30),
-          gradient: const LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Colors.white, Color(0xFFF2F6FD)]),
+          color: C.blueSoft,
           border: Border.all(color: const Color(0x14132D6B)),
         ),
         child: ClipRRect(borderRadius: BorderRadius.circular(30), child: DecoratedBox(
-          decoration: const BoxDecoration(gradient: RadialGradient(
-            center: Alignment(-1, -.56), radius: .9, colors: [Color(0x33F3B53A), Color(0x00F3B53A)],
-          )),
+          decoration: const BoxDecoration(),
           child: Container(
             padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
-            decoration: const BoxDecoration(gradient: RadialGradient(
-              center: Alignment.topRight, radius: .92, colors: [Color(0x423F8FD2), Color(0x003F8FD2)],
-            )),
+            decoration: const BoxDecoration(),
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Row(children: [
             const Expanded(
@@ -269,7 +265,7 @@ class _Today extends StatelessWidget {
         child: Container(
           constraints: const BoxConstraints(minHeight: 62),
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-          decoration: isNext ? const BoxDecoration(gradient: LinearGradient(colors: [Color(0x29F3B53A), Colors.transparent], stops: [0, .8])) : null,
+          decoration: isNext ? const BoxDecoration(color: Color(0x14F3B53A)) : null,
           child: Row(children: [
             SizedBox(width: 62, child: Text(it.m.start, style: TextStyle(fontFamily: T.ui, fontSize: 13, fontWeight: FontWeight.w700, color: isNext ? C.warn : C.muted))),
             dot,
