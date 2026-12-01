@@ -4,6 +4,7 @@ import { promisify } from 'node:util';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { createTerminal } from './terminal.mjs';
+import { ensureWebsiteApplicationsSchema } from './application-sync.mjs';
 
 const derive = promisify(scrypt);
 const ROLES = ['customer','employee','owner'];
@@ -101,6 +102,7 @@ export async function createService({dbPath='data/clinch.sqlite',ownerPassword,o
     CREATE TABLE IF NOT EXISTS purchase_receipts(id TEXT PRIMARY KEY,userId TEXT NOT NULL REFERENCES users(id),merchant TEXT NOT NULL,receiptDate TEXT NOT NULL,currency TEXT NOT NULL,subtotal TEXT NOT NULL,tax TEXT NOT NULL,total TEXT NOT NULL,lineItems TEXT NOT NULL,createdAt TEXT NOT NULL);
     CREATE INDEX IF NOT EXISTS purchase_receipts_created ON purchase_receipts(createdAt DESC);
   `);
+  ensureWebsiteApplicationsSchema(db);
   const jobColumns = db.prepare('PRAGMA table_info(jobs)').all();
   if (!jobColumns.some(column => column.name === 'version')) {
     db.exec('ALTER TABLE jobs ADD COLUMN version INTEGER NOT NULL DEFAULT 1');
@@ -252,7 +254,12 @@ export async function createService({dbPath='data/clinch.sqlite',ownerPassword,o
         purchaseReceipts:isOwner?all('SELECT id,userId,merchant,receiptDate AS date,currency,subtotal,tax,total,lineItems,createdAt FROM purchase_receipts ORDER BY createdAt DESC').map(row=>({...row,lineItems:JSON.parse(row.lineItems)})):[],
         employees:isOwner?all("SELECT id,name,email,role,active,createdAt FROM users WHERE role='employee' ORDER BY name").map(e=>({...e,active:!!e.active})):[],
         jobs:all('SELECT * FROM jobs ORDER BY title').map(j=>({...j,open:!!j.open})),
-        applications:(isCustomer?all('SELECT * FROM applications WHERE customerId=?',user.id):isOwner?all('SELECT * FROM applications ORDER BY createdAt DESC'):[]),
+        applications:(isCustomer?all('SELECT * FROM applications WHERE customerId=?',user.id):isOwner?[
+          ...all('SELECT id,jobId,customerId,customerName,message,createdAt FROM applications')
+            .map(application=>({...application,status:'received'})),
+          ...all('SELECT id,jobId,customerId,customerName,message,status,createdAt,\'website\' AS source FROM website_applications')
+            .map(application=>({...application}))
+        ].sort((a,b)=>(b.createdAt||'').localeCompare(a.createdAt||'')):[]),
         audit:isOwner?all('SELECT * FROM audit ORDER BY createdAt DESC LIMIT 200'):[]};
     },
     availability(user,input) {

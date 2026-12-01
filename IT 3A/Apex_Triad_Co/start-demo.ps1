@@ -89,6 +89,7 @@ if ($Worker) {
     switch ($Worker) {
         'Functions' {
             $host.UI.RawUI.WindowTitle = 'Clinch Demo - Functions Emulator'
+            $env:FUNCTIONS_DISCOVERY_TIMEOUT = '30'
             Set-Location -LiteralPath $websiteDir
             if (-not (Test-Path -LiteralPath 'functions\node_modules\firebase-functions')) {
                 Set-Location -LiteralPath (Join-Path $websiteDir 'functions')
@@ -99,6 +100,7 @@ if ($Worker) {
                 }
                 Set-Location -LiteralPath $websiteDir
             }
+            # Allow for cold Windows startup while Firebase discovers the Functions.
             # The Functions-only config avoids the Emulator UI port 4000 collision.
             firebase emulators:start --only functions --config firebase.functions-emulator.json
         }

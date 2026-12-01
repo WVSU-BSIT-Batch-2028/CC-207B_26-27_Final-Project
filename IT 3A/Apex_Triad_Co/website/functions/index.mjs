@@ -32,7 +32,7 @@ export const verifyOwnerAccess = onRequest(
   {
     region: 'asia-southeast1',
     maxInstances: 3,
-    timeoutSeconds: 15,
+    timeoutSeconds: 60,
     memory: '256MiB'
   },
   createOwnerAccessHandler(identity)

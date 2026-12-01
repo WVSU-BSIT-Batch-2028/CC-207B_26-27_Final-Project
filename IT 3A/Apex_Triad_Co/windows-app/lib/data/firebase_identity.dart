@@ -135,7 +135,7 @@ class FirebaseIdentityClient {
         .post(uri,
             headers: const {'Content-Type': 'application/json'},
             body: jsonEncode(body))
-        .timeout(const Duration(seconds: 10));
+        .timeout(const Duration(seconds: 30));
     dynamic decoded;
     try {
       decoded = jsonDecode(response.body);
@@ -206,7 +206,7 @@ class FirebaseOwnerFunctionClient {
               'Authorization': 'Bearer $idToken',
             },
             body: '{}')
-        .timeout(const Duration(seconds: 15));
+        .timeout(const Duration(seconds: 70));
     dynamic decoded;
     try {
       decoded = jsonDecode(response.body);

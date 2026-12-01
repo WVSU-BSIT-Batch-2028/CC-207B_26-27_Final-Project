@@ -76,11 +76,13 @@ Apex_Triad_Co/
     └── backend/    Node API, SQLite database, sync runner, launchers
 ```
 
-Firebase project: `clinch-demo` (Firestore in `asia-southeast1`). The website talks to Firestore directly. The Windows app talks only to its local Node API, and the sync runner copies data between that API's SQLite database and Firestore.
+Firebase project: `clinch-demo` (Firestore in `asia-southeast1`). The website talks to Firestore directly. The Windows app talks only to its local Node API, and the sync runner copies data between that API's SQLite database and Firestore, including importing website job applications for owner review.
 
 ## Firebase Functions: owner verification and receipt extraction
 
 The `verifyOwnerAccess` Function validates the Firebase ID token and checks `users/<uid>.role == "owner"`. The `extractPurchaseReceipt` Function sends a receipt photo to Gemini for extraction. Clinch does not retain the original image, and the owner reviews the fields before saving. Both live in `website/functions/` (region `asia-southeast1`).
+
+Owner verification allows 60 seconds for a cold Function start; the Windows client waits up to 70 seconds for the response and 30 seconds for Firebase Auth requests. These are source-code settings only: restart the local Functions emulator to use them locally. A deployed Function would need a separate approved deployment before its timeout changes.
 
 For local receipt extraction, create `website/functions/.secret.local` with a `GEMINI_API_KEY` from Google AI Studio. This file must stay ignored by Git; never commit or share the key. Use sample or redacted receipts while testing. Deploying the Functions needs the Blaze plan and `firebase functions:secrets:set`; until then, run them in the emulator.
 
@@ -184,14 +186,14 @@ Remove-Item Env:CLINCH_SYNC_LIVE -ErrorAction SilentlyContinue
 node server\clinch-sync.mjs
 ```
 
-This first run is a dry run and writes nothing. Review the proposed sales, stock, product, receipt, booking, and job-opening changes. If they are expected and there is no checkpoint mismatch, enable live mode in the same window and run the runner again:
+This first run is a dry run and writes nothing. Review the proposed sales, stock, product, receipt, booking, job-opening, and application changes. If they are expected and there is no checkpoint mismatch, enable live mode in the same window and run the runner again:
 
 ```powershell
 $env:CLINCH_SYNC_LIVE = '1'
 node server\clinch-sync.mjs
 ```
 
-Keep the live runner window open; it syncs every 15 seconds. Press `Ctrl+C` to stop it. Credentials come from `gcloud auth application-default login`; there is no key file. Optionally set `CLINCH_FIREBASE_OPERATOR_UID` to the owner's UID so synced sales and log entries carry it.
+Keep the live runner window open; it syncs every 15 seconds. Website applications are copied to the Owner app for review; they are not written back to Firestore. Press `Ctrl+C` to stop the runner. Credentials come from `gcloud auth application-default login`; there is no key file. Optionally set `CLINCH_FIREBASE_OPERATOR_UID` to the owner's UID so synced sales and log entries carry it.
 
 **3. Functions emulator**
 
@@ -200,6 +202,7 @@ $env:ComSpec = Join-Path $env:SystemRoot 'System32\cmd.exe'
 cd ..\website\functions
 npm install
 cd ..
+$env:FUNCTIONS_DISCOVERY_TIMEOUT = '30'
 firebase emulators:start --only functions --config firebase.functions-emulator.json
 ```
 

@@ -1503,222 +1503,264 @@ class Workspace extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) => PageBody(
-          title: 'Your workspace',
-          subtitle:
-              'A small team. A thoughtful space. Employee management requires a live API connection.',
-          children: [
-            Card(
-                child: Padding(
-                    padding: const EdgeInsets.all(24),
-                    child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Icon(Icons.person_outline,
-                              color: gold, size: 32),
-                          const SizedBox(height: 14),
-                          Text('${c.snapshot['user']?['name']}',
-                              style: const TextStyle(fontSize: 24)),
-                          Text('${c.snapshot['user']?['email']} · Owner',
-                              style: const TextStyle(color: Colors.white54)),
-                          const SizedBox(height: 14),
-                          SelectableText(c.api.baseUrl,
-                              style: const TextStyle(
-                                  color: Colors.white38, fontSize: 12)),
-                          const SizedBox(height: 16),
-                          OutlinedButton.icon(
-                              onPressed: c.busy
-                                  ? null
-                                  : () async {
-                                      if (c.pendingCount > 0) {
-                                        await showDialog<void>(
-                                            context: context,
-                                            builder: (context) => AlertDialog(
-                                                    title: const Text(
-                                                        'Resolve queued changes first'),
-                                                    content: Text(
-                                                        '${c.pendingCount} local changes are still recoverable in Sync center. Review or synchronize them before signing out.'),
-                                                    actions: [
-                                                      TextButton(
-                                                          onPressed: () =>
-                                                              Navigator.pop(
-                                                                  context),
-                                                          child: const Text(
-                                                              'Understood'))
-                                                    ]));
-                                        return;
-                                      }
-                                      if (await confirm(
-                                          context,
-                                          'Sign out of this device?',
-                                          'An online sign-in will be required to open your cached workspace again.')) {
-                                        await c.run(c.logout);
-                                      }
-                                    },
-                              icon: const Icon(Icons.logout),
-                              label: const Text('Sign out')),
-                        ]))),
-            const SizedBox(height: 14),
-            Card(
-                child: Padding(
-                    padding: const EdgeInsets.all(24),
-                    child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Text('Firebase owner connection',
-                              style: TextStyle(
-                                  fontSize: 18, fontWeight: FontWeight.w600)),
-                          const SizedBox(height: 8),
-                          Text(
-                              !c.firebaseConfigured
-                                  ? 'Firebase cloud verification is not configured in this build.'
-                                  : c.firebaseOwnerUid != null
-                                      ? 'Verified owner UID: ${c.firebaseOwnerUid}'
-                                      : c.firebaseSessionSaved
-                                          ? 'A Firebase session is saved on this device. Verify it before using cloud features.'
-                                          : 'Connect your Firebase Owner account separately from this app’s local login.',
-                              style: const TextStyle(
-                                  color: Colors.white54, height: 1.5)),
-                          if (c.firebaseConfigured) ...[
-                            const SizedBox(height: 14),
-                            Wrap(spacing: 10, runSpacing: 10, children: [
-                              OutlinedButton.icon(
-                                  onPressed: c.busy
-                                      ? null
-                                      : c.firebaseSessionSaved
-                                          ? () => _runFirebaseCheck(context)
-                                          : () => _connectFirebase(context),
-                                  icon: Icon(c.firebaseSessionSaved
-                                      ? Icons.verified_user_outlined
-                                      : Icons.link),
-                                  label: Text(c.firebaseSessionSaved
-                                      ? 'Verify saved connection'
-                                      : 'Connect Firebase account')),
-                              if (c.firebaseSessionSaved)
-                                TextButton(
-                                    onPressed: c.busy
-                                        ? null
-                                        : () => _disconnectFirebase(context),
-                                    child: const Text('Disconnect'))
-                            ])
-                          ]
-                        ]))),
-            const SizedBox(height: 14),
-            Card(
-                child: Padding(
-                    padding: const EdgeInsets.all(24),
-                    child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Text('Supplier receipt scanner',
-                              style: TextStyle(
-                                  fontSize: 18, fontWeight: FontWeight.w600)),
-                          const SizedBox(height: 8),
-                          Text(
-                              !c.receiptScanningConfigured
-                                  ? 'Receipt extraction is not configured in this build.'
-                                  : c.firebaseOwnerUid == null
-                                      ? 'Verify the Firebase Owner connection before scanning.'
-                                      : !c.online
-                                          ? 'Connect to the business API before saving reviewed receipts.'
-                                          : 'Extract receipt details with Gemini, review them, then save them to the business backend.',
-                              style: const TextStyle(
-                                  color: Colors.white54, height: 1.5)),
-                          const SizedBox(height: 12),
-                          FilledButton.icon(
-                              onPressed: !c.receiptScanningConfigured ||
-                                      c.firebaseOwnerUid == null ||
-                                      !c.online ||
-                                      c.busy
-                                  ? null
-                                  : () => showDialog<void>(
-                                      context: context,
-                                      barrierDismissible: false,
-                                      builder: (_) =>
-                                          ReceiptScannerDialog(controller: c)),
-                              icon: const Icon(Icons.document_scanner_outlined),
-                              label: const Text('Scan supplier receipt'))
-                        ]))),
-            const SizedBox(height: 14),
-            SavedReceiptsSection(
-                receipts: c.records('purchaseReceipts'),
-                title: 'Saved supplier receipts',
-                emptyMessage: 'No reviewed receipts saved yet.'),
-            const SizedBox(height: 30),
-            Row(children: [
-              const Expanded(
-                  child: Text('Your team',
-                      style: TextStyle(
-                          fontSize: 23, fontWeight: FontWeight.w600))),
-              TextButton.icon(
-                  onPressed: !c.online || c.busy
-                      ? null
-                      : () => employeeDialog(context, c),
-                  icon: const Icon(Icons.person_add_alt),
-                  label: Text('Add employee'))
-            ]),
-            const SizedBox(height: 14),
-            if (c.records('employees').isEmpty)
-              const EmptyState(text: 'No employee accounts yet.'),
-            ...c.records('employees').map((employee) => Card(
-                margin: const EdgeInsets.only(bottom: 10),
-                child: ListTile(
-                    leading:
-                        const CircleAvatar(child: Icon(Icons.person_outline)),
-                    title: Text(employee['name'] as String),
-                    subtitle: Text(employee['email'] as String),
-                    trailing: Switch(
-                        value: employee['active'] == true ||
-                            employee['active'] == 1,
-                        onChanged:
-                            !c.online || c.busy || employee['role'] == 'owner'
+  Widget build(BuildContext context) {
+    final jobs = c.records('jobs');
+    final applications = c.records('applications');
+    final jobTitles = {
+      for (final job in jobs) '${job['id']}': '${job['title']}'
+    };
+    return PageBody(
+        title: 'Your workspace',
+        subtitle:
+            'A small team. A thoughtful space. Employee management requires a live API connection.',
+        children: [
+          Card(
+              child: Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Icon(Icons.person_outline, color: gold, size: 32),
+                        const SizedBox(height: 14),
+                        Text('${c.snapshot['user']?['name']}',
+                            style: const TextStyle(fontSize: 24)),
+                        Text('${c.snapshot['user']?['email']} · Owner',
+                            style: const TextStyle(color: Colors.white54)),
+                        const SizedBox(height: 14),
+                        SelectableText(c.api.baseUrl,
+                            style: const TextStyle(
+                                color: Colors.white38, fontSize: 12)),
+                        const SizedBox(height: 16),
+                        OutlinedButton.icon(
+                            onPressed: c.busy
                                 ? null
-                                : (value) async {
+                                : () async {
+                                    if (c.pendingCount > 0) {
+                                      await showDialog<void>(
+                                          context: context,
+                                          builder: (context) => AlertDialog(
+                                                  title: const Text(
+                                                      'Resolve queued changes first'),
+                                                  content: Text(
+                                                      '${c.pendingCount} local changes are still recoverable in Sync center. Review or synchronize them before signing out.'),
+                                                  actions: [
+                                                    TextButton(
+                                                        onPressed: () =>
+                                                            Navigator.pop(
+                                                                context),
+                                                        child: const Text(
+                                                            'Understood'))
+                                                  ]));
+                                      return;
+                                    }
                                     if (await confirm(
                                         context,
-                                        value
-                                            ? 'Activate employee?'
-                                            : 'Disable employee?',
-                                        '${employee['name']} will ${value ? 'gain' : 'lose'} employee access.')) {
-                                      await c.run(() => c.employeeStatus(
-                                          employee['id'] as String, value));
+                                        'Sign out of this device?',
+                                        'An online sign-in will be required to open your cached workspace again.')) {
+                                      await c.run(c.logout);
                                     }
-                                  })))),
-            const SizedBox(height: 28),
-            Row(children: [
-              const Expanded(
-                  child: Text('Job openings',
-                      style: TextStyle(
-                          fontSize: 23, fontWeight: FontWeight.w600))),
-              TextButton.icon(
-                  onPressed:
-                      !c.online || c.busy ? null : () => jobDialog(context, c),
-                  icon: const Icon(Icons.add_business_outlined),
-                  label: const Text('Add opening'))
-            ]),
-            const SizedBox(height: 14),
-            if (c.records('jobs').isEmpty)
-              const EmptyState(text: 'No job openings yet.'),
-            ...c.records('jobs').map((job) => Card(
+                                  },
+                            icon: const Icon(Icons.logout),
+                            label: const Text('Sign out')),
+                      ]))),
+          const SizedBox(height: 14),
+          Card(
+              child: Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text('Firebase owner connection',
+                            style: TextStyle(
+                                fontSize: 18, fontWeight: FontWeight.w600)),
+                        const SizedBox(height: 8),
+                        Text(
+                            !c.firebaseConfigured
+                                ? 'Firebase cloud verification is not configured in this build.'
+                                : c.firebaseOwnerUid != null
+                                    ? 'Verified owner UID: ${c.firebaseOwnerUid}'
+                                    : c.firebaseSessionSaved
+                                        ? 'A Firebase session is saved on this device. Verify it before using cloud features.'
+                                        : 'Connect your Firebase Owner account separately from this app’s local login.',
+                            style: const TextStyle(
+                                color: Colors.white54, height: 1.5)),
+                        if (c.firebaseConfigured) ...[
+                          const SizedBox(height: 14),
+                          Wrap(spacing: 10, runSpacing: 10, children: [
+                            OutlinedButton.icon(
+                                onPressed: c.busy
+                                    ? null
+                                    : c.firebaseSessionSaved
+                                        ? () => _runFirebaseCheck(context)
+                                        : () => _connectFirebase(context),
+                                icon: Icon(c.firebaseSessionSaved
+                                    ? Icons.verified_user_outlined
+                                    : Icons.link),
+                                label: Text(c.firebaseSessionSaved
+                                    ? 'Verify saved connection'
+                                    : 'Connect Firebase account')),
+                            if (c.firebaseSessionSaved)
+                              TextButton(
+                                  onPressed: c.busy
+                                      ? null
+                                      : () => _disconnectFirebase(context),
+                                  child: const Text('Disconnect'))
+                          ])
+                        ]
+                      ]))),
+          const SizedBox(height: 14),
+          Card(
+              child: Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text('Supplier receipt scanner',
+                            style: TextStyle(
+                                fontSize: 18, fontWeight: FontWeight.w600)),
+                        const SizedBox(height: 8),
+                        Text(
+                            !c.receiptScanningConfigured
+                                ? 'Receipt extraction is not configured in this build.'
+                                : c.firebaseOwnerUid == null
+                                    ? 'Verify the Firebase Owner connection before scanning.'
+                                    : !c.online
+                                        ? 'Connect to the business API before saving reviewed receipts.'
+                                        : 'Extract receipt details with Gemini, review them, then save them to the business backend.',
+                            style: const TextStyle(
+                                color: Colors.white54, height: 1.5)),
+                        const SizedBox(height: 12),
+                        FilledButton.icon(
+                            onPressed: !c.receiptScanningConfigured ||
+                                    c.firebaseOwnerUid == null ||
+                                    !c.online ||
+                                    c.busy
+                                ? null
+                                : () => showDialog<void>(
+                                    context: context,
+                                    barrierDismissible: false,
+                                    builder: (_) =>
+                                        ReceiptScannerDialog(controller: c)),
+                            icon: const Icon(Icons.document_scanner_outlined),
+                            label: const Text('Scan supplier receipt'))
+                      ]))),
+          const SizedBox(height: 14),
+          SavedReceiptsSection(
+              receipts: c.records('purchaseReceipts'),
+              title: 'Saved supplier receipts',
+              emptyMessage: 'No reviewed receipts saved yet.'),
+          const SizedBox(height: 30),
+          Row(children: [
+            const Expanded(
+                child: Text('Your team',
+                    style:
+                        TextStyle(fontSize: 23, fontWeight: FontWeight.w600))),
+            TextButton.icon(
+                onPressed: !c.online || c.busy
+                    ? null
+                    : () => employeeDialog(context, c),
+                icon: const Icon(Icons.person_add_alt),
+                label: Text('Add employee'))
+          ]),
+          const SizedBox(height: 14),
+          if (c.records('employees').isEmpty)
+            const EmptyState(text: 'No employee accounts yet.'),
+          ...c.records('employees').map((employee) => Card(
+              margin: const EdgeInsets.only(bottom: 10),
+              child: ListTile(
+                  leading:
+                      const CircleAvatar(child: Icon(Icons.person_outline)),
+                  title: Text(employee['name'] as String),
+                  subtitle: Text(employee['email'] as String),
+                  trailing: Switch(
+                      value:
+                          employee['active'] == true || employee['active'] == 1,
+                      onChanged:
+                          !c.online || c.busy || employee['role'] == 'owner'
+                              ? null
+                              : (value) async {
+                                  if (await confirm(
+                                      context,
+                                      value
+                                          ? 'Activate employee?'
+                                          : 'Disable employee?',
+                                      '${employee['name']} will ${value ? 'gain' : 'lose'} employee access.')) {
+                                    await c.run(() => c.employeeStatus(
+                                        employee['id'] as String, value));
+                                  }
+                                })))),
+          const SizedBox(height: 28),
+          Row(children: [
+            const Expanded(
+                child: Text('Job openings',
+                    style:
+                        TextStyle(fontSize: 23, fontWeight: FontWeight.w600))),
+            TextButton.icon(
+                onPressed:
+                    !c.online || c.busy ? null : () => jobDialog(context, c),
+                icon: const Icon(Icons.add_business_outlined),
+                label: const Text('Add opening'))
+          ]),
+          const SizedBox(height: 14),
+          if (jobs.isEmpty) const EmptyState(text: 'No job openings yet.'),
+          ...jobs.map((job) => Card(
+              margin: const EdgeInsets.only(bottom: 10),
+              child: ListTile(
+                  leading: const CircleAvatar(child: Icon(Icons.work_outline)),
+                  title: Text('${job['title']}'),
+                  subtitle: Text(
+                      '${job['type']} · ${job['open'] == true || job['open'] == 1 ? 'Accepting applications' : 'Closed'}'),
+                  trailing: TextButton(
+                      onPressed: !c.online || c.busy
+                          ? null
+                          : () => jobDialog(context, c, job),
+                      child: const Text('Edit'))))),
+          const SizedBox(height: 28),
+          const Text('RECRUITMENT APPLICATIONS',
+              style: TextStyle(color: gold, letterSpacing: 2, fontSize: 11)),
+          const SizedBox(height: 12),
+          if (applications.isEmpty)
+            const EmptyState(
+                text: 'Applications to your openings will appear here.'),
+          ...applications.map((application) {
+            final jobId = '${application['jobId']}';
+            return Card(
                 margin: const EdgeInsets.only(bottom: 10),
-                child: ListTile(
-                    leading:
-                        const CircleAvatar(child: Icon(Icons.work_outline)),
-                    title: Text('${job['title']}'),
-                    subtitle: Text(
-                        '${job['type']} · ${job['open'] == true || job['open'] == 1 ? 'Accepting applications' : 'Closed'}'),
-                    trailing: TextButton(
-                        onPressed: !c.online || c.busy
-                            ? null
-                            : () => jobDialog(context, c, job),
-                        child: const Text('Edit'))))),
-            const SizedBox(height: 28),
-            Text('RECENT ACTIVITY',
-                style: const TextStyle(
-                    color: gold, letterSpacing: 2, fontSize: 11)),
-            const SizedBox(height: 12),
-            AuditActivityPanel(entries: c.records('audit')),
-          ]);
+                child: Padding(
+                    padding: const EdgeInsets.all(18),
+                    child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(children: [
+                            Expanded(
+                                child: Text('${application['customerName']}',
+                                    style: const TextStyle(
+                                        fontSize: 17,
+                                        fontWeight: FontWeight.w600))),
+                            Chip(
+                                label: Text(
+                                    '${application['status'] ?? 'received'}'))
+                          ]),
+                          const SizedBox(height: 4),
+                          Text('Applying for ${jobTitles[jobId] ?? jobId}',
+                              style: const TextStyle(color: gold)),
+                          const SizedBox(height: 10),
+                          Text('${application['message']}',
+                              style: const TextStyle(height: 1.5)),
+                          const SizedBox(height: 10),
+                          Text('${application['createdAt']}',
+                              style: const TextStyle(
+                                  color: Colors.white54, fontSize: 12))
+                        ])));
+          }),
+          const SizedBox(height: 28),
+          Text('RECENT ACTIVITY',
+              style:
+                  const TextStyle(color: gold, letterSpacing: 2, fontSize: 11)),
+          const SizedBox(height: 12),
+          AuditActivityPanel(entries: c.records('audit')),
+        ]);
+  }
 }
 
 class AuditActivityPanel extends StatefulWidget {
@@ -1999,94 +2041,116 @@ Future<void> employeeDialog(BuildContext context, OwnerController c) async {
   password.dispose();
 }
 
-Future<void> jobDialog(BuildContext context, OwnerController c,
-    [Json? job]) async {
-  final title = TextEditingController(text: '${job?['title'] ?? ''}'),
-      type = TextEditingController(text: '${job?['type'] ?? ''}'),
-      description = TextEditingController(text: '${job?['description'] ?? ''}');
-  var open = job == null || job['open'] == true || job['open'] == 1;
+Future<void> jobDialog(BuildContext context, OwnerController c, [Json? job]) =>
+    showDialog<void>(
+        context: context, builder: (_) => _JobDialog(controller: c, job: job));
+
+class _JobDialog extends StatefulWidget {
+  const _JobDialog({required this.controller, this.job});
+
+  final OwnerController controller;
+  final Json? job;
+
+  @override
+  State<_JobDialog> createState() => _JobDialogState();
+}
+
+class _JobDialogState extends State<_JobDialog> {
+  late final TextEditingController title;
+  late final TextEditingController type;
+  late final TextEditingController description;
+  late bool open;
   String? error;
-  await showDialog<void>(
-      context: context,
-      builder: (context) => StatefulBuilder(
-          builder: (context, update) => AlertDialog(
-                  title: Text(
-                      job == null ? 'Add a job opening' : 'Edit job opening'),
-                  content: SizedBox(
-                      width: 460,
-                      child: SingleChildScrollView(
-                          child:
-                              Column(mainAxisSize: MainAxisSize.min, children: [
-                        TextField(
-                            controller: title,
-                            maxLength: 120,
-                            decoration:
-                                const InputDecoration(labelText: 'Job title')),
-                        const SizedBox(height: 12),
-                        TextField(
-                            controller: type,
-                            maxLength: 60,
-                            decoration: const InputDecoration(
-                                labelText: 'Work arrangement')),
-                        const SizedBox(height: 12),
-                        TextField(
-                            controller: description,
-                            maxLength: 2000,
-                            minLines: 3,
-                            maxLines: 6,
-                            decoration: const InputDecoration(
-                                labelText: 'About the role')),
-                        if (job != null)
-                          SwitchListTile(
-                              contentPadding: EdgeInsets.zero,
-                              title: const Text('Accepting applications'),
-                              value: open,
-                              onChanged: (value) => update(() => open = value)),
-                        if (error != null)
-                          Padding(
-                              padding: const EdgeInsets.only(top: 12),
-                              child: Text(error!,
-                                  style: const TextStyle(
-                                      color: Colors.orangeAccent))),
-                      ]))),
-                  actions: [
-                    TextButton(
-                        onPressed: () => Navigator.pop(context),
-                        child: const Text('Cancel')),
-                    FilledButton(
-                        onPressed: () async {
-                          if (title.text.trim().isEmpty ||
-                              type.text.trim().isEmpty ||
-                              description.text.trim().isEmpty) {
-                            update(() => error = 'Complete all job details.');
-                            return;
-                          }
-                          final ok = await c.run(() async {
-                            if (job == null) {
-                              await c.createJob(title.text.trim(),
-                                  type.text.trim(), description.text.trim());
-                            } else {
-                              await c.updateJob(
-                                  job,
-                                  title.text.trim(),
-                                  type.text.trim(),
-                                  description.text.trim(),
-                                  open);
-                            }
-                          });
-                          if (!context.mounted) return;
-                          if (ok) {
-                            Navigator.pop(context);
-                          } else {
-                            update(() => error = c.error);
-                          }
-                        },
-                        child:
-                            Text(job == null ? 'Post opening' : 'Save changes'))
-                  ])));
-  title.dispose();
-  type.dispose();
-  description.dispose();
+  @override
+  void initState() {
+    super.initState();
+    final job = widget.job;
+    title = TextEditingController(text: '${job?['title'] ?? ''}');
+    type = TextEditingController(text: '${job?['type'] ?? ''}');
+    description = TextEditingController(text: '${job?['description'] ?? ''}');
+    open = job == null || job['open'] == true || job['open'] == 1;
+  }
+
+  @override
+  void dispose() {
+    title.dispose();
+    type.dispose();
+    description.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = widget.controller;
+    final job = widget.job;
+    return AlertDialog(
+        title: Text(job == null ? 'Add a job opening' : 'Edit job opening'),
+        content: SizedBox(
+            width: 460,
+            child: SingleChildScrollView(
+                child: Column(mainAxisSize: MainAxisSize.min, children: [
+              TextField(
+                  controller: title,
+                  maxLength: 120,
+                  decoration: const InputDecoration(labelText: 'Job title')),
+              const SizedBox(height: 12),
+              TextField(
+                  controller: type,
+                  maxLength: 60,
+                  decoration:
+                      const InputDecoration(labelText: 'Work arrangement')),
+              const SizedBox(height: 12),
+              TextField(
+                  controller: description,
+                  maxLength: 2000,
+                  minLines: 3,
+                  maxLines: 6,
+                  decoration:
+                      const InputDecoration(labelText: 'About the role')),
+              if (job != null)
+                SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Accepting applications'),
+                    value: open,
+                    onChanged: (value) => setState(() => open = value)),
+              if (error != null)
+                Padding(
+                    padding: const EdgeInsets.only(top: 12),
+                    child: Text(error!,
+                        style: const TextStyle(color: Colors.orangeAccent))),
+            ]))),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Cancel')),
+          FilledButton(
+              onPressed: () async {
+                if (title.text.trim().isEmpty ||
+                    type.text.trim().isEmpty ||
+                    description.text.trim().isEmpty) {
+                  setState(() => error = 'Complete all job details.');
+                  return;
+                }
+                final navigator = Navigator.of(context);
+                final ok = await c.run(() async {
+                  if (job == null) {
+                    await c.createJob(title.text.trim(), type.text.trim(),
+                        description.text.trim());
+                  } else {
+                    await c.updateJob(job, title.text.trim(), type.text.trim(),
+                        description.text.trim(), open);
+                  }
+                });
+                if (!mounted) return;
+                if (ok) {
+                  navigator.pop();
+                } else {
+                  setState(() => error = c.error);
+                }
+              },
+              child: Text(job == null ? 'Post opening' : 'Save changes'))
+        ]);
+  }
 }
 
 Future<bool> confirm(BuildContext context, String title, String body) async =>

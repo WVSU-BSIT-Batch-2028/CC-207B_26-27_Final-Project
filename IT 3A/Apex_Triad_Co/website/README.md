@@ -23,6 +23,7 @@ $env:ComSpec = "$env:SystemRoot\System32\cmd.exe"
 Set-Location .\functions
 npm install
 Set-Location ..
+$env:FUNCTIONS_DISCOVERY_TIMEOUT = '30'
 firebase emulators:start --only functions --config firebase.functions-emulator.json
 ```
 

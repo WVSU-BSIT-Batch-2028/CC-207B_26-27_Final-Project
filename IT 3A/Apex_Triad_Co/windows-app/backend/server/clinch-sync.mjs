@@ -4,6 +4,7 @@
 //   products                        both ways        (product-sync.mjs)
 //   bookings and slot locks         both ways        (booking-sync.mjs)
 //   job openings                    both ways        (job-sync.mjs)
+//   customer applications         website -> app   (application-sync.mjs)
 //   reviewed purchase receipts      app -> website   (purchase-receipt-sync.mjs)
 // Dry run by default: prints what it WOULD change and writes nothing.
 // Environment:
@@ -21,6 +22,10 @@ import { openWebsiteSource, mirrorToWebsite } from './website-mirror.mjs';
 import { openProductSource, mirrorProductsToWebsite, syncWebsiteProductsToApp } from './product-sync.mjs';
 import { openPurchaseReceiptSource, mirrorPurchaseReceiptsToWebsite } from './purchase-receipt-sync.mjs';
 import { planBookingSync, applyToWeb, applyToApp, SyncConflict } from './booking-sync.mjs';
+import {
+  ensureWebsiteApplicationsSchema,
+  syncWebsiteApplicationsToApp
+} from './application-sync.mjs';
 import {
   applyJobSyncAction, ensureJobSyncSchema, normalizeWebsiteJob, planJobSync, readJobBaselines
 } from './job-sync.mjs';
@@ -52,6 +57,7 @@ const db = await openDb(dbPath);
 db.exec('PRAGMA busy_timeout=5000');
 db.exec('PRAGMA foreign_keys=ON');
 ensureJobSyncSchema(db);
+ensureWebsiteApplicationsSchema(db);
 const source = openWebsiteSource(db);
 const productSource = openProductSource(db);
 const purchaseReceiptSource = openPurchaseReceiptSource(db);
@@ -237,6 +243,23 @@ async function jobsRound() {
   }
 }
 
+// ---- website customer applications -> the owner app
+async function applicationsRound() {
+  const docs = (await firestore.collection('applications').get()).docs;
+  const result = syncWebsiteApplicationsToApp(db, docs, { dryRun: !live });
+  for (const error of result.errors) {
+    reportOnce(
+      `application:${error.id}:${error.message}`,
+      `Website applications: could not import document ${error.id}: ${error.message}`
+    );
+  }
+  if (!live) {
+    console.log(`Website applications: ${result.total} on the website; would add ${result.added} and update ${result.updated} in the app.`);
+  } else if (result.added || result.updated) {
+    console.log(`Website applications: imported ${result.added} new and updated ${result.updated}.`);
+  }
+}
+
 // A problem in one part never blocks the other.
 async function pass() {
   for (const [name, round] of [
@@ -244,7 +267,8 @@ async function pass() {
     ['Products', productsRound],
     ['Purchase receipts', purchaseReceiptsRound],
     ['Bookings', bookingsRound],
-    ['Job openings', jobsRound]
+    ['Job openings', jobsRound],
+    ['Website applications', applicationsRound]
   ]) {
     try {
       await round();
@@ -267,7 +291,7 @@ if (!live) {
   process.exit(0);
 }
 
-console.log(`LIVE: ${dbPath} <-> Firestore clinch-demo (sales, products, receipts, bookings and job openings, every ${seconds}s). Press Ctrl+C to stop.`);
+console.log(`LIVE: ${dbPath} <-> Firestore clinch-demo (sales, products, receipts, bookings, job openings and applications, every ${seconds}s). Press Ctrl+C to stop.`);
 let busy = false;
 const run = async () => {
   if (busy) return;
