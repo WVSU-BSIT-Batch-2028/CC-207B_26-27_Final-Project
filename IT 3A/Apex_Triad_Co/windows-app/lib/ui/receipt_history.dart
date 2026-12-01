@@ -31,6 +31,7 @@ class SavedReceiptsSection extends StatelessWidget {
           Text(emptyMessage, style: const TextStyle(color: Colors.white54)),
         for (final receipt in visible)
           Card(
+            margin: const EdgeInsets.only(bottom: 10),
             child: ListTile(
               leading:
                   const Icon(Icons.receipt_long_outlined, color: receiptGold),

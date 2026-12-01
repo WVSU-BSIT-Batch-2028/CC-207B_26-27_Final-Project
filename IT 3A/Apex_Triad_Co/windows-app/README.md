@@ -84,12 +84,14 @@ The `verifyOwnerAccess` Function validates the Firebase ID token and checks `use
 
 For local receipt extraction, create `website/functions/.secret.local` with a `GEMINI_API_KEY` from Google AI Studio. This file must stay ignored by Git; never commit or share the key. Use sample or redacted receipts while testing. Deploying the Functions needs the Blaze plan and `firebase functions:secrets:set`; until then, run them in the emulator.
 
-**Functions only (the live setup).** Sign-in and data use the real Firebase project; only the Functions run locally:
+**Functions only (the live setup).** From `Apex_Triad_Co`, sign-in and data use the real Firebase project; only the Functions run locally:
 
 ```powershell
-cd website
-npm install --prefix functions
-firebase emulators:start --only functions
+$env:ComSpec = Join-Path $env:SystemRoot 'System32\cmd.exe'
+Set-Location .\website\functions
+npm install
+Set-Location ..
+firebase emulators:start --only functions --config firebase.functions-emulator.json
 ```
 
 **Full emulator (testing only).** Add the Auth and Firestore emulators. Everything then runs against fake data, including logins, and nothing reaches the deployed website:
@@ -124,6 +126,33 @@ The SQLite API is a single-host service. Keep it on the owner PC, or deploy it s
 ## Firestore sync bridge
 
 Firebase sign-in does not sync business data by itself. Keep the sync runner open beside the API. It syncs app and website bookings (including slot locks) and job openings, imports Firestore products and stock into the app, mirrors explicit app product edits and app sales to Firestore, and copies reviewed receipt fields to `purchaseReceipts`. Receipt images are never saved or synced. Anything that cannot be safely reconciled is reported in the runner window.
+
+### One-command local demo
+
+From `IT 3A\Apex_Triad_Co`, set `CLINCH_FIREBASE_API_KEY` and
+`CLINCH_OWNER_EMAIL` in the current PowerShell session, then run:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\start-demo.ps1
+```
+
+The launcher starts each service in its own window and runs the sync runner in
+read-only dry-run mode first. A dry-run error, checkpoint mismatch, missing sale
+product, or unresolved sale/booking/job conflict prevents live sync. Review the
+runner output; only type `LIVE` in that window if the proposed changes are
+expected. Live sync writes to the `clinch-demo` Firestore project every
+15 seconds. This is not a Hosting deployment.
+
+The launcher requires `CLINCH_FIREBASE_API_KEY` and `CLINCH_OWNER_EMAIL` in the
+invoking shell. It does not print or save the API key. Stop only processes
+started by this launcher with:
+
+```powershell
+.\start-demo.ps1 -Stop
+```
+
+For manual startup, use the four-window instructions below. The API and sync
+runner must use exactly the same `CLINCH_DB` path.
 
 The runner and the API **must use the same database file**. Check the `Database:` line the API prints, and set `CLINCH_DB` to that exact path in the runner's window. Two copies of the project (for example OneDrive and a local folder) hold separate database files with the same name; work from one folder only.
 
@@ -167,8 +196,11 @@ Keep the live runner window open; it syncs every 15 seconds. Press `Ctrl+C` to s
 **3. Functions emulator**
 
 ```powershell
-cd ..\website
-firebase emulators:start --only functions
+$env:ComSpec = Join-Path $env:SystemRoot 'System32\cmd.exe'
+cd ..\website\functions
+npm install
+cd ..
+firebase emulators:start --only functions --config firebase.functions-emulator.json
 ```
 
 **4. App**
@@ -189,6 +221,7 @@ The launchers `Start Clinch Sync.cmd` and `Start Clinch Firebase Sync.cmd` are f
 ### Sync notes
 
 - The sales sync keeps a progress marker in Firestore at `clinchPos/website`. If the runner reports "The Firebase checkpoint belongs to a different database history", stop it and verify the database path and history. Back up and reconcile existing sales and stock changes before changing or deleting the checkpoint.
+- On retry, the sales mirror only skips a sale when both its Firestore sale and activity records exactly match the local sale; it advances the cursor without applying stock changes a second time. A partial record or any mismatch remains blocked for manual reconciliation. Do not delete the conflicting record or checkpoint to force progress.
 - Stock moves as sales events, never as an overwrite. Product changes made in the Firebase console reach the app through the runner.
 - Both sides can accept the same slot within one pass. The runner reports it and one booking must be cancelled by hand.
 - Job openings can be created, edited, opened and closed from either the website or Windows owner app. The runner copies one-sided edits; if both sides changed the same opening differently, it reports a conflict and leaves both copies untouched. To resolve it, edit both copies to the agreed details; the runner will resume syncing once they match. Openings are closed rather than deleted. Applications and user accounts are not synced.
@@ -220,7 +253,8 @@ firebase deploy --only hosting,firestore:rules --project clinch-demo
 | `Database not found` (runner) | Start the API first, or fix `CLINCH_DB`. |
 | App: `refused the network connection ... 127.0.0.1:9099` | The app was started with the Auth emulator define. Restart it without `CLINCH_FIREBASE_AUTH_EMULATOR_URL`. |
 | App: `Email, password, or selected role is incorrect` | Firebase may accept the login while the owner row id differs from the Firebase UID. See the UID step above. |
-| Runner: `Sales stopped ... different database history` | Delete `clinchPos/website` in Firestore and restart the runner. |
+| Runner: `Sales stopped ... different database history` | Stop the runner. Verify the API and runner use the same database and reconcile existing sales, stock, and checkpoint history before changing Firestore state. Do not delete `clinchPos/website` to force progress. |
+| Runner dry run reports a sale record conflict | Keep live sync stopped. Compare the local sale with both Firestore `sales/<id>` and `audit/sale-<id>` records; only exact matching pairs are safely treated as already mirrored. Reconcile partial or differing records before retrying. |
 | App shows no products or bookings | The runner and the API use different database files. Compare the paths. |
 
 ## Before you commit

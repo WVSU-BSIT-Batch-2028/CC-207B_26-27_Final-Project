@@ -10,6 +10,7 @@ import {
   mirrorPurchaseReceiptsToWebsite,
   openPurchaseReceiptSource
 } from '../server/purchase-receipt-sync.mjs';
+import { mirrorToWebsite } from '../server/website-mirror.mjs';
 import {
   applyJobSyncAction,
   ensureJobSyncSchema,
@@ -35,8 +36,15 @@ function createDb() {
 
 function createFirestore(initial = {}) {
   const documents = new Map(Object.entries(initial));
+  const snapshot = path => {
+    const value = documents.get(path);
+    return { exists: value !== undefined, data: () => structuredClone(value) };
+  };
   const firestore = {
-    doc: path => ({ path }),
+    doc: path => ({
+      path,
+      get: async () => snapshot(path)
+    }),
     collection(name) {
       return {
         async get() {
@@ -55,27 +63,154 @@ function createFirestore(initial = {}) {
     async runTransaction(work) {
       const writes = [];
       const tx = {
-        async get(ref) {
-          const value = documents.get(ref.path);
-          return { exists: value !== undefined, data: () => structuredClone(value) };
-        },
+        async get(ref) { return snapshot(ref.path); },
+        async getAll(...refs) { return refs.map(ref => snapshot(ref.path)); },
         create(ref, value) { writes.push({ type: 'create', path: ref.path, value }); },
-        update(ref, value) { writes.push({ type: 'update', path: ref.path, value }); }
+        update(ref, value) { writes.push({ type: 'update', path: ref.path, value }); },
+        set(ref, value) { writes.push({ type: 'set', path: ref.path, value }); }
       };
       const result = await work(tx);
       for (const write of writes) {
         if (write.type === 'create' && documents.has(write.path)) {
           throw new Error(`Document ${write.path} already exists.`);
         }
-        documents.set(write.path, write.type === 'update'
-          ? { ...documents.get(write.path), ...write.value }
-          : structuredClone(write.value));
+      }
+      for (const write of writes) {
+        if (write.type === 'update') {
+          const updated = { ...documents.get(write.path) };
+          for (const [key, value] of Object.entries(write.value)) {
+            updated[key] = value && typeof value === 'object' &&
+                Object.hasOwn(value, '__increment')
+              ? (updated[key] ?? 0) + value.__increment
+              : structuredClone(value);
+          }
+          documents.set(write.path, updated);
+        } else {
+          documents.set(write.path, structuredClone(write.value));
+        }
       }
       return result;
     }
   };
   return { firestore, documents };
 }
+
+function salesSource() {
+  const rows = [{
+    seq: 1,
+    operationId: 'operation-1',
+    id: 'sale-1',
+    reference: 'TX-1',
+    staffId: 'owner-1',
+    total: 300,
+    tendered: 500,
+    change: 200,
+    method: 'cash',
+    createdAt: '2026-12-01T04:30:00.000Z',
+    items: [{
+      productId: 'coffee',
+      productName: 'Coffee',
+      quantity: 1,
+      unitPrice: 300,
+      total: 300
+    }]
+  }];
+  return {
+    stockBaseline: 0,
+    staffName: () => 'Owner',
+    read(checkpoint) {
+      const sales = rows.filter(row => row.seq > (checkpoint?.seq ?? 0));
+      const last = sales.at(-1);
+      return {
+        sales,
+        more: false,
+        checkpoint: {
+          sourceId: 'source-1',
+          seq: last?.seq ?? checkpoint?.seq ?? 0,
+          lastSaleId: last?.id ?? checkpoint?.lastSaleId ?? null,
+          revision: 1
+        }
+      };
+    }
+  };
+}
+
+test('sales mirror writes sales, activity, stock, and checkpoint atomically', async () => {
+  const { firestore, documents } = createFirestore({
+    'products/coffee': { stock: 10 }
+  });
+  const result = await mirrorToWebsite(salesSource(), firestore, {
+    dryRun: false,
+    increment: amount => ({ __increment: amount }),
+    operatorUid: 'owner-1'
+  });
+
+  assert.equal(result.sales, 1);
+  assert.equal(result.alreadyMirrored, 0);
+  assert.equal(documents.get('sales/sale-1').reference, 'TX-1');
+  assert.equal(documents.get('audit/sale-sale-1').action, 'sale.create');
+  assert.equal(documents.get('products/coffee').stock, 9);
+  assert.equal(documents.get('clinchPos/website').seq, 1);
+});
+
+test('exact existing sale and activity records advance checkpoint without stock changes', async () => {
+  const source = salesSource();
+  const { firestore, documents } = createFirestore({
+    'products/coffee': { stock: 9 }
+  });
+  const preview = await mirrorToWebsite(source, firestore, {
+    operatorUid: 'owner-1'
+  });
+  documents.set('sales/sale-1', preview.preview);
+  documents.set('audit/sale-sale-1', {
+    userId: 'owner-1',
+    actor: 'Owner',
+    action: 'sale.create',
+    detail: 'TX-1: 300 centavos',
+    createdAt: '2026-12-01T04:30:00.000Z'
+  });
+
+  const result = await mirrorToWebsite(source, firestore, {
+    dryRun: false,
+    increment: amount => ({ __increment: amount }),
+    operatorUid: 'owner-1'
+  });
+
+  assert.equal(result.sales, 0);
+  assert.equal(result.alreadyMirrored, 1);
+  assert.equal(documents.get('products/coffee').stock, 9);
+  assert.equal(documents.get('clinchPos/website').seq, 1);
+});
+
+test('partial or mismatched sales records remain blocked without advancing checkpoint', async () => {
+  const { firestore, documents } = createFirestore({
+    'products/coffee': { stock: 10 },
+    'audit/sale-sale-1': {
+      userId: 'owner-1',
+      actor: 'Owner',
+      action: 'sale.create',
+      detail: 'TX-1: 300 centavos',
+      createdAt: '2026-12-01T04:30:00.000Z'
+    }
+  });
+  const dryRun = await mirrorToWebsite(salesSource(), firestore, {
+    operatorUid: 'owner-1'
+  });
+
+  assert.equal(dryRun.conflicts.length, 1);
+  assert.equal(dryRun.sales, 0);
+  await assert.rejects(
+    mirrorToWebsite(salesSource(), firestore, {
+      dryRun: false,
+      increment: amount => ({ __increment: amount }),
+      operatorUid: 'owner-1'
+    }),
+    /needs manual reconciliation/
+  );
+  assert.equal(documents.has('sales/sale-1'), false);
+  assert.equal(documents.get('products/coffee').stock, 10);
+  assert.equal(documents.has('clinchPos/website'), false);
+});
 
 test('Firestore products are imported and refreshed in the app database', async () => {
   const db = createDb();

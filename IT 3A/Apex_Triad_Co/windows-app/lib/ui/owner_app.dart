@@ -4,6 +4,7 @@ import '../core/money.dart';
 import '../core/pending_sales.dart';
 import '../data/owner_controller.dart';
 import 'audit_filter.dart';
+import 'record_filters.dart';
 import 'receipt_history.dart';
 import 'receipt_scanner.dart';
 import 'terminal_panel.dart';
@@ -253,7 +254,8 @@ class _OwnerShellState extends State<OwnerShell> {
   static const labels = [
     'Overview',
     'Reservations',
-    'Cash desk',
+    'Point of sale',
+    'Transactions',
     'Sync center',
     'Workspace'
   ];
@@ -261,6 +263,7 @@ class _OwnerShellState extends State<OwnerShell> {
     Icons.grid_view_rounded,
     Icons.event_seat_outlined,
     Icons.point_of_sale_outlined,
+    Icons.receipt_long_outlined,
     Icons.sync,
     Icons.workspaces_outline
   ];
@@ -269,9 +272,14 @@ class _OwnerShellState extends State<OwnerShell> {
     final c = widget.controller;
     final wide = MediaQuery.sizeOf(context).width >= 850;
     final views = [
-      Dashboard(c: c, openBookings: () => setState(() => page = 1)),
+      Dashboard(
+          c: c,
+          openBookings: () => setState(() => page = 1),
+          openPointOfSale: () => setState(() => page = 2),
+          openTransactions: () => setState(() => page = 3)),
       Reservations(c: c),
       CashDesk(c: c),
+      Transactions(c: c),
       SyncCenter(c: c),
       Workspace(c: c)
     ];
@@ -379,22 +387,103 @@ class PageBody extends StatelessWidget {
 }
 
 class Dashboard extends StatelessWidget {
-  const Dashboard({super.key, required this.c, required this.openBookings});
+  const Dashboard(
+      {super.key,
+      required this.c,
+      required this.openBookings,
+      required this.openPointOfSale,
+      required this.openTransactions});
   final OwnerController c;
-  final VoidCallback openBookings;
+  final VoidCallback openBookings, openPointOfSale, openTransactions;
   @override
   Widget build(BuildContext context) {
     final today = c
         .records('bookings')
         .where((b) => b['date'] == day(phtNow) && b['status'] != 'cancelled')
-        .toList();
+        .toList()
+      ..sort(
+          (a, b) => (a['startHour'] as int).compareTo(b['startHour'] as int));
     final occupied = today.where((b) => b['status'] == 'checked_in').length;
-    final sales = c.records('sales').where((s) =>
-        day(DateTime.parse(s['createdAt'] as String)
-            .toUtc()
-            .add(const Duration(hours: 8))) ==
-        day(phtNow));
-    final revenue = sales.fold<int>(0, (sum, s) => sum + (s['total'] as int));
+    final sales = c.records('sales');
+    final salesToday = sales.where((sale) {
+      final createdAt = DateTime.tryParse('${sale['createdAt'] ?? ''}');
+      return createdAt != null &&
+          day(createdAt.toUtc().add(const Duration(hours: 8))) == day(phtNow);
+    }).toList();
+    final revenue = salesToday.fold<int>(
+        0, (sum, sale) => sum + ((sale['total'] as num?)?.toInt() ?? 0));
+    final reservationsSection = Card(
+        child: Padding(
+            padding: const EdgeInsets.all(20),
+            child:
+                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Row(children: [
+                const Expanded(
+                    child: Text('Today at the hub',
+                        style: TextStyle(
+                            fontSize: 20, fontWeight: FontWeight.w600))),
+                TextButton(
+                    onPressed: openBookings,
+                    child: const Text('All reservations →'))
+              ]),
+              const SizedBox(height: 8),
+              if (today.isEmpty)
+                const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 18),
+                    child: Text('Your reservations for today will appear here.',
+                        style: TextStyle(color: Colors.white54)))
+              else
+                ...today.take(4).map(_todayBooking),
+            ])));
+    final quickActions =
+        Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Container(
+          padding: const EdgeInsets.all(22),
+          decoration: BoxDecoration(
+              color: gold, borderRadius: BorderRadius.circular(16)),
+          child:
+              Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const Icon(Icons.coffee_outlined, color: Colors.black87, size: 25),
+            const SizedBox(height: 16),
+            const Text('Keep the good things flowing.',
+                style: TextStyle(
+                    color: Colors.black,
+                    fontSize: 22,
+                    fontWeight: FontWeight.w700)),
+            const SizedBox(height: 8),
+            const Text('Study time, coffee, and small comforts.',
+                style: TextStyle(color: Colors.black87)),
+            const SizedBox(height: 14),
+            TextButton.icon(
+                onPressed: openPointOfSale,
+                style: TextButton.styleFrom(
+                    foregroundColor: Colors.black,
+                    alignment: Alignment.centerLeft),
+                icon: const Icon(Icons.arrow_forward),
+                label: const Text('Open point of sale'))
+          ])),
+      const SizedBox(height: 14),
+      Card(
+          child: Padding(
+              padding: const EdgeInsets.all(18),
+              child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text('Quick actions',
+                        style: TextStyle(
+                            fontSize: 17, fontWeight: FontWeight.w600)),
+                    const SizedBox(height: 8),
+                    TextButton.icon(
+                        onPressed:
+                            c.busy ? null : () => bookingDialog(context, c),
+                        icon: const Icon(Icons.add),
+                        label: const Text('Walk-in reservation')),
+                    TextButton.icon(
+                        onPressed: c.busy ? null : () => c.run(c.synchronize),
+                        icon: const Icon(Icons.sync),
+                        label: const Text('Refresh hub data')),
+                  ])))
+    ]);
     return PageBody(
         title: 'A space for great days.',
         subtitle:
@@ -407,81 +496,94 @@ class Dashboard extends StatelessWidget {
           LayoutBuilder(
               builder: (context, box) =>
                   Wrap(spacing: 14, runSpacing: 14, children: [
-                    _metric('TODAY’S COLLECTIONS', money(revenue),
-                        Icons.payments_outlined, box.maxWidth),
-                    _metric('RESERVATIONS', '${today.length}',
-                        Icons.event_outlined, box.maxWidth),
+                    _metric(
+                        'TODAY’S REVENUE',
+                        money(revenue),
+                        'Cash collected at the hub',
+                        Icons.payments_outlined,
+                        box.maxWidth),
+                    _metric(
+                        'RESERVATIONS TODAY',
+                        '${today.length}',
+                        'A little room for everyone',
+                        Icons.event_outlined,
+                        box.maxWidth),
                     _metric(
                         'CHECKED IN',
                         '$occupied / ${c.records('resources').length}',
+                        'Customers currently at the hub',
                         Icons.chair_outlined,
                         box.maxWidth),
-                    _metric('LOCAL PENDING', '${c.pendingCount}',
-                        Icons.cloud_upload_outlined, box.maxWidth),
+                    _metric(
+                        'TRANSACTIONS',
+                        '${salesToday.length}',
+                        c.pendingCount > 0
+                            ? '${c.pendingCount} local changes pending'
+                            : 'Every detail accounted for',
+                        Icons.receipt_long_outlined,
+                        box.maxWidth),
                   ])),
           const SizedBox(height: 28),
-          Card(
-              child: Padding(
-                  padding: const EdgeInsets.all(24),
-                  child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text('Your hub, at a glance',
-                            style: TextStyle(
-                                fontSize: 20, fontWeight: FontWeight.w600)),
-                        const SizedBox(height: 12),
-                        Text(
-                            'Gold spaces are checked in. Cached reservations remain separate from local pending changes.',
-                            style: const TextStyle(
-                                color: Colors.white54, height: 1.5)),
-                        const SizedBox(height: 22),
-                        Wrap(
-                            spacing: 10,
-                            runSpacing: 10,
-                            children: c.records('resources').map((resource) {
-                              final used = today.any((b) =>
-                                  b['resourceId'] == resource['id'] &&
-                                  b['status'] == 'checked_in');
-                              return Container(
-                                  width: resource['type'] == 'room' ? 130 : 64,
-                                  padding:
-                                      const EdgeInsets.symmetric(vertical: 18),
-                                  decoration: BoxDecoration(
-                                      color:
-                                          used ? gold : const Color(0xFF282828),
-                                      borderRadius: BorderRadius.circular(12)),
-                                  child: Text(resource['name'] as String,
-                                      textAlign: TextAlign.center,
-                                      style: TextStyle(
-                                          color: used
-                                              ? Colors.black
-                                              : Colors.white70,
-                                          fontWeight: FontWeight.w600)));
-                            }).toList()),
-                        const SizedBox(height: 16),
-                        TextButton(
-                            onPressed: openBookings,
-                            child: const Text('Manage reservations →')),
-                      ]))),
+          LayoutBuilder(builder: (context, box) {
+            if (box.maxWidth < 820) {
+              return Column(children: [
+                reservationsSection,
+                const SizedBox(height: 14),
+                quickActions
+              ]);
+            }
+            return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Expanded(flex: 3, child: reservationsSection),
+              const SizedBox(width: 16),
+              Expanded(flex: 2, child: quickActions)
+            ]);
+          }),
           const SizedBox(height: 24),
-          Text('RECENT TRANSACTIONS',
-              style:
-                  const TextStyle(color: gold, letterSpacing: 2, fontSize: 11)),
+          Row(children: [
+            const Expanded(
+                child: Text('RECENT TRANSACTIONS',
+                    style: TextStyle(
+                        color: gold, letterSpacing: 2, fontSize: 11))),
+            TextButton(
+                onPressed: openTransactions,
+                child: const Text('View all transactions →'))
+          ]),
           const SizedBox(height: 12),
-          if (c.records('sales').isEmpty)
+          if (sales.isEmpty)
             EmptyState(
                 text: 'Collections will appear here after a cash checkout.'),
-          ...c.records('sales').take(5).map((s) => Card(
-              child: ListTile(
-                  leading: const Icon(Icons.receipt_long_outlined, color: gold),
-                  title: Text(s['reference'] as String),
-                  subtitle: Text(s['createdAt'].toString()),
-                  trailing: Text(money(s['total'])),
-                  onTap: () => receiptDialog(context, s)))),
+          ...sales.take(5).map((sale) => Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Card(
+                  child: ListTile(
+                      leading:
+                          const Icon(Icons.receipt_long_outlined, color: gold),
+                      title: Text('${sale['reference'] ?? sale['id']}'),
+                      subtitle:
+                          Text(formatPhtDateTime('${sale['createdAt'] ?? ''}')),
+                      trailing: Text(money(sale['total'])),
+                      onTap: () => receiptDialog(context, sale))))),
         ]);
   }
 
-  Widget _metric(String label, String value, IconData icon, double width) =>
+  Widget _todayBooking(Json booking) => Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Card(
+          child: ListTile(
+              onTap: openBookings,
+              leading: const CircleAvatar(
+                  backgroundColor: Color(0xFF302817),
+                  child: Icon(Icons.event_seat_outlined, color: gold)),
+              title: Text('${booking['customerName']}'),
+              subtitle: Text(
+                  '${booking['reference']} · ${booking['resourceId']} · ${hours(booking)}\n'
+                  '${booking['status'].toString().replaceAll('_', ' ')} · ${booking['paid'] == true ? 'Paid' : 'Unpaid'}'),
+              isThreeLine: true,
+              trailing: Text(money(booking['total']),
+                  style: const TextStyle(color: gold)))));
+
+  Widget _metric(String label, String value, String note, IconData icon,
+          double width) =>
       SizedBox(
           width: width >= 800 ? (width - 42) / 4 : (width - 14) / 2,
           child: Card(
@@ -503,6 +605,10 @@ class Dashboard extends StatelessWidget {
                                 fontSize: 9,
                                 color: Colors.white54,
                                 letterSpacing: 1.1)),
+                        const SizedBox(height: 6),
+                        Text(note,
+                            style: const TextStyle(
+                                color: Colors.white38, fontSize: 11)),
                       ]))));
 }
 
@@ -526,15 +632,19 @@ class Reservations extends StatefulWidget {
 
 class _ReservationsState extends State<Reservations> {
   String selected = day(phtNow);
+  String statusFilter = 'all';
+  String paymentFilter = 'all';
+  String search = '';
   @override
   Widget build(BuildContext context) {
     final c = widget.c;
-    final list = c
-        .records('bookings')
-        .where((b) => b['date'] == selected)
-        .toList()
-      ..sort(
-          (a, b) => (a['startHour'] as int).compareTo(b['startHour'] as int));
+    final list = filterReservations(
+      bookings:
+          c.records('bookings').where((b) => b['date'] == selected).toList(),
+      search: search,
+      status: statusFilter,
+      payment: paymentFilter,
+    )..sort((a, b) => (a['startHour'] as int).compareTo(b['startHour'] as int));
     return PageBody(
         title: 'Reservations',
         subtitle:
@@ -557,8 +667,61 @@ class _ReservationsState extends State<Reservations> {
               label: Text(selected))
         ]),
         children: [
+          Card(
+              child: Padding(
+                  padding: const EdgeInsets.all(14),
+                  child: Wrap(spacing: 12, runSpacing: 12, children: [
+                    SizedBox(
+                        width: 260,
+                        child: TextField(
+                            decoration: const InputDecoration(
+                                labelText: 'Search reservations',
+                                prefixIcon: Icon(Icons.search)),
+                            onChanged: (value) =>
+                                setState(() => search = value))),
+                    SizedBox(
+                        width: 190,
+                        child: DropdownButtonFormField<String>(
+                            initialValue: statusFilter,
+                            isExpanded: true,
+                            decoration:
+                                const InputDecoration(labelText: 'Status'),
+                            items: const [
+                              DropdownMenuItem(
+                                  value: 'all', child: Text('All statuses')),
+                              DropdownMenuItem(
+                                  value: 'confirmed', child: Text('Confirmed')),
+                              DropdownMenuItem(
+                                  value: 'checked_in',
+                                  child: Text('Checked in')),
+                              DropdownMenuItem(
+                                  value: 'completed', child: Text('Completed')),
+                              DropdownMenuItem(
+                                  value: 'cancelled', child: Text('Cancelled')),
+                            ],
+                            onChanged: (value) =>
+                                setState(() => statusFilter = value ?? 'all'))),
+                    SizedBox(
+                        width: 170,
+                        child: DropdownButtonFormField<String>(
+                            initialValue: paymentFilter,
+                            isExpanded: true,
+                            decoration:
+                                const InputDecoration(labelText: 'Payment'),
+                            items: const [
+                              DropdownMenuItem(
+                                  value: 'all', child: Text('All payments')),
+                              DropdownMenuItem(
+                                  value: 'paid', child: Text('Paid')),
+                              DropdownMenuItem(
+                                  value: 'unpaid', child: Text('Unpaid')),
+                            ],
+                            onChanged: (value) => setState(
+                                () => paymentFilter = value ?? 'all'))),
+                  ]))),
+          const SizedBox(height: 12),
           if (list.isEmpty)
-            EmptyState(text: 'No confirmed server reservations on this date.'),
+            EmptyState(text: 'No reservations match these filters.'),
           ...list.map((b) => Padding(
               padding: const EdgeInsets.only(bottom: 12),
               child: Card(
@@ -635,6 +798,144 @@ class _ReservationsState extends State<Reservations> {
           ]
         ]);
   }
+}
+
+class Transactions extends StatefulWidget {
+  const Transactions({super.key, required this.c});
+  final OwnerController c;
+  @override
+  State<Transactions> createState() => _TransactionsState();
+}
+
+class _TransactionsState extends State<Transactions> {
+  String search = '';
+  DateTimeRange? dateRange;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = widget.c;
+    final sales = c.records('sales');
+    final filtered = filterTransactions(
+      sales: sales,
+      search: search,
+      dateRange: dateRange,
+    );
+    final total = sales.fold<int>(
+        0, (sum, sale) => sum + ((sale['total'] as num?)?.toInt() ?? 0));
+    final dateLabel = dateRange == null
+        ? 'All dates'
+        : '${day(dateRange!.start)} – ${day(dateRange!.end)}';
+
+    return PageBody(
+        title: 'Transactions',
+        subtitle: 'Cash receipts and payments recorded at the hub.',
+        children: [
+          Wrap(spacing: 14, runSpacing: 14, children: [
+            _transactionMetric(
+                'TOTAL RECORDED', money(total), 'Cash sales in this workspace'),
+            _transactionMetric(
+                'RECEIPTS', '${sales.length}', 'Immutable transaction history'),
+          ]),
+          const SizedBox(height: 18),
+          Card(
+              child: Padding(
+                  padding: const EdgeInsets.all(14),
+                  child: Wrap(spacing: 12, runSpacing: 12, children: [
+                    SizedBox(
+                        width: 280,
+                        child: TextField(
+                            decoration: const InputDecoration(
+                                labelText: 'Search receipt',
+                                prefixIcon: Icon(Icons.search)),
+                            onChanged: (value) =>
+                                setState(() => search = value))),
+                    OutlinedButton.icon(
+                        onPressed: () async {
+                          final selected = await showDateRangePicker(
+                              context: context,
+                              firstDate: DateTime(2020),
+                              lastDate: DateTime(2100),
+                              initialDateRange: dateRange);
+                          if (selected != null) {
+                            setState(() => dateRange = selected);
+                          }
+                        },
+                        icon: const Icon(Icons.calendar_today_outlined),
+                        label: Text(dateLabel)),
+                    if (search.isNotEmpty || dateRange != null)
+                      TextButton.icon(
+                          onPressed: () => setState(() {
+                                search = '';
+                                dateRange = null;
+                              }),
+                          icon: const Icon(Icons.clear),
+                          label: const Text('Clear filters')),
+                  ]))),
+          Padding(
+              padding: const EdgeInsets.symmetric(vertical: 12),
+              child: Text(
+                  'Showing ${filtered.length} of ${sales.length} receipts',
+                  style: const TextStyle(color: Colors.white54))),
+          if (filtered.isEmpty)
+            EmptyState(
+                text: sales.isEmpty
+                    ? 'Your first transaction is a fresh beginning.'
+                    : 'No transactions match these filters.')
+          else
+            Card(
+                child: SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: DataTable(columns: const [
+                      DataColumn(label: Text('RECEIPT')),
+                      DataColumn(label: Text('DATE · PHT')),
+                      DataColumn(label: Text('METHOD')),
+                      DataColumn(label: Text('TOTAL')),
+                      DataColumn(label: Text('CHANGE')),
+                      DataColumn(label: Text('')),
+                    ], rows: [
+                      ...filtered.map((sale) => DataRow(cells: [
+                            DataCell(Text('${sale['reference'] ?? sale['id']}',
+                                style: const TextStyle(
+                                    fontWeight: FontWeight.w600))),
+                            DataCell(Text(formatPhtDateTime(
+                                '${sale['createdAt'] ?? ''}'))),
+                            DataCell(Text(
+                                '${sale['method'] ?? 'cash'}'.toUpperCase())),
+                            DataCell(Text(money(sale['total']))),
+                            DataCell(Text(money(sale['change']))),
+                            DataCell(TextButton(
+                                onPressed: () => receiptDialog(context, sale),
+                                child: const Text('View receipt'))),
+                          ]))
+                    ]))),
+        ]);
+  }
+
+  Widget _transactionMetric(String label, String value, String caption) =>
+      SizedBox(
+          width: 280,
+          child: Card(
+              child: Padding(
+                  padding: const EdgeInsets.all(20),
+                  child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(label,
+                            style: const TextStyle(
+                                color: Colors.white54,
+                                letterSpacing: 1.2,
+                                fontSize: 11)),
+                        const SizedBox(height: 16),
+                        Text(value,
+                            style: const TextStyle(
+                                color: gold,
+                                fontSize: 26,
+                                fontWeight: FontWeight.w600)),
+                        const SizedBox(height: 8),
+                        Text(caption,
+                            style: const TextStyle(
+                                color: Colors.white54, fontSize: 11)),
+                      ]))));
 }
 
 Future<void> bookingDialog(BuildContext context, OwnerController c,
@@ -825,7 +1126,7 @@ class _CashDeskState extends State<CashDesk> {
                 item.value);
     final total = subtotal + (booking?['total'] as int? ?? 0);
     return PageBody(
-        title: 'Cash desk',
+        title: 'Point of sale',
         subtitle:
             'A good coffee. A little focus. One simple checkout. Amounts are PHP; cash only.',
         children: [
@@ -1360,6 +1661,7 @@ class Workspace extends StatelessWidget {
             if (c.records('employees').isEmpty)
               const EmptyState(text: 'No employee accounts yet.'),
             ...c.records('employees').map((employee) => Card(
+                margin: const EdgeInsets.only(bottom: 10),
                 child: ListTile(
                     leading:
                         const CircleAvatar(child: Icon(Icons.person_outline)),
@@ -1398,6 +1700,7 @@ class Workspace extends StatelessWidget {
             if (c.records('jobs').isEmpty)
               const EmptyState(text: 'No job openings yet.'),
             ...c.records('jobs').map((job) => Card(
+                margin: const EdgeInsets.only(bottom: 10),
                 child: ListTile(
                     leading:
                         const CircleAvatar(child: Icon(Icons.work_outline)),

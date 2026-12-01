@@ -89,6 +89,7 @@ if (live) {
 
 const reported = new Set();
 const reportOnce = (key, text) => { if (!reported.has(key)) { reported.add(key); console.error(text); } };
+let dryRunBlocked = false;
 
 const describe = a => {
   const b = a.booking;
@@ -105,14 +106,33 @@ async function salesRound() {
       operatorUid
     });
     if (!live) {
-      console.log(result.sales
-        ? `Sales: would copy ${result.sales} sale(s). Stock change: ${JSON.stringify(result.stock)}`
-        : 'Sales: nothing new to copy.');
+      if (result.conflicts?.length) {
+        dryRunBlocked = true;
+        console.error(
+          `Sales: ${result.conflicts.length} record conflict(s); live sync would stop without writing this page.`
+        );
+        for (const conflict of result.conflicts) {
+          console.error(`  ${conflict.reference}: ${conflict.reason}`);
+        }
+      } else if (result.sales) {
+        console.log(`Sales: would copy ${result.sales} new sale(s). Stock change: ${JSON.stringify(result.stock)}`);
+      } else if (!result.alreadyMirrored) {
+        console.log('Sales: nothing new to copy.');
+      }
+      if (result.alreadyMirrored) {
+        console.log(`Sales: ${result.alreadyMirrored} existing sale(s) match exactly; no stock change needed.`);
+      }
       if (result.missing?.length) console.log('  NOT FOUND in Firestore products:', result.missing.join(', '));
-      if (result.preview) console.log('  First sale as the website would get it:\n' + JSON.stringify(result.preview, null, 2).replace(/^/gm, '  '));
+      if (result.missing?.length) dryRunBlocked = true;
+      if (result.preview && !result.conflicts?.length) {
+        console.log('  First sale as the website would get it:\n' + JSON.stringify(result.preview, null, 2).replace(/^/gm, '  '));
+      }
       return;
     }
     if (result.sales) console.log(`Sales: copied ${result.sales} sale(s). Stock change: ${JSON.stringify(result.stock)}`);
+    if (result.alreadyMirrored) {
+      console.log(`Sales: advanced past ${result.alreadyMirrored} already-mirrored sale(s) without changing stock.`);
+    }
     if (!result.more) return;
   }
 }
@@ -163,6 +183,7 @@ async function bookingsRound() {
   const app = appBookings();
   const { actions, conflicts } = planBookingSync(app, [...web.values()]);
   if (!live) {
+    if (conflicts.length) dryRunBlocked = true;
     console.log(`Bookings: ${app.length} in the app, ${web.size} on the website.`);
     console.log(`  Would change (${actions.length}):` + (actions.length ? '\n    ' + actions.map(describe).join('\n    ') : ' nothing'));
     console.log(`  Needs a person (${conflicts.length}):` + (conflicts.length ? '\n    ' + conflicts.map(c => `${c.reference}: ${c.why}`).join('\n    ') : ' nothing'));
@@ -192,6 +213,7 @@ async function jobsRound() {
     `${action.type} "${action.job.title}" (${action.job.open ? 'open' : 'closed'})`;
 
   if (!live) {
+    if (conflicts.length) dryRunBlocked = true;
     console.log(`Job openings: ${app.length} in the app, ${webJobs.length} on the website.`);
     console.log(`  Would change (${actions.length}):` +
       (actions.length ? '\n    ' + actions.map(describeJob).join('\n    ') : ' nothing'));
@@ -224,12 +246,22 @@ async function pass() {
     ['Bookings', bookingsRound],
     ['Job openings', jobsRound]
   ]) {
-    try { await round(); } catch (e) { reportOnce(`${name}:${e.message}`, `${name} stopped this pass: ${e.message}`); }
+    try {
+      await round();
+    } catch (e) {
+      if (!live) dryRunBlocked = true;
+      reportOnce(`${name}:${e.message}`, `${name} stopped this pass: ${e.message}`);
+    }
   }
 }
 
 if (!live) {
   await pass();
+  if (dryRunBlocked) {
+    console.error('\nDry run found blockers. Live sync was not started.');
+    db.close();
+    process.exit(1);
+  }
   console.log('\nDry run finished. Nothing was written. Set CLINCH_SYNC_LIVE=1 to write.');
   db.close();
   process.exit(0);

@@ -9,7 +9,7 @@ A study-hub management system for **Clinch Study Hub, La Paz, Iloilo City**. It 
 | Member | Responsibility |
 |---|---|
 | _Christian Paul De la Cruz_ | _e.g. Flutter UI and scan screen_ |
-| _Kliu Maverick Villanueva_ | _e.g. Flutter core, data layer_ |
+| _Kliu Maverick Villanueva_ | _e.g. Flutter core, data layer, backend_ |
 | _Eliza May Calisa_ | _e.g. Website, Firebase hosting, AI logic_ |
 
 ## Project structure
@@ -19,6 +19,7 @@ Apex_Triad_Co/
 ├── README.md
 ├── .gitignore
 ├── website/                  Web app (HTML/JS/CSS), hosted on Firebase
+│   ├── README.md             Website and local Functions emulator notes
 │   ├── index.html
 │   ├── 404.html
 │   ├── api.js                Firebase Auth + Firestore data layer
@@ -38,17 +39,18 @@ Apex_Triad_Co/
 │   ├── .firebaserc           Firebase project alias
 │   ├── firestore.rules       Firestore security rules
 │   └── assets/
-└── windows-app/              Flutter Windows app for the owner
-    ├── lib/                  Main app code
-    ├── core/                 Shared logic
-    ├── data/                 Data layer
-    ├── ui/                   Screens
-    ├── backend/              Local shared server (demo)
-    ├── windows/              Windows runner
-    ├── test/
-    ├── tool/
-    ├── pubspec.yaml
-    └── README.md             App-specific notes
+├── windows-app/              Flutter Windows app for the owner
+│   ├── lib/                  Main app code
+│   ├── core/                 Shared logic
+│   ├── data/                 Data layer
+│   ├── ui/                   Screens
+│   ├── backend/              Local shared server (demo)
+│   ├── windows/              Windows runner
+│   ├── test/
+│   ├── tool/
+│   ├── pubspec.yaml
+│   └── README.md             App-specific notes
+└── start-demo.ps1             Local demo launcher (dry-run before live sync)
 ```
 
 ## Roles
@@ -97,18 +99,47 @@ flutter pub get
 flutter run -d windows
 ```
 
+## Running the local Owner demo
+
+From this folder, prepare `CLINCH_FIREBASE_API_KEY` and `CLINCH_OWNER_EMAIL`
+in the PowerShell session without printing or committing their values, then run:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\start-demo.ps1
+```
+
+The launcher opens the Functions emulator, Windows API, sync runner, and Flutter
+Owner app in separate windows. The sync runner performs a read-only dry run first.
+It blocks live sync if the dry run finds data conflicts or errors; otherwise,
+review its output and type `LIVE` in that runner window only when the proposed
+changes are expected. Live sync writes business data to Firestore project
+`clinch-demo` every 15 seconds. The launcher never deploys Hosting.
+For the Functions-only emulator, it uses
+[website/firebase.functions-emulator.json](website/firebase.functions-emulator.json)
+to disable the Emulator UI that previously conflicted on port 4000; the normal
+`firebase.json` remains unchanged for Hosting and full-emulator workflows.
+
+Stop only the processes started by the launcher with:
+
+```powershell
+.\start-demo.ps1 -Stop
+```
+
+See [windows-app/README.md](windows-app/README.md) for sync details and
+[website/README.md](website/README.md) for website/emulator notes.
+
 ## Status
 
 - [x] Website and app logic
 - [x] Local sync between website and app
 - [x] Live hosting on Firebase
-- [ ] Windows app connected to Firestore (live sync)
-- [ ] AI receipt scanner (webcam barcode scan plus receipt verification)
-- [ ] Polish
+- [x] Windows app connected to Firestore (live sync through local owner demo)
+- [x] AI receipt scanner (webcam barcode scan plus receipt verification)
+- [x] Polish
 
-## Planned: AI receipt scanner
+## AI receipt scanner
 
-The owner scans a receipt's unique barcode with the PC webcam. The app looks up the purchase record, an AI model reads the receipt photo (total, date, items) and compares it with the record, and the app shows a verdict (match, mismatch, unknown, or already claimed) with a risk score. The AI API key is never stored in the website or the app. The call goes through a Firebase Cloud Function.
+The owner uploads a photo of a purchase receipt in the Windows desktop application. The app sends the image to the server-side AI model, which reads the receipt and pre-fills an editable draft form (merchant/supplier, date, line items, and total amount). The owner reviews or corrects any extracted fields and clicks Save to store the receipt record in SQLite and sync it to Firestore (purchase_receipts), making it viewable on both the Windows app and the owner's website portal. See §2.5 for the full specification.
 
 ## Git workflow
 

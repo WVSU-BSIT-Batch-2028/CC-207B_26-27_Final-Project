@@ -58,6 +58,60 @@ function webSale(row, operatorUid) {
   };
 }
 
+function sameValue(left, right) {
+  if (Object.is(left, right)) return true;
+  if (left == null || right == null || typeof left !== 'object' ||
+      typeof right !== 'object') return false;
+  if (Array.isArray(left) || Array.isArray(right)) {
+    return Array.isArray(left) && Array.isArray(right) &&
+      left.length === right.length &&
+      left.every((value, index) => sameValue(value, right[index]));
+  }
+  const leftKeys = Object.keys(left).sort();
+  const rightKeys = Object.keys(right).sort();
+  return leftKeys.length === rightKeys.length &&
+    leftKeys.every((key, index) =>
+      key === rightKeys[index] && sameValue(left[key], right[key]));
+}
+
+async function inspectExisting(sales, audits, readMany) {
+  const refs = sales.flatMap(sale => [
+    { path: `sales/${sale.id}` },
+    { path: `audit/sale-${sale.id}` }
+  ]);
+  const snapshots = refs.length ? await readMany(refs) : [];
+  const newSaleIds = new Set();
+  const alreadyMirrored = [];
+  const conflicts = [];
+
+  for (let index = 0; index < sales.length; index++) {
+    const sale = sales[index];
+    const saleSnapshot = snapshots[index * 2];
+    const auditSnapshot = snapshots[index * 2 + 1];
+    if (!saleSnapshot.exists && !auditSnapshot.exists) {
+      newSaleIds.add(sale.id);
+      continue;
+    }
+
+    if (saleSnapshot.exists && auditSnapshot.exists &&
+        sameValue(saleSnapshot.data(), sale) &&
+        sameValue(auditSnapshot.data(), audits[index].data)) {
+      alreadyMirrored.push(sale.id);
+      continue;
+    }
+
+    conflicts.push({
+      id: sale.id,
+      reference: sale.reference,
+      reason: saleSnapshot.exists !== auditSnapshot.exists
+        ? 'only one of the sale and activity records exists'
+        : 'existing sale or activity data differs'
+    });
+  }
+
+  return { newSaleIds, alreadyMirrored, conflicts };
+}
+
 export async function mirrorToWebsite(source, firestore, options = {}) {
   const { dryRun = true, increment, operatorUid } = options;
   if (!dryRun && typeof increment !== 'function') {
@@ -89,28 +143,64 @@ export async function mirrorToWebsite(source, firestore, options = {}) {
 
   if (dryRun) {
     const batch = source.read((await state.get()).data());
-    const { sales, stock } = plan(batch);
+    const proposed = plan(batch);
+    const existing = await inspectExisting(
+      proposed.sales,
+      proposed.audits,
+      refs => Promise.all(refs.map(ref => firestore.doc(ref.path).get()))
+    );
+    const pending = plan({
+      ...batch,
+      sales: batch.sales.filter(sale => existing.newSaleIds.has(sale.id))
+    });
     const missing = [];
-    for (const id of Object.keys(stock)) {
+    for (const id of Object.keys(pending.stock)) {
       if (!(await firestore.doc(`products/${id}`).get()).exists) missing.push(id);
     }
-    return { more: false, sales: sales.length, stock, missing, preview: sales[0] };
+    return {
+      more: false,
+      sales: pending.sales.length,
+      stock: pending.stock,
+      missing,
+      preview: pending.sales[0],
+      alreadyMirrored: existing.alreadyMirrored.length,
+      conflicts: existing.conflicts
+    };
   }
 
   return firestore.runTransaction(async tx => {
     const batch = source.read((await tx.get(state)).data());
-    if (!batch.sales.length) return { more: false, sales: 0, stock: {} };
-    const { sales, audits, stock } = plan(batch);
-    // create() fails if the sale already exists, and update() fails if a
-    // product is missing, so a mismatch stops the whole page instead of
-    // writing half of it. Never use set(..., {merge:true}) on products: a
-    // product without a category breaks the website's product sort.
+    if (!batch.sales.length) {
+      return { more: false, sales: 0, stock: {}, alreadyMirrored: 0 };
+    }
+    const proposed = plan(batch);
+    const existing = await inspectExisting(
+      proposed.sales,
+      proposed.audits,
+      refs => tx.getAll(...refs.map(ref => firestore.doc(ref.path)))
+    );
+    if (existing.conflicts.length) {
+      const conflict = existing.conflicts[0];
+      throw new Error(
+        `Sale ${conflict.reference} needs manual reconciliation: ${conflict.reason}.`
+      );
+    }
+    const pendingRows =
+      batch.sales.filter(sale => existing.newSaleIds.has(sale.id));
+    const { sales, audits, stock } = plan({ ...batch, sales: pendingRows });
+    // Exact sale/audit pairs already in Firestore represent a prior successful
+    // mirror, so skip their stock effects and only advance the checkpoint.
     for (const sale of sales) tx.create(firestore.doc(`sales/${sale.id}`), sale);
     for (const a of audits) tx.create(firestore.doc(`audit/${a.id}`), a.data);
     for (const [id, qty] of Object.entries(stock)) {
       tx.update(firestore.doc(`products/${id}`), { stock: increment(-qty) });
     }
     tx.set(state, batch.checkpoint);
-    return { more: batch.more, sales: sales.length, stock };
+    return {
+      more: batch.more,
+      sales: sales.length,
+      stock,
+      alreadyMirrored: existing.alreadyMirrored.length
+    };
   });
 }
