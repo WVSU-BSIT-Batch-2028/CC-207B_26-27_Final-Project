@@ -372,10 +372,77 @@
     }).join("")}</div>`;
   }
   function teamView(s) {
-    return `<div class="section-heading"><h2>The people behind the place</h2>${button(`${icon("plus")} Add employee`, "add-employee")}</div><div class="team-grid">${s.snapshot.employees.map((u) => `<article class="panel team-card"><span class="avatar">${e(initials(u.name))}</span><div><h3>${e(u.name)}</h3><p>${e(u.email)}</p>${badge(u.active ? "active" : "inactive")}</div>${button(u.active ? "Deactivate" : "Activate", "employee-status", "text", `data-id="${e(u.id)}" data-value="${!u.active}"`)}</article>`).join("") || empty("Build your team.", "Employee accounts can only be created by you.", null)}</div><div class="section-heading"><h2>Careers at Clinch</h2>${button(`${icon("plus")} Post an opening`, "add-job", "secondary")}</div><div class="panel table-wrap"><table><thead><tr><th>Role</th><th>Type</th><th>Status</th></tr></thead><tbody>${s.snapshot.jobs.map((j) => `<tr><td><strong>${e(j.title)}</strong></td><td>${e(j.type)}</td><td>${badge(j.open ? "open" : "closed")}</td></tr>`).join("")}</tbody></table></div><div class="section-heading"><h2>Recruitment applications</h2><span class="muted small">Customer applications · no employee access granted</span></div><div class="applications-list">${s.snapshot.applications.map((a) => `<article class="panel application-card"><div><strong>${e(a.customerName || a.name || a.customerId)}</strong><span class="muted small">${e(s.snapshot.jobs.find((j) => j.id === a.jobId)?.title || a.jobId)}</span></div><p>${e(a.message)}</p>${badge(a.status || "received")}</article>`).join("") || '<div class="notice">Applications to your openings will appear here.</div>'}</div>`;
+    return `<div class="section-heading"><h2>The people behind the place</h2>${button(`${icon("plus")} Add employee`, "add-employee")}</div><div class="team-grid">${s.snapshot.employees.map((u) => `<article class="panel team-card"><span class="avatar">${e(initials(u.name))}</span><div><h3>${e(u.name)}</h3><p>${e(u.email)}</p>${badge(u.active ? "active" : "inactive")}</div>${button(u.active ? "Deactivate" : "Activate", "employee-status", "text", `data-id="${e(u.id)}" data-value="${!u.active}"`)}</article>`).join("") || empty("Build your team.", "Employee accounts can only be created by you.", null)}</div><div class="section-heading"><h2>Careers at Clinch</h2>${button(`${icon("plus")} Post an opening`, "add-job", "secondary")}</div><div class="panel table-wrap"><table><thead><tr><th>Role</th><th>Type</th><th>Status</th><th>Manage</th></tr></thead><tbody>${s.snapshot.jobs.map((j) => `<tr><td><strong>${e(j.title)}</strong></td><td>${e(j.type)}</td><td>${badge(j.open ? "open" : "closed")}</td><td>${button('Edit', 'edit-job', 'text', `data-id="${e(j.id)}"`)}</td></tr>`).join("") || '<tr><td colspan="4" class="muted">No job openings yet.</td></tr>'}</tbody></table></div><div class="section-heading"><h2>Recruitment applications</h2><span class="muted small">Customer applications · no employee access granted</span></div><div class="applications-list">${s.snapshot.applications.map((a) => `<article class="panel application-card"><div><strong>${e(a.customerName || a.name || a.customerId)}</strong><span class="muted small">${e(s.snapshot.jobs.find((j) => j.id === a.jobId)?.title || a.jobId)}</span></div><p>${e(a.message)}</p>${badge(a.status || "received")}</article>`).join("") || '<div class="notice">Applications to your openings will appear here.</div>'}</div>`;
+  }
+  const auditActionLabels = Object.freeze({
+    "application.create": "Application received",
+    "booking.create": "Reservation created",
+    "booking.status": "Reservation updated",
+    "customer.register": "Customer registered",
+    "demo.seed": "Demo data loaded",
+    "employee.create": "Employee added",
+    "employee.status": "Employee access changed",
+    "job.create": "Job opening posted",
+    "job.status": "Job opening status changed",
+    "job.update": "Job opening updated",
+    "product.create": "Product added",
+    "product.update": "Product updated",
+    "purchase_receipt.create": "Supplier receipt saved",
+    "sale.create": "Sale recorded",
+    "sale.sync": "Sale synced",
+    "session.login": "Signed in",
+    "terminal.reconcile": "Receipt issue resolved",
+    "terminal.reconciled": "Receipt reconciled",
+    "terminal.review": "Receipt sent for review",
+  });
+  function auditActionCode(a) {
+    return String(a.action || a.type || "Activity");
+  }
+  function auditActionLabel(action) {
+    const code = typeof action === "string" ? action : auditActionCode(action);
+    return auditActionLabels[code] || code.replace(/[._]+/g, " ").replace(/(^| )\w/g, (letter) => letter.toUpperCase());
+  }
+  function auditActor(a) {
+    return String(a.actorName || a.actor || a.actorId || a.userId || "System");
+  }
+  function auditDetails(a) {
+    const value = a.details ?? a.detail ?? a.entityId;
+    return value == null ? "—" : typeof value === "object" ? JSON.stringify(value) : String(value);
+  }
+  function filterAuditEntries(entries, filters = {}) {
+    const search = String(filters.search || "").trim().toLowerCase();
+    const action = filters.action || "all";
+    const from = filters.from || "";
+    const to = filters.to || "";
+    return entries.filter((a) => {
+      const entryAction = auditActionCode(a);
+      if (action !== "all" && entryAction !== action) return false;
+      if (search && !`${entryAction} ${auditActionLabel(entryAction)} ${auditActor(a)} ${auditDetails(a)}`.toLowerCase().includes(search)) return false;
+      if (from || to) {
+        const createdAt = new Date(a.createdAt);
+        if (Number.isNaN(createdAt.getTime())) return false;
+        const createdDate = phtDate(createdAt);
+        if (from && createdDate < from) return false;
+        if (to && createdDate > to) return false;
+      }
+      return true;
+    });
+  }
+  function auditRows(s) {
+    const entries = s.snapshot.audit || [];
+    const matches = filterAuditEntries(entries, {
+      search: s.auditSearch,
+      action: s.auditAction,
+      from: s.auditFrom,
+      to: s.auditTo,
+    });
+    if (!entries.length) return '<tr><td colspan="4" class="table-empty">Your activity history starts here.</td></tr>';
+    if (!matches.length) return '<tr><td colspan="4" class="table-empty">No activity matches those filters.</td></tr>';
+    return matches.map((a) => `<tr><td>${e(new Date(a.createdAt).toLocaleString("en-PH", { timeZone: "Asia/Manila" }))}</td><td><strong>${e(auditActionLabel(a))}</strong></td><td>${e(auditActor(a))}</td><td class="audit-detail">${e(auditDetails(a))}</td></tr>`).join("");
   }
   function auditView(s) {
-    return `${!s.localDemo && !globalThis.ClinchApi.realtime && s.terminal?.session?.user?.role === "owner" ? button("Recover terminal receipts", "terminal-recover", "secondary") : ""}${s.snapshot.terminalReviews?.length ? `<section class="panel mini-panel"><h2>Receipts for review</h2>${s.snapshot.terminalReviews.map((r) => `<div class="detail-line"><span>${e(r.error)}<small> · ${e(r.receipt?.operationId || r.id)}</small></span>${button("Reconcile", "terminal-review", "text", `data-id="${e(r.id)}"`)}</div>`).join("")}</section>` : ""}<div class="panel table-wrap"><table><thead><tr><th>Time · PHT</th><th>Action</th><th>Actor</th><th>Details</th></tr></thead><tbody>${s.snapshot.audit.map((a) => `<tr><td>${e(new Date(a.createdAt).toLocaleString("en-PH", { timeZone: "Asia/Manila" }))}</td><td><strong>${e(a.action)}</strong></td><td>${e(a.actorName || a.actor || a.actorId || a.userId || "System")}</td><td class="audit-detail">${e(typeof a.details === "object" ? JSON.stringify(a.details) : a.details || a.detail || a.entityId || "—")}</td></tr>`).join("") || '<tr><td colspan="4" class="table-empty">Your activity history starts here.</td></tr>'}</tbody></table></div>`;
+    const actions = [...new Set((s.snapshot.audit || []).map(auditActionCode))].sort();
+    return `${!s.localDemo && !globalThis.ClinchApi.realtime && s.terminal?.session?.user?.role === "owner" ? button("Recover terminal receipts", "terminal-recover", "secondary") : ""}${s.snapshot.terminalReviews?.length ? `<section class="panel mini-panel"><h2>Receipts for review</h2>${s.snapshot.terminalReviews.map((r) => `<div class="detail-line"><span>${e(r.error)}<small> · ${e(r.receipt?.operationId || r.id)}</small></span>${button("Reconcile", "terminal-review", "text", `data-id="${e(r.id)}"`)}</div>`).join("")}</section>` : ""}<div class="toolbar audit-filters"><label class="search-field"><span class="sr-only">Search activity</span><input id="audit-search" type="search" value="${e(s.auditSearch)}" placeholder="Search activity, person, or details…"></label><label class="filter-date audit-action-filter"><span class="sr-only">Activity type</span><select id="audit-action"><option value="all"${s.auditAction === "all" ? " selected" : ""}>All activity</option>${actions.map((action) => `<option value="${e(action)}"${s.auditAction === action ? " selected" : ""}>${e(auditActionLabel(action))}</option>`).join("")}</select></label><div class="audit-date-range"><span class="audit-range-label">Date range</span><label class="filter-date"><span>From</span><input id="audit-from" type="date" value="${e(s.auditFrom)}"></label><label class="filter-date"><span>To</span><input id="audit-to" type="date" value="${e(s.auditTo)}"></label></div></div><div class="panel table-wrap"><table><thead><tr><th>Time (Philippines)</th><th>Activity</th><th>Person</th><th>Details</th></tr></thead><tbody id="audit-rows">${auditRows(s)}</tbody></table></div>`;
   }
   function bookingReview(s) {
     const r = s.reserve;
@@ -410,5 +477,8 @@
     bookingDetails,
     receiptView,
     reservationRows,
+    auditRows,
+    filterAuditEntries,
+    auditActionLabel,
   });
 })();

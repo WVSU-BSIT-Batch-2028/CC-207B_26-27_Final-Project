@@ -414,18 +414,61 @@ async function firebaseApi(route, body) {
 
   if (path === '/jobs') {
     if (actor.role !== 'owner') fail(403, 'FORBIDDEN', 'Owner access required.');
+    const title = typeof body.title === 'string' ? body.title.trim() : '';
+    const type = typeof body.type === 'string' ? body.type.trim() : '';
+    const description = typeof body.description === 'string' ? body.description.trim() : '';
+    if (!title || title.length > 120 || !type || type.length > 60 || !description || description.length > 2000) {
+      fail(400, 'VALIDATION', 'Complete the job title, work arrangement, and role description.');
+    }
     const id = crypto.randomUUID();
     await setDoc(doc(db, 'jobs', id), {
-      title: String(body.title || '').trim(),
-      type: String(body.type || '').trim(),
-      description: String(body.description || '').trim(),
+      id, title, type, description,
       open: true,
+      version: 1,
       createdAt: nowIso()
     });
     await setDoc(doc(db, 'audit', crypto.randomUUID()), {
-      userId: actor.id, actor: actor.name, action: 'job.create', detail: String(body.title || '').trim(), createdAt: nowIso()
+      userId: actor.id, actor: actor.name, action: 'job.create', detail: title, createdAt: nowIso()
     });
-    return { ok: true };
+    return { ok: true, id };
+  }
+
+  const jobMatch = path.match(/^\/jobs\/([^/]+)$/);
+  if (jobMatch) {
+    if (actor.role !== 'owner') fail(403, 'FORBIDDEN', 'Owner access required.');
+    const id = decodeURIComponent(jobMatch[1]);
+    const title = typeof body.title === 'string' ? body.title.trim() : '';
+    const type = typeof body.type === 'string' ? body.type.trim() : '';
+    const description = typeof body.description === 'string' ? body.description.trim() : '';
+    if (!title || title.length > 120 || !type || type.length > 60 || !description || description.length > 2000 ||
+        typeof body.open !== 'boolean' || !Number.isSafeInteger(body.version) || body.version < 1) {
+      fail(400, 'VALIDATION', 'Complete the vacancy details and choose whether it is open or closed.');
+    }
+    return runTransaction(db, async tx => {
+      const ref = doc(db, 'jobs', id);
+      const snap = await tx.get(ref);
+      if (!snap.exists()) fail(404, 'NOT_FOUND', 'Job opening was not found.');
+      const current = snap.data();
+      const version = current.version ?? 1;
+      if (version !== body.version) fail(409, 'STALE_VERSION', 'This opening changed. Refresh before editing it.');
+      if (current.title === title && current.type === type &&
+          current.description === description && (current.open ?? true) === body.open) {
+        return { ok: true, id, title, type, description, open: body.open, version };
+      }
+      const action = current.title !== title || current.type !== type || current.description !== description
+        ? 'job.update'
+        : 'job.status';
+      const updatedAt = nowIso();
+      tx.update(ref, {
+        id, title, type, description, open: body.open,
+        version: version + 1, updatedAt
+      });
+      tx.set(doc(db, 'audit', crypto.randomUUID()), {
+        userId: actor.id, actor: actor.name, action,
+        detail: `${title}: ${body.open ? 'open' : 'closed'}`, createdAt: updatedAt
+      });
+      return { ok: true, id, title, type, description, open: body.open, version: version + 1 };
+    });
   }
 
   if (path === '/applications') {

@@ -94,13 +94,17 @@ export async function createService({dbPath='data/clinch.sqlite',ownerPassword,o
     CREATE TABLE IF NOT EXISTS sales(id TEXT PRIMARY KEY,reference TEXT NOT NULL UNIQUE,total INTEGER NOT NULL CHECK(total>=0),tendered INTEGER NOT NULL,change INTEGER NOT NULL,method TEXT NOT NULL,createdAt TEXT NOT NULL,items TEXT NOT NULL,staffId TEXT NOT NULL REFERENCES users(id));
     CREATE TRIGGER IF NOT EXISTS sales_immutable_update BEFORE UPDATE ON sales BEGIN SELECT RAISE(ABORT,'sales are immutable'); END;
     CREATE TRIGGER IF NOT EXISTS sales_immutable_delete BEFORE DELETE ON sales BEGIN SELECT RAISE(ABORT,'sales are immutable'); END;
-    CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY,title TEXT NOT NULL,type TEXT NOT NULL,description TEXT NOT NULL,open INTEGER NOT NULL DEFAULT 1);
+    CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY,title TEXT NOT NULL,type TEXT NOT NULL,description TEXT NOT NULL,open INTEGER NOT NULL DEFAULT 1,version INTEGER NOT NULL DEFAULT 1);
     CREATE TABLE IF NOT EXISTS applications(id TEXT PRIMARY KEY,jobId TEXT NOT NULL REFERENCES jobs(id),customerId TEXT NOT NULL REFERENCES users(id),customerName TEXT NOT NULL,message TEXT NOT NULL,createdAt TEXT NOT NULL,UNIQUE(jobId,customerId));
     CREATE TABLE IF NOT EXISTS audit(id TEXT PRIMARY KEY,userId TEXT NOT NULL,actor TEXT NOT NULL,action TEXT NOT NULL,detail TEXT NOT NULL,createdAt TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS receipts(id TEXT PRIMARY KEY,userId TEXT NOT NULL,fingerprint TEXT NOT NULL,data TEXT NOT NULL,createdAt TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS purchase_receipts(id TEXT PRIMARY KEY,userId TEXT NOT NULL REFERENCES users(id),merchant TEXT NOT NULL,receiptDate TEXT NOT NULL,currency TEXT NOT NULL,subtotal TEXT NOT NULL,tax TEXT NOT NULL,total TEXT NOT NULL,lineItems TEXT NOT NULL,createdAt TEXT NOT NULL);
     CREATE INDEX IF NOT EXISTS purchase_receipts_created ON purchase_receipts(createdAt DESC);
   `);
+  const jobColumns = db.prepare('PRAGMA table_info(jobs)').all();
+  if (!jobColumns.some(column => column.name === 'version')) {
+    db.exec('ALTER TABLE jobs ADD COLUMN version INTEGER NOT NULL DEFAULT 1');
+  }
   const get=(sql,...args)=>db.prepare(sql).get(...args);
   const all=(sql,...args)=>db.prepare(sql).all(...args);
   const run=(sql,...args)=>db.prepare(sql).run(...args);
@@ -384,7 +388,27 @@ export async function createService({dbPath='data/clinch.sqlite',ownerPassword,o
     },
     createJob(user,input) {
       requireRole(user,'owner');object(input);const title=text(input.title,'Title',120),type=text(input.type,'Employment type',60),description=text(input.description,'Description',2000);
-      transaction(()=>{run('INSERT INTO jobs VALUES(?,?,?,?,1)',randomUUID(),title,type,description);audit(user,'job.create',title);bump();});return {ok:true};
+      const id=randomUUID();
+      transaction(()=>{run('INSERT INTO jobs(id,title,type,description,open,version) VALUES(?,?,?,?,1,1)',id,title,type,description);audit(user,'job.create',title);bump();});
+      return get('SELECT * FROM jobs WHERE id=?',id);
+    },
+    updateJob(user,id,input) {
+      requireRole(user,'owner');object(input);
+      const title=text(input.title,'Title',120),type=text(input.type,'Employment type',60),description=text(input.description,'Description',2000);
+      if(typeof input.open!=='boolean')fail(400,'VALIDATION','Open must be true or false.');
+      const version=int(input.version,'Version',1,Number.MAX_SAFE_INTEGER);
+      return transaction(()=>{
+        const prior=get('SELECT * FROM jobs WHERE id=?',id);
+        if(!prior)fail(404,'NOT_FOUND','Job opening was not found.');
+        if(prior.version!==version)fail(409,'STALE_VERSION','This opening changed. Refresh before editing it.');
+        if(prior.title===title&&prior.type===type&&prior.description===description&&Boolean(prior.open)===input.open)return prior;
+        const updated=run('UPDATE jobs SET title=?,type=?,description=?,open=?,version=version+1 WHERE id=? AND version=?',
+          title,type,description,Number(input.open),id,version);
+        if(!updated.changes)fail(409,'STALE_VERSION','This opening changed. Refresh before editing it.');
+        const action=prior.title!==title||prior.type!==type||prior.description!==description?'job.update':'job.status';
+        audit(user,action,`${title}: ${input.open?'open':'closed'}`);bump();
+        return get('SELECT * FROM jobs WHERE id=?',id);
+      });
     },
     sync(user,input) {
       requireRole(user,'owner');object(input);if(!Array.isArray(input.operations)||input.operations.length>50)fail(400,'VALIDATION','A sync attempt accepts at most 50 operations.');

@@ -123,7 +123,7 @@ The SQLite API is a single-host service. Keep it on the owner PC, or deploy it s
 
 ## Firestore sync bridge
 
-Firebase sign-in does not sync business data by itself. Keep the sync runner open beside the API. It syncs app and website bookings (including slot locks), imports Firestore products and stock into the app, mirrors explicit app product edits and app sales to Firestore, and copies reviewed receipt fields to `purchaseReceipts`. Receipt images are never saved or synced. Anything that cannot be safely reconciled is reported in the runner window.
+Firebase sign-in does not sync business data by itself. Keep the sync runner open beside the API. It syncs app and website bookings (including slot locks) and job openings, imports Firestore products and stock into the app, mirrors explicit app product edits and app sales to Firestore, and copies reviewed receipt fields to `purchaseReceipts`. Receipt images are never saved or synced. Anything that cannot be safely reconciled is reported in the runner window.
 
 The runner and the API **must use the same database file**. Check the `Database:` line the API prints, and set `CLINCH_DB` to that exact path in the runner's window. Two copies of the project (for example OneDrive and a local folder) hold separate database files with the same name; work from one folder only.
 
@@ -140,19 +140,29 @@ $env:CLINCH_FIREBASE_API_KEY = '<public web apiKey>'
 $env:CLINCH_AUTH_PROVIDER = 'firebase'
 $env:CLINCH_OWNER_EMAIL = '<owner email>'
 $env:CLINCH_DB = Join-Path $PWD 'data\clinch-live.sqlite'
+$env:CLINCH_PORT = '8788'
 node server\main.mjs
 ```
+
+Port `8788` matches the API origin used by the existing Windows app. Keep the API window open and confirm its `Database:` line points to `data\clinch-live.sqlite`.
 
 **2. Sync runner** (start after the API has created the database)
 
 ```powershell
 cd backend
 $env:CLINCH_DB = Join-Path $PWD 'data\clinch-live.sqlite'
+Remove-Item Env:CLINCH_SYNC_LIVE -ErrorAction SilentlyContinue
+node server\clinch-sync.mjs
+```
+
+This first run is a dry run and writes nothing. Review the proposed sales, stock, product, receipt, booking, and job-opening changes. If they are expected and there is no checkpoint mismatch, enable live mode in the same window and run the runner again:
+
+```powershell
 $env:CLINCH_SYNC_LIVE = '1'
 node server\clinch-sync.mjs
 ```
 
-Without `CLINCH_SYNC_LIVE=1` the runner is a dry run and writes nothing. Credentials come from `gcloud auth application-default login`; there is no key file. Optionally set `CLINCH_FIREBASE_OPERATOR_UID` to the owner's UID so synced sales and log entries carry it.
+Keep the live runner window open; it syncs every 15 seconds. Press `Ctrl+C` to stop it. Credentials come from `gcloud auth application-default login`; there is no key file. Optionally set `CLINCH_FIREBASE_OPERATOR_UID` to the owner's UID so synced sales and log entries carry it.
 
 **3. Functions emulator**
 
@@ -178,10 +188,10 @@ The launchers `Start Clinch Sync.cmd` and `Start Clinch Firebase Sync.cmd` are f
 
 ### Sync notes
 
-- The sales sync keeps a progress marker in Firestore at `clinchPos/website`. If the database file is ever recreated, delete that document first, or the runner reports "The Firebase checkpoint belongs to a different database history" and sales stop syncing.
+- The sales sync keeps a progress marker in Firestore at `clinchPos/website`. If the runner reports "The Firebase checkpoint belongs to a different database history", stop it and verify the database path and history. Back up and reconcile existing sales and stock changes before changing or deleting the checkpoint.
 - Stock moves as sales events, never as an overwrite. Product changes made in the Firebase console reach the app through the runner.
 - Both sides can accept the same slot within one pass. The runner reports it and one booking must be cancelled by hand.
-- Users, employees, job openings and applications are not synced.
+- Job openings can be created, edited, opened and closed from either the website or Windows owner app. The runner copies one-sided edits; if both sides changed the same opening differently, it reports a conflict and leaves both copies untouched. To resolve it, edit both copies to the agreed details; the runner will resume syncing once they match. Openings are closed rather than deleted. Applications and user accounts are not synced.
 - Only one PC should run the API and the runner. The runner is not a cloud service and must stay on a trusted host with access to the API's database.
 
 ### Emulator testing of the sync

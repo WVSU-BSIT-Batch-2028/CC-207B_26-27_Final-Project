@@ -3,6 +3,7 @@
 //   sales, stock and activity log   app -> website   (website-mirror.mjs)
 //   products                        both ways        (product-sync.mjs)
 //   bookings and slot locks         both ways        (booking-sync.mjs)
+//   job openings                    both ways        (job-sync.mjs)
 //   reviewed purchase receipts      app -> website   (purchase-receipt-sync.mjs)
 // Dry run by default: prints what it WOULD change and writes nothing.
 // Environment:
@@ -20,6 +21,9 @@ import { openWebsiteSource, mirrorToWebsite } from './website-mirror.mjs';
 import { openProductSource, mirrorProductsToWebsite, syncWebsiteProductsToApp } from './product-sync.mjs';
 import { openPurchaseReceiptSource, mirrorPurchaseReceiptsToWebsite } from './purchase-receipt-sync.mjs';
 import { planBookingSync, applyToWeb, applyToApp, SyncConflict } from './booking-sync.mjs';
+import {
+  applyJobSyncAction, ensureJobSyncSchema, normalizeWebsiteJob, planJobSync, readJobBaselines
+} from './job-sync.mjs';
 
 const dbPath = resolve(process.env.CLINCH_DB ?? 'data/clinch.sqlite');
 const live = process.env.CLINCH_SYNC_LIVE === '1';
@@ -47,6 +51,7 @@ const firestore = getFirestore();
 const db = await openDb(dbPath);
 db.exec('PRAGMA busy_timeout=5000');
 db.exec('PRAGMA foreign_keys=ON');
+ensureJobSyncSchema(db);
 const source = openWebsiteSource(db);
 const productSource = openProductSource(db);
 const purchaseReceiptSource = openPurchaseReceiptSource(db);
@@ -60,6 +65,9 @@ const fromWeb = (id, d) => ({
 const appBookings = () => db.prepare(
   'SELECT id,reference,resourceId,customerName,date,startHour,endHour,total,status,paid,version FROM bookings'
 ).all().map(r => ({ ...r, paid: Boolean(r.paid) }));
+const appJobs = () => db.prepare(
+  'SELECT id,title,type,description,open,version FROM jobs'
+).all().map(job => ({ ...job, open: Boolean(job.open) }));
 
 // Live mode keeps the copy up to date with a listener (almost no Firestore reads).
 // Dry run reads once.
@@ -174,13 +182,47 @@ async function bookingsRound() {
   for (const c of conflicts) reportOnce(`plan:${c.id}:${c.why}`, `Bookings: NEEDS A PERSON ${c.reference}: ${c.why}`);
 }
 
+// ---- job openings (both ways, with conflicts preserved for manual resolution)
+async function jobsRound() {
+  const docs = (await firestore.collection('jobs').get()).docs;
+  const webJobs = docs.map(doc => normalizeWebsiteJob(doc.id, doc.data()));
+  const app = appJobs();
+  const { actions, conflicts } = planJobSync(app, webJobs, readJobBaselines(db));
+  const describeJob = action =>
+    `${action.type} "${action.job.title}" (${action.job.open ? 'open' : 'closed'})`;
+
+  if (!live) {
+    console.log(`Job openings: ${app.length} in the app, ${webJobs.length} on the website.`);
+    console.log(`  Would change (${actions.length}):` +
+      (actions.length ? '\n    ' + actions.map(describeJob).join('\n    ') : ' nothing'));
+    console.log(`  Needs a person (${conflicts.length}):` +
+      (conflicts.length ? '\n    ' + conflicts.map(c => `${c.title}: ${c.why}`).join('\n    ') : ' nothing'));
+    return;
+  }
+
+  for (const action of actions) {
+    try {
+      const outcome = await applyJobSyncAction(db, firestore, action, { operatorUid });
+      if (outcome === 'done') console.log('Job openings: done:', describeJob(action));
+    } catch (error) {
+      reportOnce(`${action.type}:${action.job.id}:${error.message}`,
+        `Job openings: ERROR ${describeJob(action)} - ${error.message}`);
+    }
+  }
+  for (const conflict of conflicts) {
+    reportOnce(`job-plan:${conflict.id}:${conflict.why}`,
+      `Job openings: NEEDS A PERSON ${conflict.title}: ${conflict.why}`);
+  }
+}
+
 // A problem in one part never blocks the other.
 async function pass() {
   for (const [name, round] of [
     ['Sales', salesRound],
     ['Products', productsRound],
     ['Purchase receipts', purchaseReceiptsRound],
-    ['Bookings', bookingsRound]
+    ['Bookings', bookingsRound],
+    ['Job openings', jobsRound]
   ]) {
     try { await round(); } catch (e) { reportOnce(`${name}:${e.message}`, `${name} stopped this pass: ${e.message}`); }
   }
@@ -193,7 +235,7 @@ if (!live) {
   process.exit(0);
 }
 
-console.log(`LIVE: ${dbPath} <-> Firestore clinch-demo (sales, products, receipts and bookings, every ${seconds}s). Press Ctrl+C to stop.`);
+console.log(`LIVE: ${dbPath} <-> Firestore clinch-demo (sales, products, receipts, bookings and job openings, every ${seconds}s). Press Ctrl+C to stop.`);
 let busy = false;
 const run = async () => {
   if (busy) return;

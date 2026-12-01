@@ -1,5 +1,5 @@
 'use strict';
-const cacheId = 'clinch-shell-v2';
+const cacheId = 'clinch-shell-v4';
 const urls = ['index.html','styles.css','icons.js','domain.js','checkout.js','terminal-storage.js',
   'terminal.js','demo-api.js','firebase-config.js','api.js','views.js','app.js','manifest.webmanifest',
   'assets/study-room.svg','assets/mark.svg','assets/app-192.png','assets/app-512.png']

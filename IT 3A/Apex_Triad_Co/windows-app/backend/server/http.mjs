@@ -111,6 +111,8 @@ export function createHttpServer({service,host='127.0.0.1',webRoot=WEB_ROOT,publ
         if(employeeMatch&&mutation)return json(200,service.setEmployeeStatus(user,employeeMatch[1],data));
         if(path==='/api/applications'&&mutation)return json(201,service.apply(user,data));
         if(path==='/api/jobs'&&mutation)return json(201,service.createJob(user,data));
+        const jobMatch=/^\/api\/jobs\/([A-Za-z0-9_-]+)$/.exec(path);
+        if(jobMatch&&mutation)return json(200,service.updateJob(user,jobMatch[1],data));
         if(path==='/api/sync'&&mutation)return json(200,service.sync(user,data));
         if(path==='/api/purchase-receipts'&&mutation)return json(201,service.createPurchaseReceipt(user,data));
         error(404,'NOT_FOUND','API route was not found.');

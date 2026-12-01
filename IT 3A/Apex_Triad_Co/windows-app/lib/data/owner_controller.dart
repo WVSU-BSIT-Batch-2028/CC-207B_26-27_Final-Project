@@ -473,6 +473,29 @@ class OwnerController extends ChangeNotifier {
     await refresh();
   }
 
+  Future<void> createJob(String title, String type, String description) async {
+    requireLease();
+    await api.call('/jobs',
+        body: {'title': title, 'type': type, 'description': description});
+    online = true;
+    await refresh();
+  }
+
+  Future<void> updateJob(Json job, String title, String type,
+      String description, bool open) async {
+    requireLease();
+    final id = Uri.encodeComponent('${job['id']}');
+    await api.call('/jobs/$id', body: {
+      'title': title,
+      'type': type,
+      'description': description,
+      'open': open,
+      'version': job['version']
+    });
+    online = true;
+    await refresh();
+  }
+
   Future<void> logout() async {
     if (pendingCount > 0) {
       throw StateError(
