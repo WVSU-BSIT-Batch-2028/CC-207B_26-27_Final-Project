@@ -23,6 +23,10 @@ jobs:
     if: ${{ github.event.workflow_run.conclusion == 'success' }}
     runs-on: ubuntu-latest
 
+    defaults:
+      run:
+        working-directory: BSIT-3A/FoodWise
+
     steps:
       - name: Checkout successful commit
         uses: actions/checkout@v4
@@ -71,7 +75,7 @@ jobs:
       - name: Upload web build
         uses: actions/upload-pages-artifact@v4
         with:
-          path: build/web
+          path: BSIT-3A/FoodWise/build/web
 
   deploy:
     name: Deploy to GitHub Pages

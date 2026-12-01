@@ -12,6 +12,10 @@ jobs:
     name: Flutter Validation
     runs-on: ubuntu-latest
 
+    defaults:
+      run:
+        working-directory: BSIT-3A/FoodWise
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -38,7 +42,7 @@ jobs:
 
     defaults:
       run:
-        working-directory: foodwise_sanity
+        working-directory: BSIT-3A/FoodWise/foodwise_sanity
 
     steps:
       - name: Checkout repository
@@ -49,7 +53,7 @@ jobs:
         with:
           node-version: '22'
           cache: npm
-          cache-dependency-path: foodwise_sanity/package-lock.json
+          cache-dependency-path: BSIT-3A/FoodWise/foodwise_sanity/package-lock.json
 
       - name: Install Sanity dependencies
         run: npm ci
