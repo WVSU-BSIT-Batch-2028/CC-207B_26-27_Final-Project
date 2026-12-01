@@ -40,9 +40,8 @@ class _MapFrame extends StatelessWidget {
               child: SingleChildScrollView(padding: const EdgeInsets.fromLTRB(20, 10, 20, 20), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [const Grab(), sheet!])))))),
       ])));
 }
-Widget backPill(BuildContext context, String label, {String? to}) => Material(color: C.cream, elevation: 4, shadowColor: const Color(0x3C3C2800), borderRadius: BorderRadius.circular(12),
-    child: InkWell(borderRadius: BorderRadius.circular(12), onTap: () => to != null ? context.go(to) : goBack(context, '/map'), child: Padding(padding: const EdgeInsets.fromLTRB(6, 10, 14, 10),
-      child: Row(mainAxisSize: MainAxisSize.min, children: [const Icon(Ic.back, color: C.navy2), Text(label, style: const TextStyle(fontFamily: T.ui, fontWeight: FontWeight.w700, fontSize: 15, color: C.navy2))]))));
+Widget backPill(BuildContext context, String label, {String? to}) =>
+    BackPill(label: label, elevated: true, onTap: () => to != null ? context.go(to) : goBack(context, '/map'));
 
 /* ---------- 18–19 campus map + search ---------- */
 class MapHomeScreen extends StatefulWidget { const MapHomeScreen({super.key, this.q = '', this.guest = false, this.focus = false, this.routeFrom, this.routePreview = false}); final String? routeFrom; final bool routePreview; final String q; final bool guest, focus; @override State<MapHomeScreen> createState() => _MapHomeState(); }
@@ -110,9 +109,53 @@ class _MapHomeState extends State<MapHomeScreen> {
       onTapShape: selectPlace,
     ),
       top: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        if (!s.signed) ...[Row(children: [backPill(context, 'Welcome', to: '/login'), const Spacer(), Btn(s.demo ? 'Sign in' : 'Home', small: true, to: s.demo ? '/google' : '/home')]), const SizedBox(height: 8)],
-        Material(elevation: 6, shadowColor: const Color(0x3C3C2800), borderRadius: BorderRadius.circular(16), child: TextField(controller: tc, autofocus: widget.focus, textInputAction: TextInputAction.search,
-          onSubmitted: (v) => context.replace('/map?q=${enc(v)}${routeFrom == null ? '' : '&routeFrom=${enc(routeFrom)}'}$preview'), decoration: fieldDeco('Search buildings, rooms, offices', prefix: const Icon(Ic.search, color: C.navy2)).copyWith(enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: BorderSide.none)))),
+        if (!s.signed) ...[
+          Row(children: [
+            backPill(context, 'Welcome', to: '/login'),
+            const Spacer(),
+            Btn(s.demo ? 'Sign in' : 'Home', small: true, to: s.demo ? '/google' : '/home'),
+          ]),
+          const SizedBox(height: 8),
+        ],
+        Container(
+          decoration: BoxDecoration(
+            color: C.paper,
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: const Color(0x1F132D6B)),
+            boxShadow: const [BoxShadow(color: Color(0x28132D6B), blurRadius: 18, offset: Offset(0, 6), spreadRadius: -4)],
+          ),
+          child: TextField(
+            controller: tc,
+            autofocus: widget.focus,
+            textInputAction: TextInputAction.search,
+            onSubmitted: (v) => context.replace('/map?q=${enc(v)}${routeFrom == null ? '' : '&routeFrom=${enc(routeFrom)}'}$preview'),
+            decoration: fieldDeco(
+              'Search buildings, rooms, offices',
+              prefix: Padding(
+                padding: const EdgeInsets.only(left: 10, right: 6),
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  EmblemCrest(size: 30, radius: 9, onTap: s.signed ? () => context.go('/home') : null),
+                  Container(width: 1, height: 20, margin: const EdgeInsets.symmetric(horizontal: 8), color: C.line),
+                  const Icon(Ic.search, color: C.navy2, size: 20),
+                ]),
+              ),
+              suffix: q.isNotEmpty
+                  ? IconButton(
+                      tooltip: 'Clear search',
+                      icon: const Icon(Ic.close, size: 18, color: C.muted),
+                      onPressed: () {
+                        tc.clear();
+                        context.replace('/map${routeFrom == null ? '' : '?routeFrom=${enc(routeFrom)}${preview.isEmpty ? '' : preview}'}');
+                      },
+                    )
+                  : null,
+            ).copyWith(
+              filled: false,
+              enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(18), borderSide: BorderSide.none),
+              focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(18), borderSide: const BorderSide(color: C.navy2, width: 1.5)),
+            ),
+          ),
+        ),
         if (q.isNotEmpty) ...[const SizedBox(height: 8), ConstrainedBox(constraints: const BoxConstraints(maxHeight: 460), child: SingleChildScrollView(child: ListBox(hits.isEmpty
           ? [Padding(padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text('No place called “${widget.q}” yet', style: T.h3), const Text('Try a building name, a room like QH 1, or an office like Registrar.', style: T.small)]))]
           : [for (final h in hits) Row2(title: h.$1, sub: h.$2, to: h.$3)])))],
@@ -163,7 +206,11 @@ class PlaceScreen extends StatelessWidget {
     final backLabel = fromStops ? 'All stops' : fromProcess ? 'Back to ${process['short']} steps' : fromOffice ? office['name'] as String : fromRoute ? 'Route' : from == 'class' ? 'Class' : from == 'ask' ? 'Answer' : 'Map';
     final floors = (pl['floors'] as List).cast<int>(), shape = pl['shape'] as String?;
     final map = CampusMap(key: ValueKey(shape), focus: shape, sel: shape, controlsTop: 76, onTapShape: (n) => _tapShape(context, n));
-    final top = Row(children: [backPill(context, backLabel, to: backTo)]);
+    final top = Row(children: [
+      backPill(context, backLabel, to: backTo),
+      const Spacer(),
+      EmblemCrest(size: 36, radius: 11, onTap: s.signed ? () => context.go('/home') : null),
+    ]);
 
     if (room == null && office == null && qp['floor'] == null) {
       final plans = pl['plans'] != null, bps = (pl['blueprints'] as List? ?? []);
@@ -439,7 +486,11 @@ class _PinState extends State<PinScreen> {
           canvas.drawCircle(snap.point, 4 / scale, mark..style = PaintingStyle.stroke);
         }
       }),
-      top: Row(children: [backPill(context, 'Cancel', to: ret)]),
+      top: Row(children: [
+        backPill(context, 'Cancel', to: ret),
+        const Spacer(),
+        EmblemCrest(size: 36, radius: 11, onTap: s.signed ? () => context.go('/home') : null),
+      ]),
       sheet: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [const Text('Pick start on map', style: T.h2), const SizedBox(height: 4),
         Semantics(liveRegion: true, child: Text(status, style: T.small)), const SizedBox(height: 14),
         Btn('Use this point', wide: true, onTap: route == null ? null : () {
@@ -677,7 +728,11 @@ class StopsScreen extends StatelessWidget {
             final tp = TextPainter(text: TextSpan(text: st == 'done' ? '✓' : '${i + 1}', style: TextStyle(fontFamily: T.ui, fontWeight: FontWeight.w800, fontSize: 14 / kk, color: st == 'now' ? C.navy : Colors.white)), textDirection: TextDirection.ltr)..layout();
             tp.paint(cv, pts[i] - Offset(tp.width / 2, tp.height / 2)); }
         })),
-        Positioned(left: 12, top: 12, child: backPill(context, 'Back to ${pr['short']} steps', to: '/directory/process/$id')),
+        Positioned(left: 12, right: 12, top: 12, child: Row(children: [
+          backPill(context, 'Back to ${pr['short']} steps', to: '/directory/process/$id'),
+          const Spacer(),
+          EmblemCrest(size: 36, radius: 11, onTap: s.signed ? () => context.go('/home') : null),
+        ])),
         Positioned(left: 0, right: 0, bottom: 0, child: Container(constraints: const BoxConstraints(maxHeight: sheetH), padding: const EdgeInsets.fromLTRB(20, 10, 20, 16), decoration: const BoxDecoration(color: C.cream, borderRadius: BorderRadius.vertical(top: Radius.circular(26))),
           child: SingleChildScrollView(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [const Grab(),
             Row(children: [const Expanded(child: Text('Buildings to walk to', style: T.h2)), Text('${done.length} of ${(pr['steps'] as List).length} steps done', style: T.small)]), const SizedBox(height: 10),

@@ -181,24 +181,15 @@ class _HomeState extends State<HomeScreen> {
               center: Alignment.topRight, radius: .92, colors: [Color(0x423F8FD2), Color(0x003F8FD2)],
             )),
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Row(children: [Image.asset('assets/wf/logo-lockup.png', height: 36), const Spacer(),
-            Stack(clipBehavior: Clip.none, children: [DecoratedBox(decoration: BoxDecoration(color: Colors.white.withValues(alpha: .8), shape: BoxShape.circle, border: Border.all(color: C.blueSoft)), child: IconBtn(Ic.bell, label: 'Notifications${s.unread > 0 ? ', ${s.unread} new' : ''}', onTap: () => context.push('/notifications'))),
-              if (s.unread > 0) Positioned(right: 6, top: 6, child: Container(width: 16, height: 16, alignment: Alignment.center, decoration: const BoxDecoration(color: C.err, shape: BoxShape.circle), child: Text('${s.unread}', style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w700))))]),
-            const SizedBox(width: 6),
-            Semantics(
-              button: true,
-              label: !demo ? 'Settings' : me == null ? 'Profile' : 'Your profile, ${me.name}',
-              child: GestureDetector(
-                onTap: () => context.push(demo ? '/profile?step=3&edit=1' : '/settings'),
-                child: Container(
-                  width: 40, height: 40, alignment: Alignment.center,
-                  decoration: const BoxDecoration(color: C.navy, shape: BoxShape.circle, boxShadow: [BoxShadow(color: Colors.white, spreadRadius: 3), BoxShadow(color: C.gold, spreadRadius: 4.5)]),
-                  child: me == null
-                      ? Icon(demo ? Ic.user : Icons.settings_outlined, color: Colors.white, size: 20)
-                      : Text(me.initials, style: const TextStyle(fontFamily: T.ui, fontWeight: FontWeight.w700, fontSize: 14, color: Colors.white)),
-                ),
+          Row(children: [
+            const Expanded(
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: BrandEmblem(subtitle: 'WVSU · CAMPUS', size: 42),
               ),
             ),
+            const SizedBox(width: 8),
+            const HeaderUtilityActions(onHero: true),
           ]),
           const SizedBox(height: 14),
           Text('${d.day(s.todayDay).toUpperCase()} · ${fmtMin(now)}', style: T.eyebrow), const SizedBox(height: 6),
@@ -541,38 +532,76 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
       onTap: (index) => context.go(index == 0 ? '/schedule?view=today' : '/schedule?view=week&day=$selectedDay'));
     return Screen(
       tab: Tab4.schedule,
-      child: Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 560), child: Column(children: [
-        const LockupBar(),
-        Expanded(child: ListView(
-          padding: const EdgeInsets.fromLTRB(20, 0, 20, 110),
+      child: Column(children: [
+        const LockupBar(subtitle: 'WVSU · SCHEDULE'),
+        Expanded(child: Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 640), child: ListView(
+          padding: const EdgeInsets.fromLTRB(20, 14, 20, 110),
           children: [
+            const Text('MY TIMETABLE', style: T.eyebrow),
+            const SizedBox(height: 4),
             LayoutBuilder(builder: (context, constraints) {
-              final title = Text('My schedule', style: T.h1());
+              final title = Text('My schedule', style: T.h1(32));
               return constraints.maxWidth < 340 || MediaQuery.textScalerOf(context).scale(1) > 1.1
-                ? Column(crossAxisAlignment: CrossAxisAlignment.start, children: [title, const SizedBox(height: 8), switcher])
+                ? Column(crossAxisAlignment: CrossAxisAlignment.start, children: [title, const SizedBox(height: 10), switcher])
                 : Row(children: [Expanded(child: title), const SizedBox(width: 10), switcher]);
             }),
-            const SizedBox(height: 8),
-            Text(
-              total > 0
-                  ? '${schedule.length} ${schedule.length == 1 ? 'subject' : 'subjects'} · $total weekly ${total == 1 ? 'meeting' : 'meetings'}'
-                  : (state.scheduleLoading || state.scheduleError != null)
-                      ? 'Saved timetable'
-                      : 'Your timetable is empty',
-              style: T.small,
-            ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 10),
+            Row(children: [
+              Expanded(child: Text(
+                total > 0
+                    ? '${schedule.length} ${schedule.length == 1 ? 'subject' : 'subjects'} · $total weekly ${total == 1 ? 'meeting' : 'meetings'}'
+                    : (state.scheduleLoading || state.scheduleError != null)
+                        ? 'Saved timetable'
+                        : 'Your timetable is empty',
+                style: T.small,
+              )),
+              if (!state.demo && account?.userId != null && state.scheduleError == null)
+                MouseRegion(
+                  cursor: SystemMouseCursors.click,
+                  child: Material(
+                    color: Colors.white,
+                    shape: const StadiumBorder(side: BorderSide(color: C.line2)),
+                    clipBehavior: Clip.antiAlias,
+                    child: InkWell(
+                      onTap: state.scheduleLoading ? null : state.refreshSchedule,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                        child: Row(mainAxisSize: MainAxisSize.min, children: [
+                          Icon(Icons.refresh, size: 15, color: state.scheduleLoading ? C.muted : C.navy2),
+                          const SizedBox(width: 5),
+                          Text('Refresh timetable', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: state.scheduleLoading ? C.muted : C.navy2)),
+                        ]),
+                      ),
+                    ),
+                  ),
+                ),
+            ]),
+            const SizedBox(height: 14),
             if (state.demo && widget.saved)
               const NoteBox(Text('Schedule saved.'), kind: NK.ok, icon: Ic.check),
             if (!state.demo) ...[
               const _TimetableStatus(),
-              if (account?.userId != null && state.scheduleError == null)
-                TextButton(onPressed: state.scheduleLoading ? null : state.refreshSchedule, child: const Text('Refresh timetable')),
               if (total == 0 && !state.scheduleLoading && state.scheduleError == null) ...[
-                const Text('Upload a PDF or image to add your classes.', style: T.body),
-                const SizedBox(height: 12),
-                const Btn('Upload timetable', icon: Ic.photo, wide: true, to: '/scan'),
-                const Center(child: LinkBtn('Add a class by hand', to: '/manual')),
+                Container(
+                  padding: const EdgeInsets.all(20),
+                  decoration: cardDeco(r: 22, shadow: true),
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                    Row(children: [
+                      Container(width: 44, height: 44, decoration: BoxDecoration(color: C.blueSoft, borderRadius: BorderRadius.circular(14)),
+                        child: const Icon(Ic.cal, color: C.navy2, size: 22)),
+                      const SizedBox(width: 14),
+                      const Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Text('Add your classes', style: T.h3),
+                        SizedBox(height: 2),
+                        Text('Upload a PDF or photo to build your weekly rail.', style: T.small),
+                      ])),
+                    ]),
+                    const SizedBox(height: 16),
+                    const Btn('Upload timetable', icon: Ic.photo, wide: true, to: '/scan'),
+                    const SizedBox(height: 4),
+                    const Center(child: LinkBtn('Add a class by hand', to: '/manual')),
+                  ]),
+                ),
               ],
             ],
             if (showTimeline) ...[
@@ -587,72 +616,69 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
                       ]),
                     )),
                 ]),
-                const SizedBox(height: 16),
+                const SizedBox(height: 18),
               ],
-              Text(week ? data.day(showDay) : 'Today · ${data.day(showDay)}', style: T.h2),
-              if (items.isNotEmpty) Text(summary, style: T.small),
-              if (items.indexed.any((entry) => items.take(entry.$1).any((other) => mins(other.m.end) > mins(entry.$2.m.start))))
+              Row(crossAxisAlignment: CrossAxisAlignment.baseline, textBaseline: TextBaseline.alphabetic, children: [
+                Expanded(child: Text(week ? data.day(showDay) : 'Today · ${data.day(showDay)}', style: T.h2)),
+                if (items.isNotEmpty) Text(summary, style: T.small),
+              ]),
+              if (items.indexed.any((entry) => items.take(entry.$1).any((other) => mins(other.m.end) > mins(entry.$2.m.start)))) ...[
+                const SizedBox(height: 10),
                 const NoteBox(Text('Some classes overlap. Tap a class to check its time and room.'), kind: NK.warn),
-              const SizedBox(height: 10),
-              if (items.isNotEmpty) ...[
-                if (state.demo)
-                  _Rail(items: items, isToday: !week)
-                else
-                  for (final item in items)
-                    Card(
-                      margin: const EdgeInsets.only(bottom: 8),
-                      color: Colors.white,
-                      clipBehavior: Clip.antiAlias,
-                      child: ListTile(
-                        leading: const Icon(Ic.cal, color: C.blue),
-                        title: Text(item.x.title, style: T.h3),
-                        subtitle: Text(
-                          '${item.x.code} · ${range(item.m.start, item.m.end)}\n'
-                          '${item.m.room.isEmpty ? 'Room to be confirmed' : item.m.room}',
-                          style: T.small,
-                        ),
-                        trailing: const Icon(Ic.chev, color: C.navy),
-                        onTap: () => context.push('/class/${enc(item.x.code)}/${item.mi}'),
-                      ),
-                    ),
-              ] else
+              ],
+              const SizedBox(height: 14),
+              if (items.isNotEmpty)
+                _Rail(items: items, isToday: !week)
+              else
                 Container(
-                  padding: const EdgeInsets.all(18),
-                  decoration: cardDeco(color: C.sand, border: C.line2),
-                  child: const Center(child: Text('No classes scheduled for this day.', style: T.body)),
+                  padding: const EdgeInsets.all(20),
+                  decoration: cardDeco(color: C.sand, border: C.line2, r: 20),
+                  child: Column(children: [
+                    const Icon(Ic.cal, color: C.muted, size: 26),
+                    const SizedBox(height: 8),
+                    Text('No classes on ${data.day(showDay)}', style: T.h3),
+                    const SizedBox(height: 4),
+                    const Text('Pick another day above to see its classes.', style: T.small, textAlign: TextAlign.center),
+                  ]),
                 ),
             ],
             if (!state.demo && (total > 0 || account != null)) ...[
               const SizedBox(height: 24),
-              Material(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(18),
+              Container(
+                decoration: cardDeco(r: 20, shadow: true),
                 clipBehavior: Clip.antiAlias,
-                child: ExpansionTile(
-                  leading: const Icon(Icons.tune, color: C.navy),
-                  title: const Text('Manage timetable', style: T.h3),
-                  childrenPadding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
-                  expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    if (total > 0 || state.scheduleError != null) ...[
-                      const Btn('Upload additional classes', icon: Ic.photo, wide: true, to: '/scan'),
-                      const SizedBox(height: 8),
-                      const Btn('Replace timetable', icon: Icons.swap_horiz, kind: BK.outline, wide: true, to: '/scan?replace=1'),
-                      const Center(child: LinkBtn('Add a class by hand', to: '/manual')),
+                child: Material(
+                  color: Colors.transparent,
+                  child: ExpansionTile(
+                    leading: Container(width: 36, height: 36, decoration: BoxDecoration(color: C.blueSoft, borderRadius: BorderRadius.circular(10)),
+                      child: const Icon(Icons.tune, color: C.navy2, size: 18)),
+                    title: const Text('Manage timetable', style: T.h3),
+                    subtitle: Text(total > 0 ? 'Add, replace or enter classes' : 'Sync your account schedule', style: T.small),
+                    shape: const Border(),
+                    collapsedShape: const Border(),
+                    childrenPadding: const EdgeInsets.fromLTRB(16, 4, 16, 14),
+                    expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (total > 0 || state.scheduleError != null) ...[
+                        const Btn('Upload additional classes', icon: Ic.photo, wide: true, to: '/scan'),
+                        const SizedBox(height: 8),
+                        const Btn('Replace timetable', icon: Icons.swap_horiz, kind: BK.outline, wide: true, to: '/scan?replace=1'),
+                        const Center(child: LinkBtn('Add a class by hand', to: '/manual')),
+                      ],
+                      if (account != null && account.userId == null)
+                        TextButton(
+                          onPressed: () => signInForTimetable(context, account),
+                          child: const Text('Sign in to sync your classes'),
+                        ),
                     ],
-                    if (account != null && account.userId == null)
-                      TextButton(
-                        onPressed: () => signInForTimetable(context, account),
-                        child: const Text('Sign in to sync your classes'),
-                      ),
-                  ],
+                  ),
                 ),
               ),
             ],
             if (state.demo) const Center(child: LinkBtn('Scan a new timetable', to: '/scan')),
           ],
-        )),
-      ]))),
+        )))),
+      ]),
     );
   }
 }
@@ -730,28 +756,43 @@ class _Rail extends StatelessWidget {
         return Positioned(left: 52, right: 0, top: y(a), height: (b - a) * k - 6, child: Container(alignment: Alignment.center, decoration: BoxDecoration(color: const Color(0x1FD5C8AE), borderRadius: BorderRadius.circular(14), border: Border.all(color: C.line, width: 1.5)),
           child: Container(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2), decoration: BoxDecoration(color: C.cream, borderRadius: BorderRadius.circular(8)), child: Text('Free for ${g >= 60 ? '${g ~/ 60} h${g % 60 > 0 ? ' ${g % 60} min' : ''}' : '$g min'}', style: const TextStyle(fontFamily: T.ui, fontSize: 12.5, fontWeight: FontWeight.w700, color: C.muted))))); }),
       for (final it in items) Builder(builder: (_) { final a = mins(it.m.start), b = mins(it.m.end), isNext = it == next, past = isToday && b <= now, onNow = isToday && a <= now && b > now, mv = s.movedNote(it.x.code, it.mi);
-        return Positioned(left: 52 + lanes[it]! * (size.maxWidth - 52) / laneCount, width: (size.maxWidth - 52) / laneCount - (laneCount > 1 ? 4 : 0), top: y(a), height: ((b - a) * k - 6).clamp(28.0, double.infinity), child: Opacity(opacity: past ? .55 : 1, child: Material(borderRadius: BorderRadius.circular(16), clipBehavior: Clip.antiAlias, color: isNext ? C.goldSoft : Colors.white,
-          child: InkWell(onTap: () => context.push('/class/${enc(it.x.code)}/${it.mi}'), child: Container(padding: EdgeInsets.symmetric(horizontal: laneCount > 1 ? 6 : 12, vertical: b - a < 45 ? 2 : 10), decoration: BoxDecoration(borderRadius: BorderRadius.circular(16), border: Border.all(color: isNext ? C.gold : const Color(0x14132D6B), width: isNext ? 1.5 : 1)),
-            child: LayoutBuilder(builder: (context, constraints) {
-              final compact = constraints.maxHeight < 66 * MediaQuery.textScalerOf(context).scale(1);
-              final narrow = constraints.maxWidth < 140;
-              final code = '${it.x.code}${isNext ? ' · next' : onNow ? ' · now' : ''}';
-              final room = it.m.room.isEmpty ? 'TBA' : it.m.room;
-              return Semantics(button: true, label: '$code, ${it.x.title}, $room, ${range(it.m.start, it.m.end)}', child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                if (narrow) ...[
-                  Text(code, maxLines: 1, overflow: TextOverflow.ellipsis, style: T.h3),
-                  if (!compact) Text(room, maxLines: 1, overflow: TextOverflow.ellipsis, style: T.room(18)),
-                ] else Row(children: [Expanded(child: Text(code, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontFamily: T.ui, fontWeight: FontWeight.w700, fontSize: compact ? 13 : 15.5, color: C.ink))),
-                  const SizedBox(width: 6), ConstrainedBox(constraints: BoxConstraints(maxWidth: constraints.maxWidth * .43), child: Text(room, maxLines: 1, overflow: TextOverflow.ellipsis, textAlign: TextAlign.right, style: T.room(compact ? 16 : 22)))]),
-                if (!compact && !(narrow && constraints.maxHeight < 100)) ...[
-                  if (mv != null) Text('Moved from ${mv.from} today', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: C.warn)),
-                  const SizedBox(height: 3),
-                  Flexible(child: Text(it.x.title, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontFamily: T.ui, fontSize: 13.5, height: 1.3, color: C.body))),
-                  const SizedBox(height: 6),
-                  Text(range(it.m.start, it.m.end), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontFamily: T.ui, fontSize: 13, fontWeight: FontWeight.w700, color: isNext ? C.warn : C.blue)),
-                ],
-              ]));
-            })))))); }),
+        return Positioned(left: 52 + lanes[it]! * (size.maxWidth - 52) / laneCount, width: (size.maxWidth - 52) / laneCount - (laneCount > 1 ? 4 : 0), top: y(a), height: ((b - a) * k - 6).clamp(28.0, double.infinity), child: Opacity(opacity: past ? .55 : 1, child: MouseRegion(cursor: SystemMouseCursors.click, child: Container(
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(16),
+            boxShadow: isNext
+                ? const [BoxShadow(color: Color(0x2EF3B53A), blurRadius: 14, offset: Offset(0, 6))]
+                : const [BoxShadow(color: Color(0x0D132D6B), blurRadius: 10, offset: Offset(0, 4))],
+          ),
+          child: Material(borderRadius: BorderRadius.circular(16), clipBehavior: Clip.antiAlias, color: isNext ? C.goldSoft : onNow ? C.blueSoft : Colors.white,
+            child: InkWell(onTap: () => context.push('/class/${enc(it.x.code)}/${it.mi}'), child: Container(padding: EdgeInsets.symmetric(horizontal: laneCount > 1 ? 6 : 12, vertical: b - a < 45 ? 2 : 10), decoration: BoxDecoration(borderRadius: BorderRadius.circular(16), border: Border.all(color: isNext ? C.gold : onNow ? C.blue : const Color(0x14132D6B), width: isNext || onNow ? 1.5 : 1)),
+              child: LayoutBuilder(builder: (context, constraints) {
+                final compact = constraints.maxHeight < 66 * MediaQuery.textScalerOf(context).scale(1);
+                final narrow = constraints.maxWidth < 140;
+                final code = '${it.x.code}${isNext ? ' · next' : onNow ? ' · now' : ''}';
+                final room = it.m.room.isEmpty ? 'TBA' : it.m.room;
+                return Semantics(button: true, label: '$code, ${it.x.title}, $room, ${range(it.m.start, it.m.end)}', child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: compact ? MainAxisAlignment.center : MainAxisAlignment.start, children: [
+                  if (compact)
+                    Row(children: [
+                      if (!narrow) ...[Text(code, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontFamily: T.ui, fontWeight: FontWeight.w700, fontSize: 12.5, color: C.ink)), const SizedBox(width: 6)],
+                      Expanded(child: Text(it.x.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontFamily: T.ui, fontWeight: narrow ? FontWeight.w700 : FontWeight.w500, fontSize: 12.5, color: narrow ? C.ink : C.body))),
+                      const SizedBox(width: 6),
+                      ConstrainedBox(constraints: BoxConstraints(maxWidth: constraints.maxWidth * .38), child: Text(room, maxLines: 1, overflow: TextOverflow.ellipsis, textAlign: TextAlign.right, style: T.room(narrow ? 14 : 16))),
+                    ])
+                  else if (narrow) ...[
+                    Text(code, maxLines: 1, overflow: TextOverflow.ellipsis, style: T.h3),
+                    Text(room, maxLines: 1, overflow: TextOverflow.ellipsis, style: T.room(18)),
+                    Flexible(child: Text(it.x.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontFamily: T.ui, fontSize: 12.5, color: C.body))),
+                  ] else Row(children: [Expanded(child: Text(code, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontFamily: T.ui, fontWeight: FontWeight.w700, fontSize: 15.5, color: C.ink))),
+                    const SizedBox(width: 6), ConstrainedBox(constraints: BoxConstraints(maxWidth: constraints.maxWidth * .43), child: Text(room, maxLines: 1, overflow: TextOverflow.ellipsis, textAlign: TextAlign.right, style: T.room(22)))]),
+                  if (!compact && !narrow) ...[
+                    if (mv != null) Text('Moved from ${mv.from} today', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: C.warn)),
+                    const SizedBox(height: 3),
+                    Flexible(child: Text(it.x.title, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontFamily: T.ui, fontSize: 13.5, height: 1.3, color: C.body))),
+                    const SizedBox(height: 6),
+                    Text(range(it.m.start, it.m.end), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontFamily: T.ui, fontSize: 13, fontWeight: FontWeight.w700, color: isNext ? C.warn : C.blue)),
+                  ],
+                ]));
+              })))))))); }),
       if (isToday && now >= s0 && now <= s1) Positioned(left: 42, right: -4, top: y(now) - 1, child: Row(children: [Container(width: 10, height: 10, decoration: const BoxDecoration(color: C.gold, shape: BoxShape.circle)), Expanded(child: Container(height: 2, color: C.goldDeep)),
         Container(padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2), decoration: BoxDecoration(color: C.goldDeep, borderRadius: BorderRadius.circular(8)), child: Text(fmtMin(now), style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: Colors.white)))])),
     ])));
@@ -777,29 +818,50 @@ class ClassScreen extends StatelessWidget {
         Seg([for (final q in x.m) d.day(q.day)], selected: mi, onTap: (i) => context.replace('/class/${enc(x.code)}/$i?flash=1')), const SizedBox(height: 16),
         Row(children: [tile('TIME', Text(range(m.start, m.end), style: T.h2)), const SizedBox(width: 10), tile('ROOM', Text(m.room.isEmpty ? 'TBA' : m.room, style: T.room()))]),
         if (!s.demo) ...[
-          const SizedBox(height: 12),
-          Card(child: ListTile(
-            leading: const Icon(Icons.edit_outlined),
-            title: const Text('Edit class details'),
-            subtitle: const Text('Description and classroom code'),
-            trailing: const Icon(Ic.chev),
-            onTap: () async {
-              final edited = await showDialog<bool>(
-                context: context,
-                builder: (_) => _ClassDetailsDialog(state: s, subject: x, index: mi),
-              );
-              if (edited == true && context.mounted) context.go('/schedule');
-            },
-          )),
-          Card(child: ListTile(
-            leading: const Icon(Icons.person_outline),
-            title: Text(m.professor ?? 'Add a professor'),
-            subtitle: const Text('Professor for this subject'),
-            trailing: const Icon(Icons.edit_outlined),
-            onTap: () => showDialog<void>(
-              context: context, builder: (_) => _ProfessorDialog(state: s, subject: x, current: m.professor),
+          const SizedBox(height: 14),
+          MouseRegion(
+            cursor: SystemMouseCursors.click,
+            child: CardBox(
+              shadow: true,
+              pad: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+              onTap: () async {
+                final edited = await showDialog<bool>(
+                  context: context,
+                  builder: (_) => _ClassDetailsDialog(state: s, subject: x, index: mi),
+                );
+                if (edited == true && context.mounted) context.go('/schedule');
+              },
+              child: Row(children: [
+                Container(width: 40, height: 40, decoration: BoxDecoration(color: C.blueSoft, borderRadius: BorderRadius.circular(12)), child: const Icon(Icons.edit_outlined, color: C.navy2, size: 20)),
+                const SizedBox(width: 12),
+                const Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text('Edit class details', style: T.h3),
+                  Text('Description and classroom code', style: T.small),
+                ])),
+                const Icon(Ic.chev, color: C.navy2),
+              ]),
             ),
-          )),
+          ),
+          const SizedBox(height: 10),
+          MouseRegion(
+            cursor: SystemMouseCursors.click,
+            child: CardBox(
+              shadow: true,
+              pad: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+              onTap: () => showDialog<void>(
+                context: context, builder: (_) => _ProfessorDialog(state: s, subject: x, current: m.professor),
+              ),
+              child: Row(children: [
+                Container(width: 40, height: 40, decoration: BoxDecoration(color: C.goldSoft, borderRadius: BorderRadius.circular(12)), child: const Icon(Icons.person_outline, color: C.goldDeep, size: 20)),
+                const SizedBox(width: 12),
+                Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(m.professor ?? 'Add a professor', style: T.h3),
+                  const Text('Professor for this subject', style: T.small),
+                ])),
+                const Icon(Icons.edit_outlined, color: C.navy2, size: 18),
+              ]),
+            ),
+          ),
         ],
         if (mv != null) ...[const SizedBox(height: 16), NoteBox(rich('Today only: moved from **${mv.from}** to **${mv.to}**.', style: const TextStyle(fontFamily: T.ui, fontSize: 14, color: Color(0xFF5C3A00))), kind: NK.warn, icon: Ic.alert)],
         const SizedBox(height: 16), Text('${b?['name'] ?? 'Building not recorded'} · ${d.day(m.day)}s', style: T.body), const SizedBox(height: 16),

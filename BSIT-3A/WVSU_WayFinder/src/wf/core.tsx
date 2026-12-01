@@ -18,7 +18,8 @@ export { CAMPUS };
 
 export function processForMode(id: string, demo: boolean) {
   const process = W.processes[id];
-  return !demo && process?.sample ? undefined : process;
+  if (!process) return undefined;
+  return !demo && process.sample && id !== "activity" ? undefined : process;
 }
 
 /* ---------- data wiring (same merge as the prototype) ---------- */

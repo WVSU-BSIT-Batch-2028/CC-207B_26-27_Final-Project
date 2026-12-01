@@ -183,26 +183,305 @@ class _DialP extends CustomPainter {
   @override bool shouldRepaint(_DialP o) => o.f != f;
 }
 
-/* ---------- top bars ---------- */
+/* ---------- top bars & brand emblem ---------- */
+/// Framed WVSU WayFinder emblem badge (`assets/wf/logo.png`).
+class EmblemCrest extends StatelessWidget {
+  const EmblemCrest({super.key, this.size = 38, this.radius = 12, this.onTap});
+  final double size, radius;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final crest = Container(
+      width: size,
+      height: size,
+      padding: EdgeInsets.all(size * 0.13),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(radius),
+        border: Border.all(color: C.blueSoft, width: 1.2),
+        boxShadow: const [
+          BoxShadow(color: Color(0x18132D6B), blurRadius: 10, offset: Offset(0, 3), spreadRadius: -2),
+        ],
+      ),
+      child: Image.asset('assets/wf/logo.png', fit: BoxFit.contain, semanticLabel: 'WVSU WayFinder'),
+    );
+    if (onTap == null) return crest;
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      child: GestureDetector(onTap: onTap, child: crest),
+    );
+  }
+}
+
+/// Emblem-first WVSU WayFinder brand header mark.
+class BrandEmblem extends StatelessWidget {
+  const BrandEmblem({super.key, this.subtitle = 'WVSU · CAMPUS', this.size = 40, this.onTap});
+  final String subtitle;
+  final double size;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final content = Row(mainAxisSize: MainAxisSize.min, children: [
+      EmblemCrest(size: size, radius: size * 0.3),
+      const SizedBox(width: 10),
+      Flexible(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              subtitle,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                fontFamily: T.ui,
+                fontSize: 9.5,
+                fontWeight: FontWeight.w800,
+                letterSpacing: 1.0,
+                color: C.goldDeep,
+                height: 1.1,
+              ),
+            ),
+            const Text(
+              'WayFinder',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontFamily: T.display,
+                fontSize: 18,
+                fontWeight: FontWeight.w700,
+                letterSpacing: -0.35,
+                color: C.navy,
+                height: 1.05,
+              ),
+            ),
+          ],
+        ),
+      ),
+    ]);
+    if (onTap == null) return content;
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: onTap, child: content),
+    );
+  }
+}
+
+/// Shared tactile pill back button for sub-page headers and floating map overlays.
+class BackPill extends StatelessWidget {
+  const BackPill({super.key, required this.label, required this.onTap, this.elevated = false});
+  final String label;
+  final VoidCallback onTap;
+  final bool elevated;
+
+  @override
+  Widget build(BuildContext context) => MouseRegion(
+        cursor: SystemMouseCursors.click,
+        child: Container(
+          decoration: BoxDecoration(
+            color: elevated ? C.paper.withValues(alpha: .96) : C.cream,
+            borderRadius: BorderRadius.circular(22),
+            border: Border.all(color: C.line2, width: 1.1),
+            boxShadow: elevated
+                ? const [BoxShadow(color: Color(0x28132D6B), blurRadius: 14, offset: Offset(0, 4), spreadRadius: -2)]
+                : null,
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: Material(
+            type: MaterialType.transparency,
+            child: InkWell(
+              onTap: onTap,
+              borderRadius: BorderRadius.circular(22),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 38),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(6, 7, 13, 7),
+                  child: Row(mainAxisSize: MainAxisSize.min, children: [
+                    const Icon(Ic.back, size: 20, color: C.navy2),
+                    const SizedBox(width: 2),
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 132),
+                      child: Text(
+                        label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontFamily: T.ui,
+                          fontWeight: FontWeight.w700,
+                          fontSize: 14,
+                          color: C.navy2,
+                        ),
+                      ),
+                    ),
+                  ]),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+}
+
+/// Notification bell and profile/settings ring shared across main tab headers.
+class HeaderUtilityActions extends StatelessWidget {
+  const HeaderUtilityActions({super.key, this.onHero = false});
+  final bool onHero;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.wf, demo = s.demo, me = s.profile;
+    return Row(mainAxisSize: MainAxisSize.min, children: [
+      Stack(clipBehavior: Clip.none, children: [
+        DecoratedBox(
+          decoration: BoxDecoration(
+            color: Colors.white.withValues(alpha: onHero ? .86 : 1),
+            shape: BoxShape.circle,
+            border: Border.all(color: C.blueSoft, width: 1.1),
+            boxShadow: const [BoxShadow(color: Color(0x12132D6B), blurRadius: 8, offset: Offset(0, 3), spreadRadius: -2)],
+          ),
+          child: IconBtn(
+            Ic.bell,
+            label: 'Notifications${s.unread > 0 ? ', ${s.unread} new' : ''}',
+            onTap: () => context.push('/notifications'),
+          ),
+        ),
+        if (s.unread > 0)
+          Positioned(
+            right: 5,
+            top: 5,
+            child: Container(
+              width: 16,
+              height: 16,
+              alignment: Alignment.center,
+              decoration: const BoxDecoration(color: C.err, shape: BoxShape.circle),
+              child: Text('${s.unread}', style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w700)),
+            ),
+          ),
+      ]),
+      const SizedBox(width: 8),
+      MouseRegion(
+        cursor: SystemMouseCursors.click,
+        child: Semantics(
+          button: true,
+          label: !demo ? 'Settings' : me == null ? 'Profile' : 'Your profile, ${me.name}',
+          child: GestureDetector(
+            onTap: () => context.push(demo ? '/profile?step=3&edit=1' : '/settings'),
+            child: Container(
+              width: 40,
+              height: 40,
+              alignment: Alignment.center,
+              decoration: const BoxDecoration(
+                color: C.navy,
+                shape: BoxShape.circle,
+                boxShadow: [
+                  BoxShadow(color: Colors.white, spreadRadius: 2.5),
+                  BoxShadow(color: C.gold, spreadRadius: 4),
+                  BoxShadow(color: Color(0x1F132D6B), blurRadius: 8, offset: Offset(0, 3)),
+                ],
+              ),
+              child: me == null
+                  ? Icon(demo ? Ic.user : Icons.settings_outlined, color: Colors.white, size: 19)
+                  : Text(me.initials, style: const TextStyle(fontFamily: T.ui, fontWeight: FontWeight.w700, fontSize: 14, color: Colors.white)),
+            ),
+          ),
+        ),
+      ),
+    ]);
+  }
+}
+
 class TopBar extends StatelessWidget {
   const TopBar({super.key, required this.title, this.backLabel = 'Back', this.back, this.onBack, this.right});
   final String title, backLabel; final String? back; final VoidCallback? onBack; final Widget? right;
+
   @override
-  Widget build(BuildContext context) => SizedBox(height: 60, child: Row(children: [
-        const SizedBox(width: 6),
-        TextButton(onPressed: onBack ?? () => goBack(context, back ?? '/home'), style: TextButton.styleFrom(foregroundColor: C.navy2, minimumSize: const Size(44, 44), padding: const EdgeInsets.fromLTRB(4, 0, 10, 0)),
-            child: Row(children: [const Icon(Ic.back, size: 26), Text(backLabel, style: const TextStyle(fontFamily: T.ui, fontWeight: FontWeight.w700, fontSize: 16))])),
-        Expanded(child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontFamily: T.display, fontWeight: FontWeight.w600, fontSize: 19, color: C.ink))),
-        if (right != null) right!, const SizedBox(width: 8),
-      ]));
+  Widget build(BuildContext context) {
+    final signed = context.wf.signed;
+    return Container(
+      decoration: const BoxDecoration(
+        color: C.paper,
+        border: Border(bottom: BorderSide(color: C.line)),
+        boxShadow: [BoxShadow(color: Color(0x0D132D6B), blurRadius: 12, offset: Offset(0, 3), spreadRadius: -4)],
+      ),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 680),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 62),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+              child: Row(children: [
+                BackPill(label: backLabel, onTap: onBack ?? () => goBack(context, back ?? '/home')),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontFamily: T.display,
+                      fontWeight: FontWeight.w700,
+                      fontSize: 18.5,
+                      letterSpacing: -0.25,
+                      color: C.navy,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                right ?? EmblemCrest(size: 34, radius: 10, onTap: signed ? () => context.go('/home') : null),
+              ]),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 void goBack(BuildContext context, String fallback) { if (context.canPop()) { context.pop(); } else { context.go(fallback); } }
+
 class LockupBar extends StatelessWidget {
-  const LockupBar({super.key, this.right});
+  const LockupBar({super.key, this.right, this.subtitle = 'WVSU · CAMPUS'});
   final Widget? right;
+  final String subtitle;
+
   @override
-  Widget build(BuildContext context) => SizedBox(height: 60, child: Padding(padding: const EdgeInsets.symmetric(horizontal: 20), child: Row(children: [
-        Image.asset('assets/wf/logo-lockup.png', height: 42, semanticLabel: 'WVSU WayFinder'), const Spacer(), if (right != null) right!])));
+  Widget build(BuildContext context) {
+    final signed = context.wf.signed;
+    return Container(
+      decoration: const BoxDecoration(
+        color: C.paper,
+        border: Border(bottom: BorderSide(color: C.line)),
+        boxShadow: [BoxShadow(color: Color(0x0D132D6B), blurRadius: 12, offset: Offset(0, 3), spreadRadius: -4)],
+      ),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 680),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 64),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+              child: Row(children: [
+                Expanded(
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: BrandEmblem(
+                      subtitle: subtitle,
+                      size: 38,
+                      onTap: signed ? () => context.go('/home') : null,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                if (right != null) right! else if (signed) const HeaderUtilityActions(),
+              ]),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 /* ---------- screen scaffold: content, the four tabs, Ask, the toast ---------- */

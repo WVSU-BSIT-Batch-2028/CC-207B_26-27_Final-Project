@@ -537,7 +537,8 @@ class WFState extends ChangeNotifier {
   int get currentMinutes => demo ? now : campusScheduleClock().minutes;
   Map? processFor(String? id) {
     final process = data.processes[id] as Map?;
-    return !demo && process?['sample'] == true ? null : process;
+    if (process == null) return null;
+    return !demo && process['sample'] == true && id != 'activity' ? null : process;
   }
   bool signed = false, firstTime = false, notified = false, introPlayed = false, orgOpen = false;
   List<Subject>? saved, draft;

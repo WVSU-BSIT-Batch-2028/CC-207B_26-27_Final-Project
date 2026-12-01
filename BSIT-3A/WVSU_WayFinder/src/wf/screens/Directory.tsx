@@ -47,19 +47,20 @@ function ProcCard({ id, pr }: { id: string; pr: any }) {
 }
 const officeMatch = (o: any, q: string) => !q || [o.name, W.places[o.place].name, ...(W.places[o.place].aka || []), ...(o.keywords || [])].join(" ").toLowerCase().includes(q);
 const processTab = "/directory?tab=processes";
-function LiveProcessList({ query }: { query: string }) {
+function LiveProcessList({ query, hasLocalResults = false }: { query: string; hasLocalResults?: boolean }) {
   const { services: { processes } } = useWF();
   const list = useAsync(query, () => processes!.search(query), !!processes);
   if (!processes) return <p className="small">Connect to Live Mode to browse verified processes.</p>;
   if (list.state === "loading") return <p role="status">Loading process guides…</p>;
   if (list.state === "error") return <LoadError what="process guides" onRetry={list.reload} />;
   const guides = list.result.data.filter(guide => !guide.isDemo && isCampusId(guide.id));
-  return guides.length ? <div className="stack gap-12">{guides.map((guide) =>
+  if (!guides.length) return hasLocalResults ? null : <p className="small">No verified process guides found.</p>;
+  return <div className="stack gap-12">{guides.map((guide) =>
     <Link key={guide.id} className="proc-card" to={`/directory/process/${enc(guide.id)}?verified=1`}>
       <span className="proc-ic"><I n="list" /></span>
       <span className="grow"><span className="h3">{guide.name}</span><span className="small">{guide.steps.length} steps</span></span>
       <I n="chev" cls="ico chev" />
-    </Link>)}</div> : <p className="small">No verified process guides found.</p>;
+    </Link>)}</div>;
 }
 
 export function DirectoryProcess() {
@@ -127,7 +128,7 @@ export function Directory() {
   if (tab === "rooms") content = <RoomsTab rooms={BUNDLED_ROOMS} q={raw.trim()} none={() => noResults("room")} />;
   if (tab === "processes") { const list = processes.filter(([, pr]) => !q || [pr.title, ...pr.keywords].join(" ").toLowerCase().includes(q));
     content = demo ? <div className="stack gap-12">{list.length ? list.map(([id, pr]) => <ProcCard key={id} id={id} pr={pr} />) : noResults("process")}</div>
-      : <LiveProcessList key={q} query={q} />; }
+      : <div className="stack gap-12">{list.map(([id, pr]) => <ProcCard key={id} id={id} pr={pr} />)}<LiveProcessList key={q} query={q} hasLocalResults={list.length > 0} /></div>; }
   if (tab === "buildings") {
     const rows = (Object.entries(W.places) as [string, any][]).filter(([, pl]) => !q || [pl.name, ...(pl.aka || [])].join(" ").toLowerCase().includes(q));
     rows.sort((a, b) => (+!!b[1].photo - +!!a[1].photo) || (+((b[1].blueprints || []).length > 0) - +((a[1].blueprints || []).length > 0)) || a[1].name.localeCompare(b[1].name));

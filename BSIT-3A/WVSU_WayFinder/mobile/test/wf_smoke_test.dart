@@ -147,7 +147,7 @@ void main() {
     ('/profile', 'Go to sign-in'),
     ('/lock', 'Class reminders are not available yet.'),
     ('/class/CIT%20213/1', 'This class meeting is not in your saved schedule.'),
-    ('/directory/process/activity', 'This process guide is unavailable.'),
+    ('/directory/process/unknown-process', 'This process guide is unavailable.'),
   ]) {
     testWidgets('Live shows an unavailable state for $path', (t) async {
       await open(t, path, mode: AppMode.live);
@@ -155,6 +155,19 @@ void main() {
       expect(find.text('Demo Mode'), findsNothing);
     });
   }
+
+  testWidgets('Live shows the Activity Design process guide and stops map', (t) async {
+    await open(t, '/directory/process/activity', mode: AppMode.live);
+    expect(find.text('Get an Activity Design approved'), findsOneWidget);
+    expect(find.text('Buildings to walk to'), findsOneWidget);
+    expect(find.text('Show all stops on map'), findsOneWidget);
+    await t.tap(find.text('Show all stops on map'));
+    await t.pumpAndSettle();
+    expect(find.text('Back to activity design steps'), findsOneWidget);
+    expect(find.text('Buildings to walk to'), findsOneWidget);
+    expect(t.takeException(), isNull);
+    await t.pumpWidget(const SizedBox());
+  });
 
   testWidgets('Live Home can retry a stalled timetable fetch', (t) async {
     final data = await t.runAsync(WFData.load);
@@ -205,9 +218,20 @@ void main() {
     expect(state.weekDay, tomorrow);
     expect(find.text('Upload additional classes'), findsNothing);
     final manage = find.text('Manage timetable');
+    final verticalScroll = find
+        .byWidgetPredicate(
+          (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
+        )
+        .last;
+    await t.scrollUntilVisible(manage, 240, scrollable: verticalScroll);
     await t.ensureVisible(manage);
     await t.tap(manage);
     await t.pumpAndSettle();
+    await t.scrollUntilVisible(
+      find.text('Replace timetable'),
+      120,
+      scrollable: verticalScroll,
+    );
     expect(find.text('Upload additional classes'), findsOneWidget);
     expect(find.text('Replace timetable'), findsOneWidget);
     expect(find.text('Sign out'), findsNothing);
@@ -496,6 +520,36 @@ void main() {
     expect(t.takeException(), isNull);
     expect(find.text('CIT 251 in 15 min'), findsOneWidget);
     await t.pumpWidget(const SizedBox()); await t.pump(const Duration(seconds: 13));
+  });
+
+  testWidgets('animated splash, intro slides (including timetable scanner), and login render cleanly', (t) async {
+    await open(t, '/welcome', mode: AppMode.live);
+    await t.binding.setSurfaceSize(const Size(500, 900));
+    addTearDown(() => t.binding.setSurfaceSize(null));
+    await t.pump();
+    expect(t.getSize(find.byType(Scaffold)), const Size(500, 900));
+    expect(
+      t.getSize(find.byWidgetPredicate(
+        (w) => w is Container && w.decoration is BoxDecoration && (w.decoration as BoxDecoration).gradient != null,
+      ).first),
+      const Size(500, 900),
+    );
+    expect(find.text('WEST VISAYAS STATE UNIVERSITY'), findsOneWidget);
+    await t.pump(const Duration(seconds: 3));
+    await t.pumpAndSettle();
+    expect(find.text('Your next class, at a glance.'), findsOneWidget);
+    await t.tap(find.bySemanticsLabel('Next'));
+    await t.pumpAndSettle();
+    expect(find.text('Walk there, turn by turn.'), findsOneWidget);
+    await t.tap(find.bySemanticsLabel('Next'));
+    await t.pumpAndSettle();
+    expect(find.text('Scan your timetable once.'), findsOneWidget);
+    expect(find.text('7 of 7 subjects read'), findsOneWidget);
+    await t.tap(find.text('Get started'));
+    await t.pumpAndSettle();
+    expect(find.text('Find your next class.'), findsOneWidget);
+    expect(t.takeException(), isNull);
+    await t.pumpWidget(const SizedBox());
   });
 }
 

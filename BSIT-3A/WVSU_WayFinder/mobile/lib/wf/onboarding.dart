@@ -9,38 +9,183 @@ import 'core.dart';
 import 'ui.dart';
 
 const _navyBg = RadialGradient(center: Alignment(0, -.16), radius: .9, colors: [Color(0xFF1E4497), C.navy, C.night], stops: [0, .48, 1]);
+const _easeOut = Cubic(.22, 1, .36, 1);
+
 Widget lockup({double emblem = 82, double wm = 70}) => Row(mainAxisSize: MainAxisSize.min, children: [
       Image.asset('assets/wf/emblem-white-flat.png', height: emblem),
       Container(width: 1.5, height: emblem * .78, margin: const EdgeInsets.symmetric(horizontal: 16), decoration: const BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Colors.transparent, Color(0x8CFFFFFF), Colors.transparent]))),
       Image.asset('assets/wf/logo-lockup-white.png', height: wm, semanticLabel: 'WVSU WayFinder'),
     ]);
 
+double _seg(double v, double a, double b, [Curve curve = _easeOut]) =>
+    curve.transform(((v - a) / (b - a)).clamp(0.0, 1.0));
+
 /* ---------- 00A splash ---------- */
 class SplashScreen extends StatefulWidget { const SplashScreen({super.key, this.signing = false}); final bool signing; @override State<SplashScreen> createState() => _SplashState(); }
-class _SplashState extends State<SplashScreen> {
+class _SplashState extends State<SplashScreen> with SingleTickerProviderStateMixin {
   Timer? t;
+  late final AnimationController ac;
+  bool _started = false;
+
   @override
   void initState() {
     super.initState();
+    ac = AnimationController(vsync: this, duration: const Duration(milliseconds: 2400));
     if (widget.signing) {
       t = Timer(const Duration(milliseconds: 1100), () { final s = context.wfr; s.update(() { s.signed = true; if (!s.firstTime) s.saved ??= s.copySchedule(); s.toast = 'Signed in as **${s.data.wf['student']['email']}**'; }); context.go(s.profile != null ? '/home' : '/profile'); });
     } else {
       t = Timer(const Duration(milliseconds: 2300), () { if (mounted) context.go('/intro'); });
     }
   }
-  @override void dispose() { t?.cancel(); super.dispose(); }
+
   @override
-  Widget build(BuildContext context) => Scaffold(body: GestureDetector(onTap: widget.signing ? null : () => context.go('/intro'),
-      child: Container(decoration: const BoxDecoration(gradient: _navyBg), child: Stack(alignment: Alignment.center, children: [
-        TweenAnimationBuilder<double>(tween: Tween(begin: 0, end: 1), duration: const Duration(milliseconds: 900), curve: Curves.easeOutQuart,
-            builder: (_, v, child) => Opacity(opacity: v, child: Transform.scale(scale: .72 + .28 * v, child: child)), child: FittedBox(child: lockup())),
-        if (widget.signing) Positioned(top: MediaQuery.of(context).size.height * .62, child: const Column(children: [
-          SizedBox(width: 30, height: 30, child: CircularProgressIndicator(color: C.gold, strokeWidth: 3)), SizedBox(height: 14),
-          Text('Signing you in', style: TextStyle(fontFamily: T.display, fontWeight: FontWeight.w700, fontSize: 20, color: Colors.white)),
-          Text('Checking your WVSU account…', style: TextStyle(fontFamily: T.ui, fontSize: 14, color: Color(0xB3FFFFFF))),
-        ]))
-        else const Positioned(bottom: 44, child: Text('WEST VISAYAS STATE UNIVERSITY', style: TextStyle(fontFamily: T.ui, fontSize: 12, fontWeight: FontWeight.w700, letterSpacing: 1.9, color: Color(0x9EFFFFFF)))),
-      ]))));
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_started) return;
+    _started = true;
+    if (MediaQuery.disableAnimationsOf(context)) {
+      ac.value = 1;
+    } else {
+      ac.forward();
+    }
+  }
+
+  @override void dispose() { t?.cancel(); ac.dispose(); super.dispose(); }
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        backgroundColor: C.night,
+        body: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: widget.signing ? null : () => context.go('/intro'),
+          child: SizedBox.expand(
+            child: Container(
+              width: double.infinity,
+              height: double.infinity,
+              decoration: const BoxDecoration(gradient: _navyBg),
+              child: SafeArea(
+                child: AnimatedBuilder(
+                  animation: ac,
+                  builder: (_, __) {
+                    final v = ac.value;
+                    final glowScale = .6 + .4 * _seg(v, 0, 1, Curves.easeInOut);
+                    final glowOpacity = v < .6 ? _seg(v, 0, .6, Curves.easeOut) : 1 - .18 * _seg(v, .6, 1, Curves.easeInOut);
+                    final emb = _seg(v, .04, .42, Curves.easeOutQuart);
+                    final rule = _seg(v, .27, .48);
+                    final wm = _seg(v, .33, .67, Curves.easeOutQuart);
+                    final uni = _seg(v, .50, .75);
+                    return Stack(fit: StackFit.expand, alignment: Alignment.center, children: [
+                      Center(
+                        child: Transform.translate(
+                          offset: const Offset(0, -48),
+                          child: Opacity(
+                            opacity: glowOpacity.clamp(0.0, 1.0),
+                            child: Transform.scale(
+                              scale: glowScale,
+                              child: Container(
+                                width: 420,
+                                height: 420,
+                                decoration: const BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  gradient: RadialGradient(colors: [Color(0x593F8FD2), Colors.transparent], stops: [0, .62]),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                      Center(
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 28),
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Row(mainAxisSize: MainAxisSize.min, children: [
+                              Opacity(
+                                opacity: emb,
+                                child: Transform.rotate(
+                                  angle: (-8 * math.pi / 180) * (1 - emb),
+                                  child: Transform.scale(
+                                    scale: .72 + .28 * emb,
+                                    child: Image.asset('assets/wf/emblem-white-flat.png', height: 82),
+                                  ),
+                                ),
+                              ),
+                              Transform.scale(
+                                scaleY: rule,
+                                child: Container(
+                                  width: 1.5,
+                                  height: 64,
+                                  margin: const EdgeInsets.symmetric(horizontal: 16),
+                                  decoration: const BoxDecoration(
+                                    gradient: LinearGradient(
+                                      begin: Alignment.topCenter,
+                                      end: Alignment.bottomCenter,
+                                      colors: [Colors.transparent, Color(0x8CFFFFFF), Colors.transparent],
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              Opacity(
+                                opacity: wm,
+                                child: Transform.translate(
+                                  offset: Offset(-14 * (1 - wm), 0),
+                                  child: ClipRect(
+                                    child: Align(
+                                      alignment: Alignment.centerLeft,
+                                      widthFactor: math.max(.001, wm),
+                                      child: Image.asset('assets/wf/logo-lockup-white.png', height: 70, semanticLabel: 'WVSU WayFinder'),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ]),
+                          ),
+                        ),
+                      ),
+                      if (widget.signing)
+                        Positioned(
+                          left: 24,
+                          right: 24,
+                          bottom: 56,
+                          child: const Column(mainAxisSize: MainAxisSize.min, children: [
+                            SizedBox(width: 30, height: 30, child: CircularProgressIndicator(color: C.gold, strokeWidth: 3)),
+                            SizedBox(height: 14),
+                            Text('Signing you in', style: TextStyle(fontFamily: T.display, fontWeight: FontWeight.w700, fontSize: 20, color: Colors.white)),
+                            Text('Checking your WVSU account…', style: TextStyle(fontFamily: T.ui, fontSize: 14, color: Color(0xB3FFFFFF))),
+                          ]),
+                        )
+                      else
+                        Positioned(
+                          left: 24,
+                          right: 24,
+                          bottom: 32,
+                          child: Center(
+                            child: Opacity(
+                              opacity: uni,
+                              child: Transform.translate(
+                                offset: Offset(0, 10 * (1 - uni)),
+                                child: const Text(
+                                  'WEST VISAYAS STATE UNIVERSITY',
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(
+                                    fontFamily: T.ui,
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w700,
+                                    letterSpacing: 1.9,
+                                    color: Color(0x9EFFFFFF),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                    ]);
+                  },
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
 }
 
 /* ---------- 00B–00D intro ---------- */
@@ -52,56 +197,265 @@ class _IntroState extends State<IntroScreen> {
     ('Walk there, turn by turn.', 'Preview the path across campus before you set off.'),
     ('Scan your timetable once.', 'WayFinder reads your WVSU schedule. You check every class before it’s saved.'),
   ];
+  @override void dispose() { pc.dispose(); super.dispose(); }
   @override
-  Widget build(BuildContext context) => Scaffold(backgroundColor: C.cream, body: SafeArea(child: Column(children: [
-        SizedBox(height: 60, child: Padding(padding: const EdgeInsets.only(left: 22, right: 12), child: Row(children: [
-          Text('${i + 1} of 3', style: const TextStyle(fontFamily: T.ui, fontSize: 13, fontWeight: FontWeight.w700, color: C.muted)), const Spacer(),
-          TextButton(onPressed: () => context.go('/login'), child: const Text('Skip', style: TextStyle(fontFamily: T.ui, fontWeight: FontWeight.w700, fontSize: 15.5, color: C.navy2)))]))),
-        Expanded(child: PageView(controller: pc, onPageChanged: (k) => setState(() => i = k), children: [
-          for (var k = 0; k < 3; k++) Padding(padding: const EdgeInsets.symmetric(horizontal: 24), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Expanded(child: Center(child: Stack(alignment: Alignment.center, children: [
-              Container(width: 300, height: 300, decoration: const BoxDecoration(shape: BoxShape.circle, gradient: RadialGradient(colors: [Color(0x38F3B53A), Color(0x1A3F8FD2), Colors.transparent], stops: [0, .55, .7]))),
-              _IntroArt(k, on: k == i)]))),
-            Text(slides[k].$1, style: const TextStyle(fontFamily: T.display, fontWeight: FontWeight.w700, fontSize: 32, height: 1.06, letterSpacing: -.6, color: C.navy)),
-            const SizedBox(height: 10), Text(slides[k].$2, style: T.body), const SizedBox(height: 4),
-          ]))])),
-        Padding(padding: const EdgeInsets.fromLTRB(24, 18, 24, 26), child: Row(children: [
-          for (var k = 0; k < 3; k++) GestureDetector(onTap: () => pc.animateToPage(k, duration: const Duration(milliseconds: 350), curve: Curves.easeOutCubic),
-              child: AnimatedContainer(duration: const Duration(milliseconds: 350), width: k == i ? 26 : 8, height: 8, margin: const EdgeInsets.only(right: 6), decoration: BoxDecoration(color: k == i ? C.gold : C.line2, borderRadius: BorderRadius.circular(4)))),
-          const Spacer(),
-          Semantics(button: true, label: i == 2 ? 'Get started' : 'Next', child: GestureDetector(onTap: () => i == 2 ? context.go('/login') : pc.nextPage(duration: const Duration(milliseconds: 350), curve: Curves.easeOutCubic),
-            child: AnimatedContainer(duration: const Duration(milliseconds: 400), curve: Curves.easeOutQuart, height: 56, padding: EdgeInsets.symmetric(horizontal: i == 2 ? 24 : 16),
-              decoration: BoxDecoration(color: C.navy2, borderRadius: BorderRadius.circular(28), boxShadow: const [BoxShadow(color: Color(0x8C132D6B), blurRadius: 22, offset: Offset(0, 10), spreadRadius: -8)]),
-              child: Row(mainAxisSize: MainAxisSize.min, children: [if (i == 2) ...[const Text('Get started', style: TextStyle(fontFamily: T.ui, fontWeight: FontWeight.w700, fontSize: 16.5, color: Colors.white)), const SizedBox(width: 10)], const Icon(Ic.arrow, color: Colors.white)])))),
-        ])),
-      ])));
+  Widget build(BuildContext context) => Scaffold(
+        backgroundColor: C.cream,
+        body: SafeArea(
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 560),
+              child: Column(children: [
+                SizedBox(
+                  height: 60,
+                  child: Padding(
+                    padding: const EdgeInsets.only(left: 22, right: 12),
+                    child: Row(children: [
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                        decoration: BoxDecoration(
+                          color: C.goldSoft,
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: C.goldLine),
+                        ),
+                        child: Text(
+                          '${i + 1} of 3',
+                          style: const TextStyle(fontFamily: T.ui, fontSize: 12.5, fontWeight: FontWeight.w800, color: C.navy),
+                        ),
+                      ),
+                      const Spacer(),
+                      TextButton(
+                        onPressed: () => context.go('/login'),
+                        child: const Text('Skip', style: TextStyle(fontFamily: T.ui, fontWeight: FontWeight.w700, fontSize: 15.5, color: C.navy2)),
+                      ),
+                    ]),
+                  ),
+                ),
+                Expanded(
+                  child: PageView(
+                    controller: pc,
+                    onPageChanged: (k) => setState(() => i = k),
+                    children: [
+                      for (var k = 0; k < 3; k++)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 24),
+                          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                            Expanded(
+                              child: Center(
+                                child: FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(vertical: 6),
+                                    child: Stack(alignment: Alignment.center, children: [
+                                      Container(
+                                        width: 300,
+                                        height: 300,
+                                        decoration: const BoxDecoration(
+                                          shape: BoxShape.circle,
+                                          gradient: RadialGradient(colors: [Color(0x38F3B53A), Color(0x1A3F8FD2), Colors.transparent], stops: [0, .55, .7]),
+                                        ),
+                                      ),
+                                      _IntroArt(k, on: k == i),
+                                    ]),
+                                  ),
+                                ),
+                              ),
+                            ),
+                            _IntroCopy(title: slides[k].$1, body: slides[k].$2, on: k == i),
+                          ]),
+                        ),
+                    ],
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(24, 18, 24, 26),
+                  child: Row(children: [
+                    for (var k = 0; k < 3; k++)
+                      GestureDetector(
+                        onTap: () => pc.animateToPage(k, duration: const Duration(milliseconds: 350), curve: Curves.easeOutCubic),
+                        child: AnimatedContainer(
+                          duration: const Duration(milliseconds: 350),
+                          width: k == i ? 26 : 8,
+                          height: 8,
+                          margin: const EdgeInsets.only(right: 6),
+                          decoration: BoxDecoration(color: k == i ? C.gold : C.line2, borderRadius: BorderRadius.circular(4)),
+                        ),
+                      ),
+                    const Spacer(),
+                    Semantics(
+                      button: true,
+                      label: i == 2 ? 'Get started' : 'Next',
+                      child: GestureDetector(
+                        onTap: () => i == 2 ? context.go('/login') : pc.nextPage(duration: const Duration(milliseconds: 350), curve: Curves.easeOutCubic),
+                        child: AnimatedContainer(
+                          duration: const Duration(milliseconds: 400),
+                          curve: Curves.easeOutQuart,
+                          height: 56,
+                          padding: EdgeInsets.symmetric(horizontal: i == 2 ? 24 : 16),
+                          decoration: BoxDecoration(
+                            color: C.navy2,
+                            borderRadius: BorderRadius.circular(28),
+                            boxShadow: const [BoxShadow(color: Color(0x8C132D6B), blurRadius: 22, offset: Offset(0, 10), spreadRadius: -8)],
+                          ),
+                          child: Row(mainAxisSize: MainAxisSize.min, children: [
+                            if (i == 2) ...[
+                              const Text('Get started', style: TextStyle(fontFamily: T.ui, fontWeight: FontWeight.w700, fontSize: 16.5, color: Colors.white)),
+                              const SizedBox(width: 10),
+                            ],
+                            const Icon(Ic.arrow, color: Colors.white),
+                          ]),
+                        ),
+                      ),
+                    ),
+                  ]),
+                ),
+              ]),
+            ),
+          ),
+        ),
+      );
 }
-class _IntroArt extends StatelessWidget {
-  const _IntroArt(this.k, {required this.on}); final int k; final bool on;
+
+class _IntroCopy extends StatelessWidget {
+  const _IntroCopy({required this.title, required this.body, required this.on});
+  final String title, body;
+  final bool on;
   @override
   Widget build(BuildContext context) {
-    if (k == 0) {
-      return SizedBox(width: 300, child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Container(padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8), decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14), boxShadow: const [BoxShadow(color: Color(0x59132D6B), blurRadius: 24, offset: Offset(0, 10), spreadRadius: -10)]),
-            child: const Row(mainAxisSize: MainAxisSize.min, children: [Needle(size: 14), SizedBox(width: 6), Text('Starts in 20 min', style: TextStyle(fontFamily: T.ui, fontWeight: FontWeight.w700, fontSize: 13.5, color: C.navy))])),
-        const SizedBox(height: 10),
-        Container(padding: const EdgeInsets.all(14), decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(22), boxShadow: const [BoxShadow(color: Color(0x66132D6B), blurRadius: 44, offset: Offset(0, 22), spreadRadius: -18)]),
-            child: const Row(children: [Dial(value: 20, frac: .67, unit: 'min', size: 92), SizedBox(width: 14), Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text('CIT 213', style: TextStyle(fontFamily: T.display, fontWeight: FontWeight.w700, fontSize: 24, color: C.navy)), Text('Wed · 7:00–10:00 AM', style: T.small)])])),
-        const SizedBox(height: 10),
-        Align(alignment: Alignment.centerRight, child: Container(padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10), decoration: BoxDecoration(color: C.goldSoft, borderRadius: BorderRadius.circular(16), border: Border.all(color: C.goldLine)),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [const Text('ROOM', style: T.label), Text('ICT 306', style: T.room(30))]))),
+    final reduced = MediaQuery.disableAnimationsOf(context);
+    return TweenAnimationBuilder<double>(
+      key: ValueKey('$title-$on'),
+      tween: Tween(begin: on && !reduced ? 0 : 1, end: 1),
+      duration: const Duration(milliseconds: 550),
+      builder: (_, v, __) {
+        final t = _seg(v, .05, .82);
+        final b = _seg(v, .22, 1.0);
+        return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Opacity(opacity: t, child: Transform.translate(offset: Offset(0, 10 * (1 - t)), child: Text(title, style: const TextStyle(fontFamily: T.display, fontWeight: FontWeight.w700, fontSize: 32, height: 1.06, letterSpacing: -.6, color: C.navy)))),
+          const SizedBox(height: 10),
+          Opacity(opacity: b, child: Transform.translate(offset: Offset(0, 10 * (1 - b)), child: Text(body, style: T.body))),
+          const SizedBox(height: 4),
+        ]);
+      },
+    );
+  }
+}
+
+class _IntroArt extends StatefulWidget {
+  const _IntroArt(this.k, {required this.on}); final int k; final bool on;
+  @override State<_IntroArt> createState() => _IntroArtState();
+}
+
+class _IntroArtState extends State<_IntroArt> with SingleTickerProviderStateMixin {
+  late final AnimationController ac;
+  bool _synced = false;
+
+  Duration get _dur => switch (widget.k) {
+        0 => const Duration(milliseconds: 1550),
+        1 => const Duration(milliseconds: 2850),
+        _ => const Duration(milliseconds: 3050),
+      };
+
+  @override
+  void initState() {
+    super.initState();
+    ac = AnimationController(vsync: this, duration: _dur);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!_synced) {
+      _synced = true;
+      _sync(reset: false);
+    }
+  }
+
+  @override
+  void didUpdateWidget(_IntroArt old) {
+    super.didUpdateWidget(old);
+    if (old.on != widget.on) _sync(reset: true);
+  }
+
+  void _sync({required bool reset}) {
+    if (MediaQuery.disableAnimationsOf(context)) {
+      ac.value = 1;
+      return;
+    }
+    if (widget.on) {
+      if (reset) { ac.forward(from: 0); } else { ac.forward(); }
+    } else {
+      ac.value = 1;
+    }
+  }
+
+  @override void dispose() { ac.dispose(); super.dispose(); }
+
+  Widget _pop(double p, Widget child) => Opacity(
+    opacity: p,
+    child: Transform.translate(offset: Offset(0, 14 * (1 - p)), child: Transform.scale(scale: .96 + .04 * p, child: child)),
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    if (widget.k == 0) {
+      return AnimatedBuilder(animation: ac, builder: (_, __) {
+        final v = ac.value;
+        final card = _seg(v, .06, .45);
+        final arc = _seg(v, .22, .98);
+        final chip = _seg(v, .29, .61);
+        final room = _seg(v, .39, .72);
+        return SizedBox(width: 300, child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          _pop(chip, Container(padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8), decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14), boxShadow: const [BoxShadow(color: Color(0x59132D6B), blurRadius: 24, offset: Offset(0, 10), spreadRadius: -10)]),
+              child: const Row(mainAxisSize: MainAxisSize.min, children: [Needle(size: 14), SizedBox(width: 6), Text('Starts in 20 min', style: TextStyle(fontFamily: T.ui, fontWeight: FontWeight.w700, fontSize: 13.5, color: C.navy))]))),
+          const SizedBox(height: 10),
+          _pop(card, Container(padding: const EdgeInsets.all(14), decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(22), boxShadow: const [BoxShadow(color: Color(0x66132D6B), blurRadius: 44, offset: Offset(0, 22), spreadRadius: -18)]),
+              child: Row(children: [Dial(value: 20, frac: (.67 * arc).clamp(.01, .67), unit: 'min', size: 92), const SizedBox(width: 14), const Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text('CIT 213', style: TextStyle(fontFamily: T.display, fontWeight: FontWeight.w700, fontSize: 24, color: C.navy)), Text('Wed · 7:00–10:00 AM', style: T.small)])]))),
+          const SizedBox(height: 10),
+          Align(alignment: Alignment.centerRight, child: _pop(room, Container(padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10), decoration: BoxDecoration(color: C.goldSoft, borderRadius: BorderRadius.circular(16), border: Border.all(color: C.goldLine)),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [const Text('ROOM', style: T.label), Text('ICT 306', style: T.room(30))])))),
+        ]));
+      });
+    }
+    if (widget.k == 1) {
+      return AnimatedBuilder(animation: ac, builder: (_, __) {
+        final v = ac.value;
+        final pop = _seg(v, .02, .23);
+        final prog = _seg(v, .09, 1.0, Curves.easeInOut);
+        return _pop(pop, Container(width: 320, height: 278, decoration: BoxDecoration(borderRadius: BorderRadius.circular(26), boxShadow: const [BoxShadow(color: Color(0x59132D6B), blurRadius: 44, offset: Offset(0, 22), spreadRadius: -18)]), clipBehavior: Clip.antiAlias,
+            child: MiniRoute(progress: math.max(.01, prog), head: true)));
+      });
+    }
+    final rows = [for (final s in context.d.schedule) (s['row'] as num).toDouble()];
+    return AnimatedBuilder(animation: ac, builder: (_, __) {
+      final v = ac.value;
+      final photo = _seg(v, .02, .21);
+      final scan = _seg(v, .13, .85, Curves.easeInOut);
+      final lineOpacity = (v < .13 || v > .85) ? 0.0 : (v > .79 ? (1 - (v - .79) / .06).clamp(0.0, 1.0) : 1.0);
+      final count = _seg(v, .83, 1.0, Curves.easeOutBack);
+      const photoH = 254.0;
+      return SizedBox(width: 300, child: Column(mainAxisSize: MainAxisSize.min, children: [
+        _pop(photo, Container(height: photoH, width: 300, decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(22), boxShadow: const [BoxShadow(color: Color(0x59132D6B), blurRadius: 44, offset: Offset(0, 22), spreadRadius: -18)]), clipBehavior: Clip.antiAlias,
+            child: Stack(children: [
+              Positioned.fill(child: Image.asset('assets/wf/schedule.png', fit: BoxFit.cover, alignment: Alignment.topCenter)),
+              for (var idx = 0; idx < rows.length; idx++) Builder(builder: (_) {
+                final frac = rows[idx] / 245.0;
+                final start = .13 + (.62 + idx * .05) * .72;
+                final hit = _seg(v, start, start + .10, Curves.easeOut);
+                return Positioned(left: 5, right: 5, top: photoH * frac - 6, height: 14,
+                  child: Opacity(opacity: hit, child: Transform.scale(scaleX: .6 + .4 * hit,
+                    child: Container(decoration: BoxDecoration(color: const Color(0x38F3B53A), borderRadius: BorderRadius.circular(4), border: Border.all(color: C.goldLine, width: 1.5))))));
+              }),
+              if (lineOpacity > 0) Positioned(left: 0, right: 0, top: (photoH - 3) * scan,
+                child: Opacity(opacity: lineOpacity, child: Column(mainAxisSize: MainAxisSize.min, children: [
+                  Transform.translate(offset: const Offset(0, 3), child: Container(height: 44, decoration: const BoxDecoration(gradient: LinearGradient(begin: Alignment.bottomCenter, end: Alignment.topCenter, colors: [Color(0x402E6FB8), Colors.transparent])))),
+                  Container(height: 3, decoration: const BoxDecoration(color: C.gold, boxShadow: [BoxShadow(color: Color(0xB3FFFFFF), spreadRadius: 1), BoxShadow(color: Color(0x99F3B53A), blurRadius: 16, offset: Offset(0, 6))])),
+                ]))),
+            ]))),
+        Transform.translate(offset: const Offset(0, -18), child: _pop(count.clamp(0.0, 1.0), Container(padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10), decoration: BoxDecoration(color: C.navy, borderRadius: BorderRadius.circular(16), boxShadow: const [BoxShadow(color: Color(0x99132D6B), blurRadius: 30, offset: Offset(0, 14), spreadRadius: -12)]),
+            child: const Row(mainAxisSize: MainAxisSize.min, children: [Icon(Ic.check, color: C.gold, size: 18), SizedBox(width: 8), Text('7 of 7 subjects read', style: TextStyle(fontFamily: T.ui, fontWeight: FontWeight.w700, fontSize: 14, color: Colors.white))])))),
       ]));
-    }
-    if (k == 1) {
-      return Container(width: 320, height: 278, decoration: BoxDecoration(borderRadius: BorderRadius.circular(26), boxShadow: const [BoxShadow(color: Color(0x59132D6B), blurRadius: 44, offset: Offset(0, 22), spreadRadius: -18)]), clipBehavior: Clip.antiAlias,
-          child: on ? TweenAnimationBuilder<double>(tween: Tween(begin: 0, end: 1), duration: const Duration(milliseconds: 2600), curve: Curves.easeInOut, builder: (_, v, __) => MiniRoute(progress: math.max(.01, v), head: true)) : const MiniRoute(progress: 1, head: true));
-    }
-    return SizedBox(width: 300, child: Column(mainAxisSize: MainAxisSize.min, children: [
-      Container(height: 254, decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(22), boxShadow: const [BoxShadow(color: Color(0x59132D6B), blurRadius: 44, offset: Offset(0, 22), spreadRadius: -18)]), clipBehavior: Clip.antiAlias,
-          child: Image.asset('assets/wf/schedule.png', fit: BoxFit.cover, alignment: Alignment.topCenter, width: 300)),
-      Transform.translate(offset: const Offset(0, -18), child: Container(padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10), decoration: BoxDecoration(color: C.navy, borderRadius: BorderRadius.circular(16)),
-          child: const Row(mainAxisSize: MainAxisSize.min, children: [Icon(Ic.check, color: C.gold, size: 18), SizedBox(width: 8), Text('7 of 7 subjects read', style: TextStyle(fontFamily: T.ui, fontWeight: FontWeight.w700, fontSize: 14, color: Colors.white))]))),
-    ]));
+    });
   }
 }
 
@@ -124,23 +478,120 @@ class _Trail extends CustomPainter {
   @override bool shouldRepaint(_Trail o) => o.t != t;
 }
 class _Hero extends StatelessWidget {
-  const _Hero({required this.play}); final bool play;
+  const _Hero({required this.v}); final double v;
   @override
-  Widget build(BuildContext context) => Container(decoration: const BoxDecoration(gradient: RadialGradient(center: Alignment(0, -.2), radius: .85, colors: [Color(0xFF1E4497), C.navy, C.night], stops: [0, .5, 1])),
-      child: Stack(fit: StackFit.expand, children: [
-        TweenAnimationBuilder<double>(tween: Tween(begin: play ? 0 : 1, end: 1), duration: Duration(milliseconds: play ? 1900 : 1), curve: const Interval(.2, 1, curve: Curves.easeOutCubic), builder: (_, v, __) => CustomPaint(painter: _Trail(math.max(.001, v)))),
-        Padding(padding: const EdgeInsets.only(bottom: 26), child: Center(child: FittedBox(child: lockup(emblem: 74, wm: 64)))),
-      ]));
+  Widget build(BuildContext context) {
+    final trail = _seg(v, .20, 1.0, Curves.easeOutCubic);
+    final brand = _seg(v, .03, .38);
+    return SizedBox.expand(
+      child: Container(
+        decoration: const BoxDecoration(
+          gradient: RadialGradient(
+            center: Alignment(0, -.2),
+            radius: .85,
+            colors: [Color(0xFF1E4497), C.navy, C.night],
+            stops: [0, .5, 1],
+          ),
+        ),
+        child: SafeArea(
+          bottom: false,
+          child: Stack(fit: StackFit.expand, children: [
+            CustomPaint(painter: _Trail(math.max(.001, trail))),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(28, 16, 28, 26),
+              child: Center(
+                child: Opacity(
+                  opacity: brand,
+                  child: Transform.translate(
+                    offset: Offset(0, 10 * (1 - brand)),
+                    child: FittedBox(fit: BoxFit.scaleDown, child: lockup(emblem: 74, wm: 64)),
+                  ),
+                ),
+              ),
+            ),
+          ]),
+        ),
+      ),
+    );
+  }
 }
+class GoogleLogo extends StatelessWidget {
+  const GoogleLogo({super.key, this.size = 20});
+  final double size;
+  @override
+  Widget build(BuildContext context) => SizedBox(width: size, height: size, child: CustomPaint(painter: _GoogleGPainter()));
+}
+
+class _GoogleGPainter extends CustomPainter {
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.save();
+    canvas.scale(size.width / 48, size.height / 48);
+    final red = Path()
+      ..moveTo(24, 9.5)
+      ..cubicTo(27.5, 9.5, 30.6, 10.7, 33.0, 13.0)
+      ..lineTo(39.7, 6.3)
+      ..cubicTo(35.6, 2.4, 30.2, 0, 24, 0)
+      ..cubicTo(14.6, 0, 6.6, 5.4, 2.6, 13.2)
+      ..lineTo(10.4, 19.3)
+      ..cubicTo(12.3, 13.6, 17.6, 9.5, 24, 9.5)
+      ..close();
+    final blue = Path()
+      ..moveTo(46.1, 24.5)
+      ..cubicTo(46.1, 22.9, 46.0, 21.4, 45.7, 20.0)
+      ..lineTo(24, 20.0)
+      ..lineTo(24, 29.0)
+      ..lineTo(36.4, 29.0)
+      ..cubicTo(35.9, 31.9, 34.2, 34.3, 31.8, 35.9)
+      ..lineTo(39.3, 41.7)
+      ..cubicTo(43.7, 37.7, 46.1, 31.7, 46.1, 24.5)
+      ..close();
+    final yellow = Path()
+      ..moveTo(10.4, 28.7)
+      ..cubicTo(9.9, 27.3, 9.6, 25.7, 9.6, 24.0)
+      ..cubicTo(9.6, 22.3, 9.9, 20.7, 10.4, 19.3)
+      ..lineTo(2.6, 13.2)
+      ..cubicTo(0.9, 16.5, 0, 20.1, 0, 24)
+      ..cubicTo(0, 27.9, 0.9, 31.5, 2.6, 34.8)
+      ..lineTo(10.4, 28.7)
+      ..close();
+    final green = Path()
+      ..moveTo(24, 48)
+      ..cubicTo(30.5, 48, 35.9, 45.9, 39.9, 42.2)
+      ..lineTo(32.4, 36.4)
+      ..cubicTo(30.3, 37.8, 27.5, 38.7, 24, 38.7)
+      ..cubicTo(17.6, 38.7, 12.3, 34.6, 10.4, 28.9)
+      ..lineTo(2.6, 35.0)
+      ..cubicTo(6.6, 42.6, 14.6, 48, 24, 48)
+      ..close();
+    canvas.drawPath(red, Paint()..color = const Color(0xFFEA4335));
+    canvas.drawPath(blue, Paint()..color = const Color(0xFF4285F4));
+    canvas.drawPath(yellow, Paint()..color = const Color(0xFFFBBC05));
+    canvas.drawPath(green, Paint()..color = const Color(0xFF34A853));
+    canvas.restore();
+  }
+  @override bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+}
+
 class LoginScreen extends StatefulWidget { const LoginScreen({super.key, this.google = false, this.wrong = false, this.state}); final bool google, wrong; final String? state; @override State<LoginScreen> createState() => _LoginState(); }
-class _LoginState extends State<LoginScreen> {
+class _LoginState extends State<LoginScreen> with SingleTickerProviderStateMixin {
   Timer? t; late final bool play;
+  late final AnimationController ac;
+  bool _started = false;
   @override
   void initState() {
     super.initState(); final s = context.wfr; play = !s.introPlayed && !widget.google && !widget.wrong; if (!s.introPlayed) s.introPlayed = true;
+    ac = AnimationController(vsync: this, duration: const Duration(milliseconds: 1900));
     if (widget.google) t = Timer(const Duration(milliseconds: 1600), () { if (mounted) context.go('/signing-in'); });
   }
-  @override void dispose() { t?.cancel(); super.dispose(); }
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_started) return;
+    _started = true;
+    if (!play || MediaQuery.disableAnimationsOf(context)) { ac.value = 1; } else { ac.forward(); }
+  }
+  @override void dispose() { t?.cancel(); ac.dispose(); super.dispose(); }
   @override
   Widget build(BuildContext context) {
     final s = context.wf, d = s.data, demo = s.demo, auth = s.studentAuth;
@@ -154,41 +605,79 @@ class _LoginState extends State<LoginScreen> {
     }
     final googleBtn = Btn(widget.wrong ? 'Choose another account' : auth?.pending == true ? 'Connecting to Google…' : 'Continue with Google',
         kind: BK.google, wide: true, onTap: demo ? () => context.go('/google') : auth?.pending == false ? auth?.signIn : null,
-        leading: Container(width: 36, height: 36, decoration: const BoxDecoration(color: Colors.white, shape: BoxShape.circle), alignment: Alignment.center, child: const Text('G', style: TextStyle(fontFamily: T.ui, fontWeight: FontWeight.w700, fontSize: 20, color: Color(0xFF4285F4)))));
+        leading: Container(width: 36, height: 36, decoration: const BoxDecoration(color: Colors.white, shape: BoxShape.circle), alignment: Alignment.center, child: const GoogleLogo(size: 20)));
     final or = Row(children: [const Expanded(child: Divider(color: C.line)), const Padding(padding: EdgeInsets.symmetric(horizontal: 12), child: Text('or', style: TextStyle(fontFamily: T.ui, fontSize: 13, fontWeight: FontWeight.w600, color: C.muted))), const Expanded(child: Divider(color: C.line))]);
-    final sheet = Container(width: double.infinity, padding: const EdgeInsets.fromLTRB(24, 30, 24, 18), decoration: const BoxDecoration(color: C.cream, borderRadius: BorderRadius.vertical(top: Radius.circular(28)), boxShadow: [BoxShadow(color: Color(0x59050E28), blurRadius: 30, offset: Offset(0, -12))]),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-        if (out) ...[const Row(children: [Icon(Ic.check, color: C.ok, size: 18), SizedBox(width: 6), Text('You’re logged out.', style: TextStyle(fontFamily: T.ui, fontWeight: FontWeight.w700, color: C.ok))]), const SizedBox(height: 10)],
-        if (widget.wrong) ...[const Tag('Not a WVSU account', gold: true, icon: Ic.user), const SizedBox(height: 12)],
-        Text(widget.wrong ? 'Use your WVSU account' : 'Find your next class.', style: const TextStyle(fontFamily: T.display, fontWeight: FontWeight.w700, fontSize: 32, height: 1.05, letterSpacing: -.6, color: C.navy)),
-        const SizedBox(height: 10),
-        if (!demo && auth == null) const Text('Google sign-in requires a Supabase connection.', style: T.body)
-        else widget.wrong ? rich('**${d.wf['student']['personal']}** is a personal Google account. WayFinder works with your **@wvsu.edu.ph** account.') : rich('Use your **@wvsu.edu.ph** account to see your schedule and find your room.'),
-        const SizedBox(height: 22),
-        if (demo || auth != null) googleBtn,
-        if (!demo) ...[if (auth != null) const SizedBox(height: 8), const Btn('Continue as guest', wide: true, to: '/home')],
-        if (auth?.error case final message?) ...[const SizedBox(height: 8), NoteBox(Text(message), kind: NK.warn)],
-        if (demo && widget.state == 'cancelled') ...[const SizedBox(height: 8), const Row(crossAxisAlignment: CrossAxisAlignment.start, children: [Icon(Ic.alert, color: C.err, size: 18), SizedBox(width: 8), Expanded(child: Text('Sign-in cancelled. Nothing changed. You can try again.', style: TextStyle(fontFamily: T.ui, fontSize: 14, fontWeight: FontWeight.w600, color: C.err)))])],
-        const SizedBox(height: 12), or, const SizedBox(height: 12),
-        Btn('Explore campus map', kind: BK.outline, icon: Ic.map, wide: true, onTap: () => context.go('/map?guest=1')),
-        const SizedBox(height: 14),
-        if (widget.wrong) Center(child: LinkBtn('Back to start', onTap: () => context.go('/login')))
-        else if (demo) const Center(child: Text('Only WVSU Google accounts can sign in. WayFinder never posts to your account.', textAlign: TextAlign.center, style: TextStyle(fontFamily: T.ui, fontSize: 12.5, height: 1.4, color: C.muted))),
+    Widget rise(double p, Widget child) => Opacity(opacity: p, child: Transform.translate(offset: Offset(0, 10 * (1 - p)), child: child));
+    return AnimatedBuilder(animation: ac, builder: (_, __) {
+      final v = ac.value;
+      final sheetUp = _seg(v, .06, .42);
+      final titleP = _seg(v, .16, .48);
+      final bodyP = _seg(v, .20, .52);
+      final actP = _seg(v, .24, .58);
+      final fineP = _seg(v, .28, .62);
+      final sheet = Opacity(
+        opacity: (.4 + .6 * sheetUp).clamp(0.0, 1.0),
+        child: Transform.translate(
+          offset: Offset(0, 28 * (1 - sheetUp)),
+          child: Container(
+            width: double.infinity,
+            padding: const EdgeInsets.fromLTRB(24, 28, 24, 24),
+            decoration: const BoxDecoration(
+              color: C.cream,
+              borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+              boxShadow: [BoxShadow(color: Color(0x59050E28), blurRadius: 30, offset: Offset(0, -12))],
+            ),
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 460),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+                  if (out) ...[const Row(children: [Icon(Ic.check, color: C.ok, size: 18), SizedBox(width: 6), Text('You’re logged out.', style: TextStyle(fontFamily: T.ui, fontWeight: FontWeight.w700, color: C.ok))]), const SizedBox(height: 10)],
+                  if (widget.wrong) ...[const Tag('Not a WVSU account', gold: true, icon: Ic.user), const SizedBox(height: 12)],
+                  rise(titleP, Text(widget.wrong ? 'Use your WVSU account' : 'Find your next class.', style: const TextStyle(fontFamily: T.display, fontWeight: FontWeight.w700, fontSize: 32, height: 1.05, letterSpacing: -.6, color: C.navy))),
+                  const SizedBox(height: 10),
+                  rise(bodyP, !demo && auth == null ? const Text('Google sign-in requires a Supabase connection.', style: T.body)
+                    : widget.wrong ? rich('**${d.wf['student']['personal']}** is a personal Google account. WayFinder works with your **@wvsu.edu.ph** account.') : rich('Use your **@wvsu.edu.ph** account to see your schedule and find your room.')),
+                  const SizedBox(height: 22),
+                  rise(actP, Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                    if (demo || auth != null) googleBtn,
+                    if (!demo) ...[if (auth != null) const SizedBox(height: 8), const Btn('Continue as guest', wide: true, to: '/home')],
+                    if (auth?.error case final message?) ...[const SizedBox(height: 8), NoteBox(Text(message), kind: NK.warn)],
+                    if (demo && widget.state == 'cancelled') ...[const SizedBox(height: 8), const Row(crossAxisAlignment: CrossAxisAlignment.start, children: [Icon(Ic.alert, color: C.err, size: 18), SizedBox(width: 8), Expanded(child: Text('Sign-in cancelled. Nothing changed. You can try again.', style: TextStyle(fontFamily: T.ui, fontSize: 14, fontWeight: FontWeight.w600, color: C.err)))])],
+                    const SizedBox(height: 12), or, const SizedBox(height: 12),
+                    Btn('Explore campus map', kind: BK.outline, icon: Ic.map, wide: true, onTap: () => context.go('/map?guest=1')),
+                  ])),
+                  const SizedBox(height: 14),
+                  if (widget.wrong) Center(child: LinkBtn('Back to start', onTap: () => context.go('/login')))
+                  else if (demo) rise(fineP, const Center(child: Text('Only WVSU Google accounts can sign in. WayFinder never posts to your account.', textAlign: TextAlign.center, style: TextStyle(fontFamily: T.ui, fontSize: 12.5, height: 1.4, color: C.muted)))),
+                ]),
+              ),
+            ),
+          ),
+        ),
+      );
+      return Scaffold(backgroundColor: C.night, body: Stack(children: [
+        LayoutBuilder(builder: (_, constraints) {
+          final sheetMax = math.min(
+            constraints.maxHeight * .76,
+            math.max(240.0, constraints.maxHeight - 170),
+          );
+          return Column(children: [
+            Expanded(child: _Hero(v: v)),
+            ConstrainedBox(
+              constraints: BoxConstraints(maxHeight: sheetMax),
+              child: SingleChildScrollView(child: sheet),
+            ),
+          ]);
+        }),
+        if (widget.google) ...[
+          const Positioned.fill(child: ColoredBox(color: Color(0x6B131728))),
+          Positioned(left: 0, right: 0, bottom: 0, child: Container(padding: const EdgeInsets.fromLTRB(20, 10, 20, 24), decoration: const BoxDecoration(color: C.cream, borderRadius: BorderRadius.vertical(top: Radius.circular(26))),
+            child: Column(mainAxisSize: MainAxisSize.min, children: [const Grab(), const SizedBox(width: 40, height: 40, child: CircularProgressIndicator(color: C.navy2, backgroundColor: C.blueSoft, strokeWidth: 4)), const SizedBox(height: 12),
+              const Text('Continue in Google', style: T.h2), const SizedBox(height: 6), rich('Choose your **@wvsu.edu.ph** account in the Google window.'), const SizedBox(height: 18),
+              Btn('Cancel', kind: BK.outline, wide: true, onTap: () => context.go('/login?state=cancelled'))]))),
+        ],
       ]));
-    return Scaffold(backgroundColor: C.night, body: Stack(children: [
-      LayoutBuilder(builder: (_, constraints) => Column(children: [
-        Expanded(child: _Hero(play: play)),
-        ConstrainedBox(constraints: BoxConstraints(maxHeight: constraints.maxHeight * .78),
-          child: SingleChildScrollView(child: sheet)),
-      ])),
-      if (widget.google) ...[
-        const Positioned.fill(child: ColoredBox(color: Color(0x6B131728))),
-        Positioned(left: 0, right: 0, bottom: 0, child: Container(padding: const EdgeInsets.fromLTRB(20, 10, 20, 24), decoration: const BoxDecoration(color: C.cream, borderRadius: BorderRadius.vertical(top: Radius.circular(26))),
-          child: Column(mainAxisSize: MainAxisSize.min, children: [const Grab(), const SizedBox(width: 40, height: 40, child: CircularProgressIndicator(color: C.navy2, backgroundColor: C.blueSoft, strokeWidth: 4)), const SizedBox(height: 12),
-            const Text('Continue in Google', style: T.h2), const SizedBox(height: 6), rich('Choose your **@wvsu.edu.ph** account in the Google window.'), const SizedBox(height: 18),
-            Btn('Cancel', kind: BK.outline, wide: true, onTap: () => context.go('/login?state=cancelled'))]))),
-      ],
-    ]));
+    });
   }
 }
 
@@ -370,7 +859,7 @@ class _ProfileState extends State<ProfileScreen> {
         field('id', stu ? 'Student number' : 'Employee number', hint: 'As printed on your WVSU ID', ph: 'e.g. 2023M0482'),
         const Text('WVSU email', style: T.label), const SizedBox(height: 6),
         Container(height: 52, padding: const EdgeInsets.symmetric(horizontal: 16), decoration: BoxDecoration(color: C.sand, borderRadius: BorderRadius.circular(16), border: Border.all(color: C.line2, width: 1.5)),
-            child: Row(children: [const Text('G  ', style: TextStyle(fontWeight: FontWeight.w700, color: Color(0xFF4285F4))), Expanded(child: Text(context.wf.email.isEmpty ? 'No account connected' : context.wf.email, overflow: TextOverflow.ellipsis, style: const TextStyle(fontFamily: T.ui, fontSize: 16, color: C.body)))])),
+            child: Row(children: [const GoogleLogo(size: 18), const SizedBox(width: 10), Expanded(child: Text(context.wf.email.isEmpty ? 'No account connected' : context.wf.email, overflow: TextOverflow.ellipsis, style: const TextStyle(fontFamily: T.ui, fontSize: 16, color: C.body)))])),
       ]);
     } else if (step == 2) {
       body.addAll([
@@ -400,11 +889,53 @@ class _ProfileState extends State<ProfileScreen> {
     }
     final label = step < 3 ? 'Continue' : edit ? 'Save changes' : 'Finish setup';
     return Scaffold(backgroundColor: C.cream, body: SafeArea(child: Stack(children: [Column(children: [
-      SizedBox(height: 60, child: Padding(padding: const EdgeInsets.symmetric(horizontal: 14), child: Row(children: [
-        step > 1 || edit ? TextButton.icon(onPressed: () { if (edit && step == 3) context.wfr.profileDraft = null; goBack(context, '/home'); }, icon: const Icon(Ic.back, color: C.navy2), label: const Text('Back', style: TextStyle(fontFamily: T.ui, fontWeight: FontWeight.w700, color: C.navy2)))
-          : Flexible(child: Image.asset('assets/wf/logo-lockup.png', height: 36, fit: BoxFit.contain)),
-        const Spacer(), if (!edit) Text('Step $step of 3', style: const TextStyle(fontFamily: T.ui, fontWeight: FontWeight.w700, fontSize: 13, color: C.muted))]))),
-      if (!edit) Padding(padding: const EdgeInsets.symmetric(horizontal: 20), child: Row(children: [for (var n = 1; n <= 3; n++) Expanded(child: Container(height: 5, margin: const EdgeInsets.symmetric(horizontal: 3), decoration: BoxDecoration(color: n < step ? C.navy2 : n == step ? C.gold : C.line, borderRadius: BorderRadius.circular(3))))])),
+      Container(
+        decoration: const BoxDecoration(
+          color: C.paper,
+          border: Border(bottom: BorderSide(color: C.line)),
+          boxShadow: [BoxShadow(color: Color(0x0D132D6B), blurRadius: 12, offset: Offset(0, 3), spreadRadius: -4)],
+        ),
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 680),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 62),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
+                child: Row(children: [
+                  if (step > 1 || edit)
+                    BackPill(
+                      label: 'Back',
+                      onTap: () {
+                        if (edit && step == 3) context.wfr.profileDraft = null;
+                        goBack(context, '/home');
+                      },
+                    )
+                  else
+                    const Expanded(child: Align(alignment: Alignment.centerLeft, child: BrandEmblem(subtitle: 'STUDENT SETUP', size: 38))),
+                  if (step > 1 || edit) const Spacer(),
+                  if (!edit)
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
+                      decoration: BoxDecoration(
+                        color: C.goldSoft,
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(color: C.goldLine),
+                      ),
+                      child: Text(
+                        'Step $step of 3',
+                        style: const TextStyle(fontFamily: T.ui, fontWeight: FontWeight.w800, fontSize: 12.5, color: C.navy),
+                      ),
+                    )
+                  else
+                    EmblemCrest(size: 34, radius: 10, onTap: () => context.go('/home')),
+                ]),
+              ),
+            ),
+          ),
+        ),
+      ),
+      if (!edit) Padding(padding: const EdgeInsets.fromLTRB(20, 12, 20, 0), child: Row(children: [for (var n = 1; n <= 3; n++) Expanded(child: Container(height: 5, margin: const EdgeInsets.symmetric(horizontal: 3), decoration: BoxDecoration(color: n < step ? C.navy2 : n == step ? C.gold : C.line, borderRadius: BorderRadius.circular(3))))])),
       Expanded(child: ListView(padding: const EdgeInsets.fromLTRB(20, 20, 20, 28), children: [
         Text(titles[step - 1], style: T.h1(32)), const SizedBox(height: 6), Text(subs[step - 1], style: T.body), const SizedBox(height: 20),
         ...body, const SizedBox(height: 20),

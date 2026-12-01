@@ -97,8 +97,8 @@ describe("redesigned mode isolation", () => {
     ["/ask/answer", "The AI Guide requires a Supabase connection."],
     ["/class/CIT%20213/1", "This class meeting is not in your saved schedule."],
     ["/directory?tab=faculty", "Faculty directory requires a Supabase connection."],
-    ["/directory/process/activity", "This process guide is unavailable."],
-    ["/map/stops?pid=activity", "This process guide is unavailable."],
+    ["/directory/process/unknown-process", "This process guide is unavailable."],
+    ["/map/stops?pid=unknown-process", "This process guide is unavailable."],
   ])("keeps Live %s off simulated data", async (path, message) => {
     await open(path, "live");
     expect(await screen.findByText(message)).toBeInTheDocument();

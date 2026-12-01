@@ -5,13 +5,14 @@ import 'package:flutter/services.dart';
 
 import '../data/guide_client.dart' show CampusRef, CampusRefKind, GuideNavigation, NavigationAction;
 import '../data/models.dart' show DataStatus;
-import '../data/processes_repository.dart';
+import '../data/processes_repository.dart' show ProcessGuide;
 import '../screens/processes_screens.dart' show ProcessDetailScreen;
-import '../widgets/common.dart' show Loader;
 import 'core.dart';
 import 'demo/ask.dart';
 import 'live/ask_sheet.dart';
 import 'live/navigation_actions.dart';
+import 'process_resources.dart';
+import 'processes.dart';
 import 'unavailable.dart';
 import 'faculty.dart';
 import 'map_catalog.dart';
@@ -36,6 +37,9 @@ class DirectoryProcessScreen extends StatelessWidget {
     if (state.demo || repo == null || !_processId.hasMatch(id)) {
       return const UnavailableScreen('University process', 'This process guide is unavailable.', back: _processTab);
     }
+    if (!verified) {
+      return LiveProcessScreen(id: id);
+    }
     return Screen(tab: state.signed ? Tab4.directory : null, fab: false, child: Column(children: [
       const TopBar(title: 'Process', backLabel: 'Processes', back: _processTab),
       Expanded(child: ProcessDetailScreen(key: ValueKey(id), processId: id, processes: repo, officeRoute: (officeId) async {
@@ -55,28 +59,6 @@ class DirectoryProcessScreen extends StatelessWidget {
         return navigationLinks(navigation, state.data, state.start).firstOrNull?.to;
       })),
     ]));
-  }
-}
-
-class _LiveProcessList extends StatelessWidget {
-  const _LiveProcessList(this.query);
-  final String query;
-
-  @override
-  Widget build(BuildContext context) {
-    final repo = context.wf.processes;
-    if (repo == null) return const Text('Connect to Live Mode to browse verified processes.', style: T.small);
-    return Loader<List<ProcessGuide>>(
-      loadKey: query, what: 'process guides', load: () => repo.list(query),
-      builder: (context, items) {
-        final guides = items.where((guide) => !guide.isDemo && _processId.hasMatch(guide.id)).toList();
-        return guides.isEmpty ? const Text('No verified process guides found.', style: T.small) : Column(children: [
-          for (final guide in guides)
-            CardBox(child: Row2(title: guide.name, sub: '${guide.steps.length} steps',
-              to: '/directory/process/${enc(guide.id)}?verified=1')),
-        ]);
-      },
-    );
   }
 }
 
@@ -120,10 +102,239 @@ Future<void> openUrl(BuildContext context, String url) async {
   s.showToast(url.startsWith('tel:') ? 'Number copied: **${url.substring(4)}**' : 'Link copied. Paste it in your browser.');
 }
 
+typedef _OfficeService = ({
+  String id,
+  String title,
+  int stepCount,
+  bool featured,
+  Map? bundled,
+  ProcessGuide? guide,
+});
+
+const _officeRoomFallback = {
+  'registrar': 'office-administration-f1-registrar',
+  'osa': 'office-hometel-f2-office-of-the-student-affairs',
+  'admission': 'office-administration-f1-admission-office',
+};
+
+List<_OfficeService> _officeServicesFor(WFState s, String officeId, List<ProcessGuide> liveGuides) {
+  final d = s.data;
+  final office = d.offices[officeId] as Map?;
+  final servicesList = (office?['services'] as List? ?? []).whereType<String>().toSet();
+  final seen = <String>{};
+  final result = <_OfficeService>[];
+
+  for (final entry in d.processes.entries) {
+    final pr = s.processFor(entry.key);
+    if (pr == null) continue;
+    final steps = pr['steps'] as List? ?? const [];
+    final touchesOffice = pr['office'] == officeId ||
+        servicesList.contains(entry.key) ||
+        steps.any((st) => st is Map && st['office'] == officeId);
+    if (!touchesOffice || !seen.add(entry.key)) continue;
+    result.add((
+      id: entry.key,
+      title: pr['title'] as String,
+      stepCount: steps.length,
+      featured: entry.key == 'activity',
+      bundled: pr,
+      guide: null,
+    ));
+  }
+
+  final roomId = (office?['room'] as String?) ?? _officeRoomFallback[officeId];
+  if (!s.demo && roomId != null) {
+    final matchingLive = <ProcessGuide>[];
+    for (final guide in liveGuides) {
+      if (guide.isDemo || seen.contains(guide.id)) continue;
+      final touches = guide.steps.any(
+        (step) => processDestinations(d, step).any((dest) => dest.id == roomId),
+      );
+      if (touches) matchingLive.add(guide);
+    }
+    matchingLive.sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+    for (final guide in matchingLive) {
+      if (!seen.add(guide.id)) continue;
+      result.add((
+        id: guide.id,
+        title: guide.name,
+        stepCount: guide.steps.length,
+        featured: false,
+        bundled: null,
+        guide: guide,
+      ));
+    }
+  }
+  return result;
+}
+
+class _LiveGuidesScope extends StatefulWidget {
+  const _LiveGuidesScope({required this.builder});
+  final Widget Function(BuildContext context, List<ProcessGuide> guides) builder;
+
+  @override
+  State<_LiveGuidesScope> createState() => _LiveGuidesScopeState();
+}
+
+class _LiveGuidesScopeState extends State<_LiveGuidesScope> {
+  Object? _repoKey;
+  Future<List<ProcessGuide>>? _future;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final state = context.wf;
+    final repo = state.demo ? null : state.processes;
+    if (!identical(repo, _repoKey)) {
+      _repoKey = repo;
+      _future = repo?.list('').catchError((_) => const <ProcessGuide>[]);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_future == null) return widget.builder(context, const <ProcessGuide>[]);
+    return FutureBuilder<List<ProcessGuide>>(
+      future: _future,
+      builder: (context, snapshot) => widget.builder(context, snapshot.data ?? const <ProcessGuide>[]),
+    );
+  }
+}
+
+class _OfficeDirectoryRow extends StatelessWidget {
+  const _OfficeDirectoryRow({
+    required this.officeId,
+    required this.office,
+    required this.where,
+    required this.services,
+  });
+
+  final String officeId;
+  final Map office;
+  final String where;
+  final List<_OfficeService> services;
+
+  @override
+  Widget build(BuildContext context) {
+    const maxVisible = 3;
+    final shown = services.take(maxVisible).toList();
+    final remaining = services.length - shown.length;
+    return Material(
+      type: MaterialType.transparency,
+      child: InkWell(
+        onTap: () => context.push('/directory/office/$officeId'),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 13, 14, 13),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(office['name'] as String, style: T.h3),
+                        const SizedBox(height: 3),
+                        Row(
+                          children: [
+                            const Icon(Ic.pin, size: 14, color: C.goldDeep),
+                            const SizedBox(width: 5),
+                            Expanded(child: Text(where, style: T.small)),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  const Icon(Ic.chev, color: C.navy2),
+                ],
+              ),
+              if (services.isNotEmpty) ...[
+                const SizedBox(height: 10),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    for (final svc in shown)
+                      MouseRegion(
+                        cursor: SystemMouseCursors.click,
+                        child: Material(
+                          color: svc.featured ? C.goldSoft : C.blueSoft,
+                          shape: StadiumBorder(
+                            side: BorderSide(
+                              color: svc.featured ? C.goldLine : const Color(0xFFD2E0F4),
+                            ),
+                          ),
+                          clipBehavior: Clip.antiAlias,
+                          child: InkWell(
+                            onTap: () => context.push('/directory/process/${enc(svc.id)}'),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(Ic.list, size: 13.5, color: svc.featured ? C.warn : C.navy2),
+                                  const SizedBox(width: 5),
+                                  Flexible(
+                                    child: Text(
+                                      svc.title,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontFamily: T.ui,
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w700,
+                                        color: svc.featured ? C.navy : C.navy2,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    if (remaining > 0)
+                      MouseRegion(
+                        cursor: SystemMouseCursors.click,
+                        child: Material(
+                          color: C.sand,
+                          shape: const StadiumBorder(),
+                          clipBehavior: Clip.antiAlias,
+                          child: InkWell(
+                            onTap: () => context.push('/directory/office/$officeId'),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                              child: Text(
+                                '+$remaining more',
+                                style: const TextStyle(
+                                  fontFamily: T.ui,
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w700,
+                                  color: C.navy2,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 /* ---------- 26–30 Directory ---------- */
 class DirectoryScreen extends StatefulWidget { const DirectoryScreen({super.key, this.tab = 'offices', this.q = ''}); final String tab, q; @override State<DirectoryScreen> createState() => _DirState(); }
 class _DirState extends State<DirectoryScreen> {
   late final tc = TextEditingController(text: widget.q);
+  String? processSearch;
   @override
   void dispose() {
     tc.dispose();
@@ -132,34 +343,125 @@ class _DirState extends State<DirectoryScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final s = context.wf, d = s.data, tab = widget.tab, raw = widget.q, q = raw.trim().toLowerCase();
+    final s = context.wf, d = s.data, tab = widget.tab == 'officials' ? 'people' : widget.tab, raw = widget.q, q = raw.trim().toLowerCase();
     final processes = d.processes.entries.where((e) => s.processFor(e.key) != null);
-    bool officeMatch(Map o) => q.isEmpty || [o['name'], d.places[o['place']]['name'], ...(d.places[o['place']]['aka'] as List? ?? []), ...(o['keywords'] as List? ?? [])].join(' ').toLowerCase().contains(q);
     bool procMatch(Map pr) => q.isEmpty || [pr['title'], ...(pr['keywords'] as List)].join(' ').toLowerCase().contains(q);
     Widget noResults(String kind) { final other = kind == 'office' ? 'buildings' : 'offices';
       return CardBox(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text('No $kind called “$raw” yet', style: T.h3), const SizedBox(height: 6), const Text('The directory lists places with a confirmed record. Try a shorter name, or ask WayFinder.', style: T.small), const SizedBox(height: 12),
         Wrap(spacing: 8, children: [Btn('Search $other', kind: BK.outline, small: true, onTap: () => context.replace('/directory?tab=$other&q=${enc(q)}')), Btn('Ask WayFinder', kind: BK.outline, small: true, onTap: () => openAsk(context))])])); }
     final content = <Widget>[];
     if (tab == 'offices') {
-      final hits = d.offices.entries.where((e) => officeMatch(e.value as Map)).toList(), procHits = q.isEmpty ? <MapEntry<String, dynamic>>[] : processes.where((e) => procMatch(e.value as Map)).toList();
-      final byPlace = <String, List<MapEntry<String, dynamic>>>{}; for (final e in hits) { byPlace.putIfAbsent(e.value['place'] as String, () => []).add(e); }
-      if (hits.isEmpty) { content.add(noResults('office')); }
-      byPlace.forEach((pid, list) { final pl = d.places[pid], fl = list.map((e) => e.value['floor']).whereType<int>().toSet().toList()..sort();
-        content.add(Padding(padding: const EdgeInsets.only(bottom: 16), child: Container(decoration: cardDeco(r: 22), clipBehavior: Clip.antiAlias, child: Column(children: [
-          Container(padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14), decoration: const BoxDecoration(gradient: LinearGradient(colors: [Color(0xFFFFF8E8), Colors.white], stops: [0, .7]), border: Border(bottom: BorderSide(color: C.line))),
-            child: Row(children: [Silhouette(pl['shape'] as String?), const SizedBox(width: 12), Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(pl['name'] as String, style: T.h3), Text('${list.length} office${list.length > 1 ? 's' : ''}${fl.isNotEmpty ? ', floor${fl.length > 1 ? 's' : ''} ${fl.join(' and ')}' : ''}', style: T.small)]))])),
-          for (var i = 0; i < list.length; i++) ...[if (i > 0) const Divider(height: 1, color: C.line), Row2(title: list[i].value['name'] as String, sub: d.where(list[i].value as Map), minH: 62, to: '/directory/office/${list[i].key}')],
-        ])))); });
-      if (procHits.isNotEmpty) { content.add(Container(decoration: cardDeco(r: 22), clipBehavior: Clip.antiAlias, child: Column(children: [
-        Container(padding: const EdgeInsets.all(14), color: const Color(0xFFFFF8E8), child: const Row(children: [Icon(Ic.list, color: C.navy2), SizedBox(width: 12), Text('Related process', style: T.h3)])),
-        for (final e in procHits) Row2(title: e.value['title'] as String, sub: '${d.offices[e.value['office']]['name']} · ${(e.value['steps'] as List).length} steps', to: '/directory/process/${e.key}')]))); }
+      content.add(_LiveGuidesScope(builder: (context, liveGuides) {
+        bool matchesOffice(String oid, Map o) {
+          if (q.isEmpty) return true;
+          if ([
+            o['name'],
+            d.places[o['place']]['name'],
+            ...(d.places[o['place']]['aka'] as List? ?? []),
+            ...(o['keywords'] as List? ?? []),
+          ].join(' ').toLowerCase().contains(q)) {
+            return true;
+          }
+          return _officeServicesFor(s, oid, liveGuides).any((svc) =>
+              svc.title.toLowerCase().contains(q) ||
+              ((svc.bundled?['keywords'] as List? ?? []).join(' ').toLowerCase().contains(q)) ||
+              (svc.guide != null && matchesProcess(svc.guide!, q)));
+        }
+
+        final hits = d.offices.entries.where((e) => matchesOffice(e.key, e.value as Map)).toList();
+        final procHits = q.isEmpty ? <MapEntry<String, dynamic>>[] : processes.where((e) => procMatch(e.value as Map)).toList();
+        final liveProcHits = q.isEmpty || s.demo
+            ? const <ProcessGuide>[]
+            : liveGuides.where((g) => !g.isDemo && matchesProcess(g, q)).toList();
+        final byPlace = <String, List<MapEntry<String, dynamic>>>{};
+        for (final e in hits) {
+          byPlace.putIfAbsent(e.value['place'] as String, () => []).add(e);
+        }
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (hits.isEmpty) noResults('office'),
+            for (final entry in byPlace.entries)
+              Builder(builder: (_) {
+                final pid = entry.key, list = entry.value, pl = d.places[pid];
+                final fl = list.map((e) => e.value['floor']).whereType<int>().toSet().toList()..sort();
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: 16),
+                  child: Container(
+                    decoration: cardDeco(r: 22),
+                    clipBehavior: Clip.antiAlias,
+                    child: Column(children: [
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                        decoration: const BoxDecoration(
+                          gradient: LinearGradient(colors: [Color(0xFFFFF8E8), Colors.white], stops: [0, .7]),
+                          border: Border(bottom: BorderSide(color: C.line)),
+                        ),
+                        child: Row(children: [
+                          Silhouette(pl['shape'] as String?),
+                          const SizedBox(width: 12),
+                          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                            Text(pl['name'] as String, style: T.h3),
+                            Text('${list.length} office${list.length > 1 ? 's' : ''}${fl.isNotEmpty ? ', floor${fl.length > 1 ? 's' : ''} ${fl.join(' and ')}' : ''}', style: T.small),
+                          ])),
+                        ]),
+                      ),
+                      for (var i = 0; i < list.length; i++) ...[
+                        if (i > 0) const Divider(height: 1, color: C.line),
+                        _OfficeDirectoryRow(
+                          officeId: list[i].key,
+                          office: list[i].value as Map,
+                          where: d.where(list[i].value as Map),
+                          services: _officeServicesFor(s, list[i].key, liveGuides),
+                        ),
+                      ],
+                    ]),
+                  ),
+                );
+              }),
+            if (procHits.isNotEmpty || liveProcHits.isNotEmpty)
+              Container(
+                decoration: cardDeco(r: 22),
+                clipBehavior: Clip.antiAlias,
+                child: Column(children: [
+                  Container(
+                    padding: const EdgeInsets.all(14),
+                    color: const Color(0xFFFFF8E8),
+                    child: const Row(children: [Icon(Ic.list, color: C.navy2), SizedBox(width: 12), Text('Related process', style: T.h3)]),
+                  ),
+                  for (final e in procHits)
+                    Row2(
+                      title: e.value['title'] as String,
+                      sub: '${d.offices[e.value['office']]['name']} · ${(e.value['steps'] as List).length} steps',
+                      to: '/directory/process/${e.key}',
+                    ),
+                  for (final g in liveProcHits)
+                    Row2(
+                      title: g.name,
+                      sub: '${g.steps.length} steps · Process guide',
+                      to: '/directory/process/${enc(g.id)}',
+                    ),
+                ]),
+              ),
+          ],
+        );
+      }));
     }
     if (tab == 'processes') {
       if (s.demo) {
         final list = processes.where((e) => procMatch(e.value as Map)).toList();
         content.addAll(list.isEmpty ? [noResults('process')] : [for (final e in list) Padding(padding: const EdgeInsets.only(bottom: 12), child: _ProcCard(e.key, e.value as Map))]);
       } else {
-        content.add(_LiveProcessList(raw.trim()));
+        final activity = s.processFor('activity');
+        final stopsLabel = activity is Map ? '${procStops(activity).length} building stops' : null;
+        content.add(LiveProcessList(
+          query: processSearch ?? raw.trim(),
+          activityStopsSummary: stopsLabel,
+          onReset: () {
+            setState(() { processSearch = ''; tc.clear(); });
+            if (raw.isNotEmpty) context.replace('/directory?tab=processes');
+          },
+        ));
       }
     }
     if (tab == 'buildings') {
@@ -180,7 +482,7 @@ class _DirState extends State<DirectoryScreen> {
     if (tab == 'people') {
       final ppl = (d.wf['people'] as List).where((x) => q.isEmpty || [x['name'], x['role'], x['unit']].join(' ').toLowerCase().contains(q)).toList();
       String ini(String n) { final w = n.replaceFirst(RegExp(r'^Ma\. '), 'M ').split(RegExp(r'\s+')).where((w) => RegExp(r'^[A-Z]').hasMatch(w) && !RegExp(r'^[A-Z]\.$').hasMatch(w) && !RegExp(r'^I+$').hasMatch(w)).map((w) => w[0]).toList(); return w.isEmpty ? '' : '${w.first}${w.last}'; }
-      content.add(ppl.isEmpty ? noResults('person') : ListBox([for (final x in ppl) Padding(padding: const EdgeInsets.all(14), child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      content.add(ppl.isEmpty ? noResults('official') : ListBox([for (final x in ppl) Padding(padding: const EdgeInsets.all(14), child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
         CircleAvatar(radius: 20, backgroundColor: C.navy, child: Text(ini(x['name'] as String), style: const TextStyle(fontWeight: FontWeight.w700, color: C.gold, fontSize: 13))), const SizedBox(width: 12),
         Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text.rich(TextSpan(text: x['name'] as String, style: T.h3, children: [TextSpan(text: ', ${x['cred']}', style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: C.muted))])),
           Text(x['role'] as String, style: const TextStyle(fontWeight: FontWeight.w700, color: C.navy2, fontSize: 14)), Text(x['unit'] as String, style: T.small), Text((x['phone'] ?? 'No phone listed') as String, style: const TextStyle(fontSize: 12.5, color: C.muted))])),
@@ -209,19 +511,242 @@ class _DirState extends State<DirectoryScreen> {
       if (groups.isEmpty) { content.add(noResults('room')); }
       else { content.add(Text('$count places in ${groups.length} buildings', style: T.small)); content.addAll(groups); }
     }
-    const chips = [('offices', 'Offices'), ('rooms', 'Rooms'), ('processes', 'Processes'), ('buildings', 'Buildings'), ('faculty', 'Faculty'), ('people', 'People')];
-    return Screen(tab: s.signed ? Tab4.directory : null, child: Column(children: [
-      s.signed ? const LockupBar() : const TopBar(title: 'Directory', backLabel: 'Welcome', back: '/login'),
-      Expanded(child: ListView(padding: const EdgeInsets.fromLTRB(20, 0, 20, 110), children: [
-        Text('Directory', style: T.h1()), const SizedBox(height: 16),
-        TextField(controller: tc, textInputAction: TextInputAction.search, onSubmitted: (v) => context.replace('/directory?tab=$tab&q=${enc(v)}'),
-          decoration: fieldDeco(tab == 'faculty' ? 'Search by name, title or email' : tab == 'processes' && !s.demo ? 'Search guides, documents or requirements' : 'Try “Registrar” or “transcript”', prefix: const Icon(Ic.search, color: C.navy2))),
-        const SizedBox(height: 16),
-        SingleChildScrollView(scrollDirection: Axis.horizontal, child: Row(children: [for (final c in chips) Padding(padding: const EdgeInsets.only(right: 8), child: Semantics(selected: c.$1 == tab, button: true, child: Material(color: c.$1 == tab ? C.navy2 : Colors.white, shape: StadiumBorder(side: c.$1 == tab ? BorderSide.none : const BorderSide(color: C.line2)),
-          child: InkWell(customBorder: const StadiumBorder(), onTap: () => context.replace('/directory?tab=${c.$1}${q.isNotEmpty ? '&q=${enc(q)}' : ''}'), child: Container(height: 40, padding: const EdgeInsets.symmetric(horizontal: 16), alignment: Alignment.center,
-            child: Text(c.$2, style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14.5, color: c.$1 == tab ? Colors.white : C.navy2)))))))])),
-        const SizedBox(height: 16), ...content,
-      ]))]));
+    const chips = [
+      ('offices', 'Offices', Ic.bldg),
+      ('rooms', 'Rooms', Icons.meeting_room_outlined),
+      ('processes', 'Processes', Ic.list),
+      ('buildings', 'Buildings', Icons.apartment_outlined),
+      ('faculty', 'Faculty', Icons.school_outlined),
+      ('people', 'WVSU Officials', Icons.account_balance_outlined),
+    ];
+    final (tabBadge, tabDesc) = switch (tab) {
+      'rooms' => ('Classrooms & rooms', 'Browse mapped rooms and indoor floor highlights across campus.'),
+      'processes' => ('Step-by-step guides', 'Requirements, official WVSU forms, and building stops in order.'),
+      'buildings' => ('${d.places.length} places', 'Campus buildings with photos, floor plans, and map outlines.'),
+      'faculty' => ('Academic directory', 'Search professors, instructors, departments, and office hours.'),
+      'people' => ('${(d.wf['people'] as List).length} officials', 'University leadership and administrative office heads.'),
+      _ => ('${d.offices.length} offices', 'Campus offices, building floors, and the services each office offers.'),
+    };
+    final hasQuery = (tab == 'processes' && !s.demo ? (processSearch ?? raw) : tc.text).trim().isNotEmpty;
+    final heroCard = Padding(
+      padding: EdgeInsets.fromLTRB(10, s.signed ? 10 : 6, 10, 0),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(28),
+          gradient: const LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [Colors.white, Color(0xFFF2F6FD)],
+          ),
+          border: Border.all(color: const Color(0x16132D6B)),
+          boxShadow: const [
+            BoxShadow(color: Color(0x12132D6B), blurRadius: 24, offset: Offset(0, 10), spreadRadius: -8),
+          ],
+        ),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(28),
+          child: DecoratedBox(
+            decoration: const BoxDecoration(
+              gradient: RadialGradient(
+                center: Alignment(-1.0, -.62),
+                radius: .95,
+                colors: [Color(0x2EF3B53A), Color(0x00F3B53A)],
+              ),
+            ),
+            child: Container(
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
+              decoration: const BoxDecoration(
+                gradient: RadialGradient(
+                  center: Alignment.topRight,
+                  radius: .95,
+                  colors: [Color(0x3D3F8FD2), Color(0x003F8FD2)],
+                ),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (s.signed) ...[
+                    Row(children: [
+                      Expanded(
+                        child: Align(
+                          alignment: Alignment.centerLeft,
+                          child: BrandEmblem(
+                            subtitle: 'WVSU · CAMPUS',
+                            size: 40,
+                            onTap: () => context.go('/home'),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      const HeaderUtilityActions(onHero: true),
+                    ]),
+                    const SizedBox(height: 14),
+                  ],
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      Container(
+                        width: 6,
+                        height: 6,
+                        margin: const EdgeInsets.only(right: 7),
+                        decoration: const BoxDecoration(color: C.goldDeep, shape: BoxShape.circle),
+                      ),
+                      const Text('CAMPUS DIRECTORY', style: T.eyebrow),
+                    ],
+                  ),
+                  const SizedBox(height: 5),
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      Expanded(
+                        child: Text(
+                          'Directory',
+                          style: T.h1(33).copyWith(height: 1.04, letterSpacing: -.65, color: C.navy),
+                        ),
+                      ),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                        decoration: BoxDecoration(
+                          color: Colors.white.withValues(alpha: .88),
+                          borderRadius: BorderRadius.circular(99),
+                          border: Border.all(color: C.blueSoft),
+                        ),
+                        child: Text(
+                          tabBadge,
+                          style: const TextStyle(fontFamily: T.ui, fontSize: 11.5, fontWeight: FontWeight.w800, color: C.navy2),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 5),
+                  Text(tabDesc, style: const TextStyle(fontFamily: T.ui, fontSize: 13.5, height: 1.4, color: C.body)),
+                  const SizedBox(height: 14),
+                  Container(
+                    decoration: BoxDecoration(
+                      color: const Color(0xEBFFFFFF),
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(color: const Color(0x1A132D6B)),
+                      boxShadow: const [BoxShadow(color: Color(0x0D132D6B), blurRadius: 14, offset: Offset(0, 5))],
+                    ),
+                    child: TextField(
+                      controller: tc,
+                      onChanged: tab == 'processes' && !s.demo ? (value) => setState(() => processSearch = value) : null,
+                      textInputAction: TextInputAction.search,
+                      onSubmitted: (v) => context.replace('/directory?tab=$tab&q=${enc(v)}'),
+                      decoration: fieldDeco(
+                        tab == 'faculty'
+                            ? 'Search by name, title or email'
+                            : tab == 'people'
+                            ? 'Search official name, role or office'
+                            : tab == 'processes' && !s.demo
+                            ? 'Search guides, documents or requirements'
+                            : 'Try “Registrar” or “Activity Design”',
+                        prefix: const Icon(Ic.search, color: C.navy2),
+                      ).copyWith(
+                        filled: false,
+                        enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: BorderSide.none),
+                        focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: const BorderSide(color: C.navy2, width: 1.5)),
+                        suffixIcon: hasQuery
+                            ? IconButton(
+                                tooltip: 'Clear search',
+                                icon: const Icon(Ic.close, size: 18, color: C.muted),
+                                onPressed: () {
+                                  tc.clear();
+                                  setState(() => processSearch = '');
+                                  if (raw.isNotEmpty) context.replace('/directory?tab=$tab');
+                                },
+                              )
+                            : null,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(children: [
+                      for (final c in chips)
+                        Padding(
+                          padding: const EdgeInsets.only(right: 8),
+                          child: Semantics(
+                            selected: c.$1 == tab,
+                            button: true,
+                            child: MouseRegion(
+                              cursor: SystemMouseCursors.click,
+                              child: AnimatedContainer(
+                                duration: const Duration(milliseconds: 200),
+                                decoration: BoxDecoration(
+                                  color: c.$1 == tab ? C.navy : Colors.white.withValues(alpha: .9),
+                                  borderRadius: BorderRadius.circular(99),
+                                  border: c.$1 == tab ? null : Border.all(color: C.line2),
+                                  boxShadow: c.$1 == tab
+                                      ? const [BoxShadow(color: Color(0x2E132D6B), blurRadius: 10, offset: Offset(0, 4))]
+                                      : null,
+                                ),
+                                child: Material(
+                                  color: Colors.transparent,
+                                  shape: const StadiumBorder(),
+                                  clipBehavior: Clip.antiAlias,
+                                  child: InkWell(
+                                    onTap: () => context.replace('/directory?tab=${c.$1}${q.isNotEmpty ? '&q=${enc(q)}' : ''}'),
+                                    child: Container(
+                                      height: 38,
+                                      padding: const EdgeInsets.symmetric(horizontal: 14),
+                                      alignment: Alignment.center,
+                                      child: Row(mainAxisSize: MainAxisSize.min, children: [
+                                        Icon(c.$3, size: 15.5, color: c.$1 == tab ? C.gold : C.navy2),
+                                        const SizedBox(width: 6),
+                                        Text(
+                                          c.$2,
+                                          style: TextStyle(
+                                            fontWeight: FontWeight.w700,
+                                            fontSize: 13.5,
+                                            color: c.$1 == tab ? Colors.white : C.navy2,
+                                          ),
+                                        ),
+                                      ]),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                    ]),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    return ColoredBox(
+      color: C.home2,
+      child: Screen(
+        tab: s.signed ? Tab4.directory : null,
+        bg: C.home2,
+        child: Column(children: [
+          if (!s.signed) const TopBar(title: 'Explore WVSU', backLabel: 'Welcome', back: '/login'),
+          Expanded(
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 680),
+                child: ListView(
+                  padding: const EdgeInsets.only(bottom: 110),
+                  children: [
+                    heroCard,
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(20, 18, 20, 0),
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: content),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ]),
+      ),
+    );
   }
 }
 
@@ -231,16 +756,61 @@ class OfficeScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = context.wf, d = s.data, o = d.offices[id] as Map, pl = d.places[o['place']] as Map, chain = o['reportsTo'] as List?;
-    final services = (o['services'] as List? ?? []).whereType<String>().where((id) => s.processFor(id) != null);
     return Screen(tab: s.signed ? Tab4.directory : null, child: Column(children: [TopBar(title: o['name'] as String, backLabel: 'Directory', back: '/directory'),
-      Expanded(child: ListView(padding: const EdgeInsets.fromLTRB(20, 0, 20, 110), children: [
+      Expanded(child: ListView(padding: const EdgeInsets.fromLTRB(20, 14, 20, 110), children: [
         if (pl['photo'] != null) ...[ClipRRect(borderRadius: BorderRadius.circular(20), child: Stack(children: [Image.asset(asset(pl['photo']['src'] as String), height: 170, width: double.infinity, fit: BoxFit.cover),
           Positioned(left: 10, bottom: 10, child: Container(padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4), decoration: BoxDecoration(color: const Color(0xCC132D6B), borderRadius: BorderRadius.circular(10)), child: Text(pl['name'] as String, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 13))))])), const SizedBox(height: 20)],
         Row(children: [if (pl['photo'] == null) ...[Container(padding: const EdgeInsets.all(6), decoration: BoxDecoration(color: const Color(0xFFFFF6E2), borderRadius: BorderRadius.circular(16), border: Border.all(color: C.goldLine)), child: Silhouette(pl['shape'] as String?, size: 56)), const SizedBox(width: 14)],
           Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(o['name'] as String, style: T.h1()), const SizedBox(height: 6), Row(children: [const Icon(Ic.pin, size: 18, color: C.goldDeep), const SizedBox(width: 6), Expanded(child: Text(d.where(o), style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: C.body)))])]))]),
         if (o['note'] != null) ...[const SizedBox(height: 16), NoteBox(Text(o['note'] as String))],
         const SizedBox(height: 20), Btn('Show on map', icon: Ic.map, wide: true, to: '/map/place/${o['place']}?office=$id&from=office'),
-        if (services.isNotEmpty) ...[const SizedBox(height: 20), const Text('Services', style: T.h2), const SizedBox(height: 8), for (final sid in services) _ProcCard(sid, d.processes[sid] as Map)],
+        _LiveGuidesScope(builder: (context, liveGuides) {
+          final services = _officeServicesFor(s, id, liveGuides);
+          if (services.isEmpty) return const SizedBox.shrink();
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const SizedBox(height: 22),
+              Row(children: [
+                const Expanded(child: Text('Services', style: T.h2)),
+                Tag('${services.length} ${services.length == 1 ? 'guide' : 'guides'}', gold: services.any((x) => x.featured)),
+              ]),
+              const SizedBox(height: 10),
+              for (final svc in services) Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: svc.bundled != null
+                    ? _ProcCard(svc.id, svc.bundled!)
+                    : CardBox(
+                        pad: const EdgeInsets.fromLTRB(16, 14, 14, 14),
+                        shadow: true,
+                        onTap: () => context.push('/directory/process/${enc(svc.id)}'),
+                        child: Row(children: [
+                          Container(
+                            width: 40,
+                            height: 40,
+                            decoration: BoxDecoration(color: C.blueSoft, borderRadius: BorderRadius.circular(12)),
+                            child: const Icon(Ic.list, color: C.navy2),
+                          ),
+                          const SizedBox(width: 14),
+                          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                            Text(svc.title, style: T.h3),
+                            if (svc.guide?.summary?.isNotEmpty == true) ...[
+                              const SizedBox(height: 3),
+                              Text(svc.guide!.summary!, maxLines: 2, overflow: TextOverflow.ellipsis, style: T.small),
+                            ],
+                            const SizedBox(height: 6),
+                            Text(
+                              '${svc.stepCount} steps · ${svc.guide?.documents.length ?? 0} documents',
+                              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: C.muted),
+                            ),
+                          ])),
+                          const Icon(Ic.chev, color: C.navy2),
+                        ]),
+                      ),
+              ),
+            ],
+          );
+        }),
         if (chain != null) ...[const SizedBox(height: 20), Container(decoration: cardDeco(), clipBehavior: Clip.antiAlias, child: Column(children: [
           InkWell(onTap: () => s.update(() => s.orgOpen = !s.orgOpen), child: Padding(padding: const EdgeInsets.all(16), child: Row(children: [Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [const Text('Office reporting structure', style: T.h3), Text('Who the ${o['name']} reports to', style: T.small)])),
             AnimatedRotation(turns: s.orgOpen ? .5 : 0, duration: const Duration(milliseconds: 200), child: const Icon(Ic.caret, color: C.navy2))]))),
