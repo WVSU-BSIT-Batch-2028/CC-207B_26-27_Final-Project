@@ -429,6 +429,10 @@ class OwnerController extends ChangeNotifier {
   }
 
   Future<void> submit(String type, Json payload) async {
+    await submitWithId(type, payload);
+  }
+
+  Future<String> submitWithId(String type, Json payload) async {
     requireLease();
     final operation = await outbox.enqueue(type, payload);
     _checkoutOperation = type == 'sale' ? operation['id'] as String : null;
@@ -448,6 +452,7 @@ class OwnerController extends ChangeNotifier {
         error = 'Saved in the encrypted queue. Sync needs attention: $e';
       }
     }
+    return operation['id'] as String;
   }
 
   Future<void> changeStatus(Json booking, String status) async {

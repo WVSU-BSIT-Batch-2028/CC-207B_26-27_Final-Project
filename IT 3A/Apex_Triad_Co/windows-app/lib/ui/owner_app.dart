@@ -788,13 +788,26 @@ class _ReservationsState extends State<Reservations> {
                 style: const TextStyle(
                     color: gold, letterSpacing: 1.5, fontSize: 11)),
             const SizedBox(height: 10),
-            ...c.pending.where((op) => op['type'] == 'booking').map((op) =>
-                ListTile(
-                    leading: const Icon(Icons.schedule, color: gold),
-                    title: Text(
-                        '${op['payload']['customerName']} · ${op['payload']['resourceId']}'),
-                    subtitle:
-                        Text('${op['payload']['date']} · ${op['status']}'))),
+            ...c.pending.where((op) => op['type'] == 'booking').map((op) {
+              final payload = op['payload'] as Json;
+              final message = op['error'] as String?;
+              final needsReview = op['status'] != 'pending';
+              return ListTile(
+                  leading: const Icon(Icons.schedule, color: gold),
+                  title: Text(
+                      '${payload['customerName']} · ${payload['resourceId']}'),
+                  subtitle: Text(
+                      '${payload['date']} · ${op['status']}${message == null ? '' : '\n$message'}'),
+                  isThreeLine: message != null,
+                  trailing: needsReview
+                      ? TextButton.icon(
+                          onPressed: c.busy
+                              ? null
+                              : () => bookingDialog(context, c, conflict: op),
+                          icon: const Icon(Icons.edit_outlined),
+                          label: const Text('Resolve'))
+                      : null);
+            }),
           ]
         ]);
   }
@@ -938,28 +951,96 @@ class _TransactionsState extends State<Transactions> {
                       ]))));
 }
 
+class BookingConflictNotice extends StatelessWidget {
+  const BookingConflictNotice({
+    super.key,
+    required this.message,
+    this.code,
+    required this.waitingForSync,
+    required this.onRetry,
+    required this.onDiscard,
+  });
+
+  final String message;
+  final String? code;
+  final bool waitingForSync;
+  final VoidCallback? onRetry;
+  final VoidCallback? onDiscard;
+
+  @override
+  Widget build(BuildContext context) => Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+          color: Colors.orangeAccent.withValues(alpha: .08),
+          border: Border.all(color: Colors.orangeAccent.withValues(alpha: .5)),
+          borderRadius: BorderRadius.circular(12)),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(
+            waitingForSync
+                ? 'Booking retry · not confirmed'
+                : 'Booking conflict · not confirmed',
+            style: const TextStyle(
+                color: Colors.orangeAccent, fontWeight: FontWeight.w600)),
+        const SizedBox(height: 6),
+        Text(
+            waitingForSync
+                ? 'The booking is still queued and has not received a server result.'
+                : message,
+            style: const TextStyle(height: 1.4)),
+        if (code != null && !waitingForSync) ...[
+          const SizedBox(height: 4),
+          Text('Code: $code',
+              style: const TextStyle(color: Colors.white54, fontSize: 12))
+        ],
+        if (!waitingForSync) ...[
+          const SizedBox(height: 8),
+          Wrap(spacing: 8, children: [
+            TextButton(onPressed: onRetry, child: const Text('Retry original')),
+            TextButton(
+                onPressed: onDiscard, child: const Text('Discard conflict'))
+          ])
+        ]
+      ]));
+}
+
 Future<void> bookingDialog(BuildContext context, OwnerController c,
-    {Json? draft}) async {
-  final name =
-      TextEditingController(text: draft?['customerName'] as String? ?? '');
+    {Json? draft, Json? conflict}) async {
+  final initialDraft = conflict?['payload'] as Json? ?? draft;
+  Json? activeConflict = conflict;
+  final name = TextEditingController(
+      text: initialDraft?['customerName'] as String? ?? '');
   final resources = c.records('resources');
   if (resources.isEmpty) {
     name.dispose();
     return;
   }
-  var resource =
-      (draft?['resourceId'] as String?) ?? resources.first['id'] as String;
-  var date = draft?['date'] as String? ?? day(phtNow);
-  var start = draft?['startHour'] as int? ?? 8,
-      end = draft?['endHour'] as int? ?? 9;
+  var resource = (initialDraft?['resourceId'] as String?) ??
+      resources.first['id'] as String;
+  if (!resources.any((item) => item['id'] == resource)) {
+    resource = resources.first['id'] as String;
+  }
+  var date = initialDraft?['date'] as String? ?? day(phtNow);
+  var start = initialDraft?['startHour'] as int? ?? 8,
+      end = initialDraft?['endHour'] as int? ?? 9;
   String? validation;
+  Json? queuedOperation(String id) {
+    for (final op in c.pending) {
+      if (op['id'] == id) return op;
+    }
+    return null;
+  }
+
   await showDialog<void>(
       context: context,
       builder: (context) => StatefulBuilder(
           builder: (context, update) => AlertDialog(
-                  title: Text(draft == null
-                      ? 'Welcome a walk-in'
-                      : 'Edit as a new booking'),
+                  title: Text(activeConflict == null
+                      ? initialDraft == null
+                          ? 'Welcome a walk-in'
+                          : 'Edit as a new booking'
+                      : activeConflict!['status'] == 'pending'
+                          ? 'Booking awaiting confirmation'
+                          : 'Resolve booking conflict'),
                   content: SizedBox(
                       width: 420,
                       child: SingleChildScrollView(
@@ -968,9 +1049,73 @@ Future<void> bookingDialog(BuildContext context, OwnerController c,
                               crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
                             Text(
-                                'Saved locally first. Availability and final total are confirmed by the server.',
+                                activeConflict == null
+                                    ? 'Saved locally first. Availability and final total are confirmed by the server.'
+                                    : activeConflict!['status'] == 'pending'
+                                        ? 'This booking is still waiting for a server result. Keep it queued until it is confirmed or returned for review.'
+                                        : 'This booking was not confirmed. Change the seat or time and save a replacement; the old request is removed only after the new request is safely queued. You can also retry the original or discard this local conflict.',
                                 style: const TextStyle(
                                     color: Colors.white54, height: 1.5)),
+                            if (activeConflict != null) ...[
+                              const SizedBox(height: 12),
+                              BookingConflictNotice(
+                                  message: activeConflict!['error']
+                                          as String? ??
+                                      'The server could not confirm this booking.',
+                                  code: activeConflict!['code'] as String?,
+                                  waitingForSync:
+                                      activeConflict!['status'] == 'pending',
+                                  onRetry: c.busy
+                                      ? null
+                                      : () async {
+                                          final current = activeConflict;
+                                          if (current == null) return;
+                                          final id = current['id'] as String;
+                                          final ok = await c.run(() async {
+                                            await c.outbox.retry(id);
+                                            await c.synchronize();
+                                          });
+                                          if (!context.mounted) return;
+                                          final remaining = queuedOperation(id);
+                                          if (remaining == null) {
+                                            Navigator.pop(context);
+                                          } else {
+                                            update(() {
+                                              activeConflict = remaining;
+                                              validation = ok
+                                                  ? null
+                                                  : c.error ??
+                                                      'The retry is still queued.';
+                                            });
+                                          }
+                                        },
+                                  onDiscard: c.busy
+                                      ? null
+                                      : () async {
+                                          final current = activeConflict;
+                                          if (current == null ||
+                                              current['status'] == 'pending') {
+                                            return;
+                                          }
+                                          if (!await confirm(
+                                              context,
+                                              'Discard this booking conflict?',
+                                              'This removes only the unconfirmed local booking request.')) {
+                                            return;
+                                          }
+                                          if (!context.mounted) return;
+                                          final ok = await c.run(() => c.outbox
+                                              .discard(
+                                                  current['id'] as String));
+                                          if (!context.mounted) return;
+                                          if (ok) {
+                                            Navigator.pop(context);
+                                          } else {
+                                            update(() => validation = c.error ??
+                                                'Could not discard the local request.');
+                                          }
+                                        })
+                            ],
                             const SizedBox(height: 20),
                             TextField(
                                 controller: name,
@@ -1055,9 +1200,10 @@ Future<void> bookingDialog(BuildContext context, OwnerController c,
                   actions: [
                     TextButton(
                         onPressed: () => Navigator.pop(context),
-                        child: const Text('Back')),
+                        child: Text(activeConflict == null ? 'Back' : 'Close')),
                     FilledButton(
-                        onPressed: c.busy
+                        onPressed: c.busy ||
+                                activeConflict?['status'] == 'pending'
                             ? null
                             : () async {
                                 if (name.text.trim().isEmpty || end <= start) {
@@ -1072,17 +1218,37 @@ Future<void> bookingDialog(BuildContext context, OwnerController c,
                                   'startHour': start,
                                   'endHour': end
                                 };
-                                final ok = await c
-                                    .run(() => c.submit('booking', payload));
+                                final oldConflictId =
+                                    activeConflict?['id'] as String?;
+                                String? newOperationId;
+                                final ok = await c.run(() async {
+                                  newOperationId =
+                                      await c.submitWithId('booking', payload);
+                                  if (oldConflictId != null) {
+                                    await c.outbox.discard(oldConflictId);
+                                  }
+                                });
                                 if (!context.mounted) return;
-                                if (ok) {
-                                  Navigator.pop(context);
-                                } else {
+                                if (!ok) {
                                   update(() => validation =
-                                      c.error ?? 'Could not save booking.');
+                                      c.error ?? 'Could not save the booking.');
+                                  return;
+                                }
+                                final newConflict =
+                                    queuedOperation(newOperationId ?? '');
+                                if (newConflict != null &&
+                                    newConflict['status'] != 'pending') {
+                                  update(() {
+                                    activeConflict = newConflict;
+                                    validation = null;
+                                  });
+                                } else {
+                                  Navigator.pop(context);
                                 }
                               },
-                        child: Text('Save booking'))
+                        child: Text(activeConflict == null
+                            ? 'Save booking'
+                            : 'Save replacement'))
                   ])));
   name.dispose();
 }
@@ -1433,20 +1599,9 @@ class SyncCenter extends StatelessWidget {
                                   TextButton(
                                       onPressed: c.busy
                                           ? null
-                                          : () async {
-                                              if (!await confirm(
-                                                  context,
-                                                  'Replace this conflict?',
-                                                  'The original stays safe while you edit. After a new booking is durably saved, explicitly discard the old conflict to avoid replaying both.')) {
-                                                return;
-                                              }
-                                              if (context.mounted) {
-                                                await bookingDialog(context, c,
-                                                    draft:
-                                                        op['payload'] as Json);
-                                              }
-                                            },
-                                      child: const Text('Edit as new')),
+                                          : () => bookingDialog(context, c,
+                                              conflict: op),
+                                      child: const Text('Resolve booking')),
                                 TextButton(
                                     onPressed: c.busy
                                         ? null
@@ -1570,7 +1725,7 @@ class Workspace extends StatelessWidget {
                   child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Text('Firebase owner connection',
+                        const Text('Verify owner connection',
                             style: TextStyle(
                                 fontSize: 18, fontWeight: FontWeight.w600)),
                         const SizedBox(height: 8),
@@ -1580,7 +1735,7 @@ class Workspace extends StatelessWidget {
                                 : c.firebaseOwnerUid != null
                                     ? 'Verified owner UID: ${c.firebaseOwnerUid}'
                                     : c.firebaseSessionSaved
-                                        ? 'A Firebase session is saved on this device. Verify it before using cloud features.'
+                                        ? 'An owner session is saved on this device. Verify it before using cloud features.'
                                         : 'Connect your Firebase Owner account separately from this app’s local login.',
                             style: const TextStyle(
                                 color: Colors.white54, height: 1.5)),
