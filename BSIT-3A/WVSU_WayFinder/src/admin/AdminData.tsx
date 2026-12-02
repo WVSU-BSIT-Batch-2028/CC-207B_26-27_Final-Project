@@ -6,6 +6,7 @@ import {
   deleteAdminUser,
   fetchAdminFaculty,
   fetchAdminPlaces,
+  fetchAdminProcesses,
   fetchAdminUsers,
   isAdminSupabaseConfigured,
   uploadBuildingPhoto,
@@ -26,6 +27,7 @@ import type {
   AdminPlace,
   AdminPlaceInput,
   AdminPlaceKind,
+  AdminProcess,
   AdminSession,
   AdminUser,
 } from "./types";
@@ -57,6 +59,7 @@ interface AdminDataValue {
   logout: () => Promise<void>;
   refreshPlaces: () => Promise<void>;
   refreshFaculty: () => Promise<void>;
+  loadProcesses: () => Promise<AdminProcess[]>;
   /** Loads the account list on demand. The Users page owns the result, so the global refresh does not depend on it. */
   loadUsers: () => Promise<AdminUser[]>;
   /** Permanently deletes another user account from Supabase Auth. */
@@ -347,6 +350,7 @@ export function AdminDataProvider({ children }: PropsWithChildren) {
     logout,
     refreshPlaces,
     refreshFaculty,
+    loadProcesses: async () => fetchAdminProcesses(await getUsableSession()),
     loadUsers: async () => fetchAdminUsers(await getUsableSession()),
     deleteUser,
     uploadPhoto: async (placeId: string, file: File) => uploadBuildingPhoto(await getUsableSession(), placeId, file),

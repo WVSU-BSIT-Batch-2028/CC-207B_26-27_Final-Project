@@ -246,6 +246,8 @@ Open `/admin` in the React Live application. An authorized database operator pro
 
 Faculty management uses the canonical `public.faculty_directory`, guarded `wayfinder_admin_faculty` view and `save_wayfinder_faculty` RPC. Campus place management uses the guarded place view and save RPC. Public directory access is limited to the appropriate published or verified records and public fields.
 
+The read-only **Processes** menu shows existing guides, requirements, steps, and student visibility. It uses the administrator-only RPC installed by [migration 0020](supabase/migrations/0020_wayfinder_admin_processes.sql).
+
 ### Campus Catalog and Routing
 
 Generate or validate the shared campus catalog using the reviewed seed data and local PGlite environment:

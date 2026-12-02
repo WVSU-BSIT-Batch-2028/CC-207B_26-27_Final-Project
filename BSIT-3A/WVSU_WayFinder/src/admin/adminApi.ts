@@ -1,4 +1,4 @@
-import type { AdminFaculty, AdminFacultyInput, AdminPlace, AdminPlaceInput, AdminSession, AdminUser } from "./types";
+import type { AdminFaculty, AdminFacultyInput, AdminPlace, AdminPlaceInput, AdminProcess, AdminSession, AdminUser } from "./types";
 import { appMode } from "../config/runtimeMode";
 
 const supabaseUrl = appMode === "live" ? import.meta.env.VITE_SUPABASE_URL?.replace(/\/$/, "") : undefined;
@@ -376,6 +376,53 @@ export async function deleteAdminFaculty(session: AdminSession, facultyId: strin
   }
   if (deletedId !== facultyId) {
     throw new Error("The faculty deletion could not be confirmed. Refresh the directory before retrying.");
+  }
+}
+
+interface AdminProcessRow {
+  id: string;
+  name: string;
+  summary: string | null;
+  before_you_start: string | null;
+  source: string | null;
+  status: AdminProcess["status"];
+  is_published: boolean;
+  requirements: AdminProcess["requirements"];
+  steps: (Omit<AdminProcess["steps"][number], "officePlaceId"> & { office_place_id: string | null })[];
+}
+
+export async function fetchAdminProcesses(session: AdminSession): Promise<AdminProcess[]> {
+  const processes: AdminProcess[] = [];
+  let after: string | null = null;
+  for (;;) {
+    let rows: AdminProcessRow[];
+    try {
+      rows = await adminRequest<AdminProcessRow[]>(session, "rpc/wayfinder_admin_list_processes", {
+        method: "POST",
+        body: JSON.stringify({ p_limit: PAGE_SIZE, p_after_id: after }),
+      });
+    } catch (error) {
+      if (error instanceof Error && /Could not find the function|PGRST202|schema cache/i.test(error.message)) {
+        throw new Error("The Processes page needs migration 0020 applied. Ask the database administrator to apply 0020_wayfinder_admin_processes.sql.");
+      }
+      throw error;
+    }
+
+    for (const row of rows) {
+      processes.push({
+        id: row.id,
+        name: row.name,
+        summary: row.summary ?? undefined,
+        beforeYouStart: row.before_you_start ?? undefined,
+        source: row.source ?? undefined,
+        status: row.status,
+        isPublished: row.is_published,
+        requirements: row.requirements,
+        steps: row.steps.map(({ office_place_id, ...step }) => ({ ...step, officePlaceId: office_place_id ?? undefined })),
+      });
+    }
+    if (rows.length < PAGE_SIZE) return processes.sort((a, b) => a.name.localeCompare(b.name));
+    after = rows[rows.length - 1].id;
   }
 }
 

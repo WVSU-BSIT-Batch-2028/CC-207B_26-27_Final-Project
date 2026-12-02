@@ -18,6 +18,7 @@ const manageLinks: { to: string; label: string; icon: AdminIconName; kind?: stri
   { to: "/admin/offices", label: "Offices", icon: "office", kind: "office" },
   { to: "/admin/colleges", label: "Colleges", icon: "college", kind: "college" },
   { to: "/admin/faculty", label: "Faculty", icon: "faculty", faculty: true },
+  { to: "/admin/processes", label: "Processes", icon: "processes" },
   { to: "/admin/landmarks", label: "Landmarks", icon: "landmark", kind: "landmark" },
   { to: "/admin/campus-map", label: "Campus map", icon: "map" },
 ];

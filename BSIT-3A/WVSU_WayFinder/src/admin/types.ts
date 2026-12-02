@@ -1,3 +1,5 @@
+import type { ProcessGuide } from "../lib/types";
+
 export type AdminPlaceKind =
   | "building"
   | "room"
@@ -75,6 +77,11 @@ export interface AdminFacultyInput {
   officeHours?: string;
   status: AdminFacultyStatus;
   source?: string;
+}
+
+export interface AdminProcess extends Omit<ProcessGuide, "isDemo"> {
+  status: Exclude<AdminDataStatus, "archived">;
+  isPublished: boolean;
 }
 
 export interface AdminActivity {

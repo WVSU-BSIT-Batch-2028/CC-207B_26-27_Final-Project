@@ -415,3 +415,39 @@
 .admin-modal-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 4px; }
 .admin-close-button { width: 34px; height: 34px; display: grid; place-items: center; border: 1px solid var(--ad-line); border-radius: 10px; background: #fff; color: var(--ad-muted); cursor: pointer; flex: none; }
 .admin-close-button:hover { color: var(--ad-navy-deep); border-color: var(--ad-navy); }
+
+.admin-process-record + .admin-process-record { border-top: 1px solid var(--ad-line); }
+.admin-process-record summary {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 16px 20px;
+  cursor: pointer;
+}
+.admin-process-record summary::-webkit-details-marker { display: none; }
+.admin-process-record summary:hover, .admin-process-record[open] summary { background: #fffaf2; }
+.admin-process-record summary:focus-visible { outline: 2px solid var(--ad-navy); outline-offset: -3px; }
+.admin-process-record summary > svg { flex: none; color: var(--ad-muted); }
+.admin-process-record[open] summary > svg { transform: rotate(180deg); }
+.admin-process-name { flex: 1; min-width: 0; overflow-wrap: anywhere; color: var(--ad-navy-deep); }
+.admin-process-record small { display: block; margin-top: 4px; color: var(--ad-muted); font-size: .75rem; }
+.admin-process-state { flex: none; text-align: right; }
+.admin-process-details {
+  display: grid;
+  gap: 16px;
+  padding: 18px 20px 22px;
+  border-top: 1px solid var(--ad-line);
+  font-size: .9rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.admin-process-details h2 { margin: 0 0 6px; color: var(--ad-navy-deep); font-size: .94rem; }
+.admin-process-details p { margin: 0; white-space: pre-wrap; }
+.admin-process-details ul, .admin-process-details ol { margin: 0; padding-inline-start: 24px; }
+.admin-process-details li + li { margin-top: 10px; }
+
+@media (max-width: 620px) {
+  .admin-process-record summary { gap: 8px; padding-inline: 12px; }
+  .admin-process-record .admin-record-icon { display: none; }
+  .admin-process-details { padding-inline: 12px; }
+}

@@ -27,6 +27,55 @@ async function signIn() {
 }
 
 describe("administrator routes in the redesigned app", () => {
+  it("opens Processes from the admin menu and shows stored drafts and published guides", async () => {
+    let installed = false;
+    await renderApp("/admin", vi.fn(async (input, init) => {
+      const { pathname } = new URL(String(input));
+      if (pathname === "/auth/v1/token") return json({ access_token: accessToken, refresh_token: "refresh", expires_at: expiresAt(), user });
+      expect(new Headers(init?.headers).get("Authorization")).toBe(`Bearer ${accessToken}`);
+      if (pathname === "/rest/v1/rpc/is_wayfinder_admin") return json(true);
+      if (pathname === "/rest/v1/wayfinder_admin_faculty") return json([]);
+      if (pathname === "/rest/v1/wayfinder_admin_places") return json([{ id: "reg-office", name: "Registrar's Office", kind: "office", status: "verified" }]);
+      if (pathname === "/rest/v1/rpc/wayfinder_admin_list_processes") {
+        expect(init?.method).toBe("POST");
+        expect(JSON.parse(String(init?.body))).toEqual({ p_limit: 500, p_after_id: null });
+        if (!installed) return json({ code: "PGRST202", message: "Could not find the function in the schema cache" }, 404);
+        return json([
+          { id: "proc-draft", name: "Enrollment draft", status: "unverified", is_published: true, requirements: [], steps: [] },
+          { id: "proc-transcript", name: "Transcript request", status: "verified", is_published: true,
+            before_you_start: "Check your student number.", requirements: [{ position: 1, kind: "document", text: "Student ID" }],
+            steps: [{ position: 1, title: "Submit the request", action: "File the form in person.", office_place_id: "reg-office" }],
+          },
+        ]);
+      }
+      throw new Error(`Unexpected request to ${pathname}`);
+    }));
+
+    await signIn();
+    const menu = within(await screen.findByRole("navigation", { name: "Admin navigation" }));
+    const processes = menu.getByRole("link", { name: "Processes" });
+    expect(processes).toHaveAttribute("href", "/admin/processes");
+    await userEvent.click(processes);
+    expect(processes).toHaveAttribute("aria-current", "page");
+    expect(await screen.findByRole("heading", { name: "Processes" })).toBeInTheDocument();
+    expect(await screen.findByRole("alert")).toHaveTextContent(/migration 0020/);
+
+    installed = true;
+    await userEvent.click(screen.getByRole("button", { name: "Refresh" }));
+    expect(await screen.findByText("Enrollment draft")).toBeVisible();
+    expect(screen.getByText("Hidden from students")).toBeVisible();
+    expect(screen.getByText("Visible to students")).toBeVisible();
+    await userEvent.click(screen.getByText("Transcript request"));
+    expect(screen.getByText("Check your student number.")).toBeVisible();
+    expect(screen.getByText("Student ID")).toBeVisible();
+    expect(screen.getByText("Submit the request")).toBeVisible();
+    expect(screen.getByText("Registrar's Office")).toBeVisible();
+
+    await userEvent.type(screen.getByRole("searchbox", { name: "Search processes" }), "draft");
+    expect(screen.queryByText("Transcript request")).toBeNull();
+    expect(screen.getByText("Enrollment draft")).toBeVisible();
+  });
+
   it("requires active membership even after valid password authentication", async () => {
     const requests: string[] = [];
     await renderApp("/admin/faculty", vi.fn(async (input) => {
