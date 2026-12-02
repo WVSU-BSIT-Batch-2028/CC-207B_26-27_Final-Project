@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { useAdminData, facultyStatusLabels } from "../AdminData";
 import type { AdminFaculty } from "../AdminData";
+import AdminConfirmDialog from "../components/AdminConfirmDialog";
 import AdminIcon from "../components/AdminIcon";
 import FacultyFormDrawer from "../components/FacultyFormDrawer";
 
@@ -15,11 +16,41 @@ function formatDate(value?: string) {
 }
 
 export default function FacultyPage() {
-  const { faculties, isLoading, refreshFaculty } = useAdminData();
+  const { faculties, isLoading, refreshFaculty, deleteFaculty } = useAdminData();
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState<StatusFilter>("all");
   const [editing, setEditing] = useState<AdminFaculty | null>(null);
   const [adding, setAdding] = useState(false);
+  const [pendingDelete, setPendingDelete] = useState<AdminFaculty | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState("");
+
+  function openDelete(faculty: AdminFaculty) {
+    setDeleteError("");
+    setPendingDelete(faculty);
+  }
+
+  function closeDelete() {
+    if (isDeleting) return;
+    setDeleteError("");
+    setPendingDelete(null);
+  }
+
+  async function confirmDelete() {
+    if (!pendingDelete || isDeleting) return;
+    const target = pendingDelete;
+    setIsDeleting(true);
+    setDeleteError("");
+    try {
+      await deleteFaculty(target.id, target.fullName);
+      if (editing?.id === target.id) setEditing(null);
+      setPendingDelete(null);
+    } catch (failure: unknown) {
+      setDeleteError(failure instanceof Error ? failure.message : "The faculty record could not be deleted.");
+    } finally {
+      setIsDeleting(false);
+    }
+  }
 
   const filtered = useMemo(() => {
     const needle = query.trim().toLowerCase();
@@ -150,9 +181,19 @@ export default function FacultyPage() {
                     <td><span className={`admin-status admin-status-${faculty.status}`}>{facultyStatusLabels[faculty.status]}</span></td>
                     <td>{formatDate(faculty.verifiedAt)}</td>
                     <td>
-                      <button type="button" className="admin-text-action" onClick={() => setEditing(faculty)}>
-                        <AdminIcon name="edit" size={16} /> Edit
-                      </button>
+                      <div className="admin-table-actions">
+                        <button type="button" className="admin-text-action" onClick={() => setEditing(faculty)}>
+                          <AdminIcon name="edit" size={16} /> Edit
+                        </button>
+                        <button
+                          type="button"
+                          className="admin-text-action admin-text-action-danger"
+                          onClick={() => openDelete(faculty)}
+                          aria-label={`Delete ${faculty.fullName}`}
+                        >
+                          Delete
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -164,6 +205,21 @@ export default function FacultyPage() {
 
       {(adding || editing) && (
         <FacultyFormDrawer faculty={editing} onClose={() => { setAdding(false); setEditing(null); }} />
+      )}
+
+      {pendingDelete && (
+        <AdminConfirmDialog
+          titleId="admin-delete-faculty-title"
+          title="Delete faculty record?"
+          confirmLabel="Delete faculty"
+          busyLabel="Deleting…"
+          busy={isDeleting}
+          error={deleteError}
+          onCancel={closeDelete}
+          onConfirm={() => void confirmDelete()}
+        >
+          This permanently removes <strong>{pendingDelete.fullName}</strong> from the faculty directory in Supabase. This cannot be undone.
+        </AdminConfirmDialog>
       )}
     </>
   );

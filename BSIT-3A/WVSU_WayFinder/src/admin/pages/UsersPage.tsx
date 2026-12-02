@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useAdminData } from "../AdminData";
 import type { AdminUser } from "../AdminData";
+import AdminConfirmDialog from "../components/AdminConfirmDialog";
 import AdminIcon from "../components/AdminIcon";
 
 function formatDate(value: string | null, withTime = false) {
@@ -21,11 +22,14 @@ function roleLabel(user: AdminUser) {
 }
 
 export default function UsersPage() {
-  const { loadUsers } = useAdminData();
+  const { loadUsers, deleteUser, currentUserId } = useAdminData();
   const [users, setUsers] = useState<AdminUser[]>([]);
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
   const [error, setError] = useState("");
   const [query, setQuery] = useState("");
+  const [pendingDelete, setPendingDelete] = useState<AdminUser | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState("");
 
   function load() {
     setStatus("loading");
@@ -68,12 +72,39 @@ export default function UsersPage() {
 
   const adminCount = users.filter((user) => user.isAdmin && user.isActive).length;
 
+  function openConfirm(user: AdminUser) {
+    setDeleteError("");
+    setPendingDelete(user);
+  }
+
+  function closeConfirm() {
+    if (isDeleting) return;
+    setDeleteError("");
+    setPendingDelete(null);
+  }
+
+  async function confirmDelete() {
+    if (!pendingDelete || isDeleting) return;
+    const target = pendingDelete;
+    setIsDeleting(true);
+    setDeleteError("");
+    try {
+      await deleteUser(target.id, target.email || target.id);
+      setUsers((current) => current.filter((item) => item.id !== target.id));
+      setPendingDelete(null);
+    } catch (failure: unknown) {
+      setDeleteError(failure instanceof Error ? failure.message : "The account could not be deleted.");
+    } finally {
+      setIsDeleting(false);
+    }
+  }
+
   return (
     <>
       <div className="admin-page-heading">
         <div>
           <h1>Users</h1>
-          <p>Read-only list of every account, with administrator membership. Passwords are never shown.</p>
+          <p>Manage accounts registered in Supabase Auth and view administrator membership. Passwords are never shown.</p>
         </div>
         <div className="admin-faculty-heading-actions">
           <button type="button" className="admin-button admin-button-outline" onClick={() => void load()} disabled={status === "loading"}>
@@ -134,24 +165,61 @@ export default function UsersPage() {
                   <th>Signed up</th>
                   <th>Last sign-in</th>
                   <th>Email confirmed</th>
+                  <th>Actions</th>
                 </tr>
               </thead>
               <tbody>
-                {filtered.map((user) => (
-                  <tr key={user.id}>
-                    <td><strong>{user.email || user.id}</strong></td>
-                    <td><span className={`admin-status ${user.isAdmin && user.isActive ? "admin-status-verified" : ""}`}>{roleLabel(user)}</span></td>
-                    <td>{user.provider}</td>
-                    <td>{formatDate(user.createdAt) ?? "—"}</td>
-                    <td>{formatDate(user.lastSignInAt, true) ?? "Never"}</td>
-                    <td>{formatDate(user.emailConfirmedAt) ?? "Not confirmed"}</td>
-                  </tr>
-                ))}
+                {filtered.map((user) => {
+                  const isSelf = Boolean(currentUserId && user.id === currentUserId);
+                  return (
+                    <tr key={user.id}>
+                      <td><strong>{user.email || user.id}</strong></td>
+                      <td><span className={`admin-status ${user.isAdmin && user.isActive ? "admin-status-verified" : ""}`}>{roleLabel(user)}</span></td>
+                      <td>{user.provider}</td>
+                      <td>{formatDate(user.createdAt) ?? "—"}</td>
+                      <td>{formatDate(user.lastSignInAt, true) ?? "Never"}</td>
+                      <td>{formatDate(user.emailConfirmedAt) ?? "Not confirmed"}</td>
+                      <td>
+                        {isSelf ? (
+                          <span className="admin-help-text">Current session</span>
+                        ) : (
+                          <button
+                            type="button"
+                            className="admin-text-action admin-text-action-danger"
+                            onClick={() => openConfirm(user)}
+                            aria-label={`Delete ${user.email || user.id}`}
+                          >
+                            Delete
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
         )}
       </section>
+
+      {pendingDelete && (
+        <AdminConfirmDialog
+          titleId="admin-delete-user-title"
+          title="Delete account?"
+          confirmLabel="Delete account"
+          busyLabel="Deleting…"
+          busy={isDeleting}
+          error={deleteError}
+          warning={pendingDelete.isAdmin && pendingDelete.isActive ? {
+            title: "Active administrator account",
+            detail: "Deleting this account will immediately revoke its WayFinder admin access.",
+          } : null}
+          onCancel={closeConfirm}
+          onConfirm={() => void confirmDelete()}
+        >
+          This permanently deletes <strong>{pendingDelete.email || pendingDelete.id}</strong> from Supabase Auth along with their saved schedule and profile data. This cannot be undone.
+        </AdminConfirmDialog>
+      )}
     </>
   );
 }

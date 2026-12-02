@@ -360,6 +360,25 @@ export async function saveAdminFaculty(
   }
 }
 
+export async function deleteAdminFaculty(session: AdminSession, facultyId: string): Promise<void> {
+  if (!facultyId) throw new Error("The faculty record ID is missing.");
+  let deletedId: string;
+  try {
+    deletedId = await adminRequest<string>(session, "rpc/delete_wayfinder_faculty", {
+      method: "POST",
+      body: JSON.stringify({ p_id: facultyId }),
+    });
+  } catch (error) {
+    if (error instanceof Error && /Could not find the function|PGRST202|schema cache/i.test(error.message)) {
+      throw new Error("Faculty deletion needs migration 0019 applied. Ask the database administrator to run supabase/migrations/0019_wayfinder_faculty_delete.sql and refresh the API schema cache.");
+    }
+    throw error;
+  }
+  if (deletedId !== facultyId) {
+    throw new Error("The faculty deletion could not be confirmed. Refresh the directory before retrying.");
+  }
+}
+
 interface UserRow {
   id: string;
   email: string;
@@ -406,6 +425,23 @@ export async function fetchAdminUsers(session: AdminSession): Promise<AdminUser[
     after = page[page.length - 1].id;
   }
   return all.map(toAdminUser);
+}
+
+export async function deleteAdminUser(session: AdminSession, userId: string): Promise<void> {
+  if (userId === session.user.id) {
+    throw new Error("You cannot delete the administrator account you are currently signed in with.");
+  }
+  try {
+    await adminRequest<string>(session, "rpc/wayfinder_admin_delete_user", {
+      method: "POST",
+      body: JSON.stringify({ p_user_id: userId }),
+    });
+  } catch (error) {
+    if (error instanceof Error && /Could not find the function|PGRST202|schema cache/i.test(error.message)) {
+      throw new Error("Account deletion needs migration 0018 applied. Ask the database administrator to run supabase/migrations/0018_wayfinder_admin_delete_user.sql and refresh the API schema cache.");
+    }
+    throw error;
+  }
 }
 
 const BUILDING_PHOTOS = "building-photos";

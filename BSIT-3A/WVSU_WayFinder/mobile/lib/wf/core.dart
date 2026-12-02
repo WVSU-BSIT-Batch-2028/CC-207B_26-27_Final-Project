@@ -135,7 +135,7 @@ class WFData {
         'aka': name == 'Parking Lot' ? ['Parking Lot'] : [], 'shape': name, 'kind': 'Campus place',
         'floors': [], 'entrance': 'none', 'rooms': {}};
     }
-    places['rotc-alumni']['aka'] = ['Alumni Office'];
+    if (places['rotc-alumni'] case Map rotc) rotc['aka'] = ['Alumni Office'];
     for (final gate in ['Main', 'Second', 'Back']) {
       for (final direction in ['Entrance', 'Exit']) {
         final place = places['outline-${normalizePlace('$direction $gate Gate')}'] as Map;

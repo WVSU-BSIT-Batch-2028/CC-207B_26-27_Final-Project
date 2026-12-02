@@ -44,7 +44,9 @@ export default function AdminPlaceTable({
               <td>
                 <div className="admin-record-name">
                   <span className="admin-record-icon">
-                    <AdminIcon name={place.kind === "building" ? "building" : place.kind === "room" ? "rooms" : place.kind === "office" ? "office" : place.kind === "college" ? "college" : place.kind === "unit" ? "building" : "landmark"} size={19} />
+                    {place.photoUrl
+                      ? <img className="admin-record-thumb" src={place.photoUrl} alt="" />
+                      : <AdminIcon name={place.kind === "building" ? "building" : place.kind === "room" ? "rooms" : place.kind === "office" ? "office" : place.kind === "college" ? "college" : place.kind === "unit" ? "building" : "landmark"} size={19} />}
                   </span>
                   <span>
                     <strong>{place.name}</strong>

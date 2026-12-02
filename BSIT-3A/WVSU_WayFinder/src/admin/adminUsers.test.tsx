@@ -32,7 +32,11 @@ const accounts = [
     last_sign_in_at: null, email_confirmed_at: null, provider: "google", is_admin: false, is_active: false },
 ];
 
-function baseMock(usersResponse: () => Response, rpcCalls: unknown[]) {
+function baseMock(
+  usersResponse: () => Response,
+  rpcCalls: unknown[],
+  deleteResponse?: (body: unknown) => Response,
+) {
   return vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const { pathname } = new URL(String(input));
     if (pathname === "/auth/v1/token") return json({ access_token: accessToken, refresh_token: "refresh", expires_at: expiresAt(), user: operator });
@@ -43,13 +47,18 @@ function baseMock(usersResponse: () => Response, rpcCalls: unknown[]) {
       rpcCalls.push(JSON.parse(String(init.body)));
       return usersResponse();
     }
+    if (pathname === "/rest/v1/rpc/wayfinder_admin_delete_user" && init?.method === "POST") {
+      const payload = JSON.parse(String(init.body));
+      rpcCalls.push({ delete: payload });
+      return deleteResponse ? deleteResponse(payload) : json(payload.p_user_id);
+    }
     if (pathname === "/auth/v1/logout") return new Response(null, { status: 204 });
     throw new Error(`Unexpected request to ${pathname}`);
   });
 }
 
 describe("administrator user directory page", () => {
-  it("lists every account with its role, and asks the guarded function for pages by ID", async () => {
+  it("lists every account with its role, hides delete for the active session, and asks the guarded function for pages by ID", async () => {
     const rpcCalls: unknown[] = [];
     await renderApp("/admin/users", baseMock(() => json(accounts), rpcCalls));
     await signIn();
@@ -60,11 +69,61 @@ describe("administrator user directory page", () => {
     expect(rows).toHaveLength(2);
     expect(within(rows[0]).getByText("operator@example.test")).toBeInTheDocument();
     expect(within(rows[0]).getByText("Administrator")).toBeInTheDocument();
+    expect(within(rows[0]).getByText("Current session")).toBeInTheDocument();
+    expect(within(rows[0]).queryByRole("button", { name: /Delete/i })).toBeNull();
     expect(within(rows[1]).getByText("student@wvsu.test")).toBeInTheDocument();
     expect(within(rows[1]).getByText("Account")).toBeInTheDocument();
     expect(within(rows[1]).getByText("Never")).toBeInTheDocument();
+    expect(within(rows[1]).getByRole("button", { name: "Delete student@wvsu.test" })).toBeInTheDocument();
     expect(screen.queryByText(/password/i, { selector: "td" })).toBeNull();
     expect(rpcCalls).toEqual([{ p_search: null, p_limit: 500, p_after_id: null }]);
+  });
+
+  it("confirms before deleting an account and removes it from the list", async () => {
+    const rpcCalls: unknown[] = [];
+    await renderApp("/admin/users", baseMock(() => json(accounts), rpcCalls));
+    await signIn();
+
+    await screen.findByRole("table");
+    await userEvent.click(screen.getByRole("button", { name: "Delete student@wvsu.test" }));
+
+    const dialog = await screen.findByRole("dialog", { name: "Delete account?" });
+    expect(within(dialog).getByText("student@wvsu.test")).toBeInTheDocument();
+
+    // Cancelling closes the modal without invoking the delete RPC.
+    await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.getByText("student@wvsu.test")).toBeInTheDocument();
+
+    // Confirming calls the delete RPC and updates the table and counts.
+    await userEvent.click(screen.getByRole("button", { name: "Delete student@wvsu.test" }));
+    const confirmDialog = await screen.findByRole("dialog", { name: "Delete account?" });
+    await userEvent.click(within(confirmDialog).getByRole("button", { name: "Delete account" }));
+
+    expect(await screen.findByText((_, node) => node?.textContent === "1 of 1 accounts")).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.queryByText("student@wvsu.test")).toBeNull();
+    expect(rpcCalls).toContainEqual({ delete: { p_user_id: "00000000-0000-0000-0000-00000000000b" } });
+  });
+
+  it("explains when migration 0018 is missing during delete and keeps the user row", async () => {
+    await renderApp(
+      "/admin/users",
+      baseMock(
+        () => json(accounts),
+        [],
+        () => json({ code: "PGRST202", message: "Could not find the function public.wayfinder_admin_delete_user in the schema cache" }, 404),
+      ),
+    );
+    await signIn();
+
+    await screen.findByRole("table");
+    await userEvent.click(screen.getByRole("button", { name: "Delete student@wvsu.test" }));
+    const dialog = await screen.findByRole("dialog", { name: "Delete account?" });
+    await userEvent.click(within(dialog).getByRole("button", { name: "Delete account" }));
+
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(/migration 0018 applied/);
+    expect(within(screen.getByRole("table")).getByText("student@wvsu.test")).toBeInTheDocument();
   });
 
   it("explains when the database function has not been installed yet", async () => {

@@ -241,7 +241,7 @@ export default function PlaceFormDrawer({ onClose, initialKind = "building", pla
 
             {form.kind === "building" && (
               <label className="admin-field">
-                <span className="admin-field-label">Upload photo <em>{uploading ? "Uploading…" : "PNG, JPG or WEBP, up to 5 MB"}</em></span>
+                <span className="admin-field-label">Upload card photo <em>{uploading ? "Uploading…" : "PNG, JPG or WEBP, up to 5 MB"}</em></span>
                 <input type="file" accept="image/png,image/jpeg,image/webp" disabled={uploading || saving} onChange={(event) => {
                   const file = event.target.files?.[0];
                   event.target.value = "";
@@ -250,10 +250,28 @@ export default function PlaceFormDrawer({ onClose, initialKind = "building", pla
               </label>
             )}
 
-            <label className="admin-field">
-              <span className="admin-field-label">Photo URL <em>Optional</em></span>
-              <input type="url" value={form.photoUrl} onChange={(event) => update("photoUrl", event.target.value)} placeholder="https://..." />
-            </label>
+            <div className="admin-field">
+              <label className="admin-field-label" htmlFor="admin-place-photo-url">Card photo URL <em>Optional</em></label>
+              <div className="admin-photo-url-row">
+                <input
+                  id="admin-place-photo-url"
+                  type="url"
+                  value={form.photoUrl}
+                  onChange={(event) => update("photoUrl", event.target.value)}
+                  placeholder="https://..."
+                />
+                {form.photoUrl && (
+                  <button
+                    type="button"
+                    className="admin-button admin-button-outline"
+                    onClick={() => update("photoUrl", "")}
+                    disabled={saving || uploading}
+                  >
+                    Remove
+                  </button>
+                )}
+              </div>
+            </div>
 
             <div className="admin-field">
               <span className="admin-field-label">Map coordinates <em>Optional</em></span>
@@ -299,7 +317,7 @@ export default function PlaceFormDrawer({ onClose, initialKind = "building", pla
             <div className="admin-phone">
               <div className="admin-phone-screen">
                 {form.photoUrl ? (
-                  <img className="admin-phone-photo" src={form.photoUrl} alt="" onError={(event) => { event.currentTarget.style.display = "none"; }} />
+                  <img key={form.photoUrl} className="admin-phone-photo" src={form.photoUrl} alt="" onError={(event) => { event.currentTarget.style.display = "none"; }} />
                 ) : (
                   <div className="admin-phone-photo admin-phone-photo-empty">No photo yet</div>
                 )}

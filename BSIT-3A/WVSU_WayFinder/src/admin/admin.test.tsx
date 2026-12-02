@@ -104,6 +104,62 @@ describe("administrator routes in the redesigned app", () => {
     expect(reads).toBe(existingReads);
   });
 
+  it("confirms before deleting a faculty record and handles missing migration 0019", async () => {
+    const facultyId = "00000000-0000-0000-0000-000000000456";
+    let record: Record<string, unknown> | undefined = {
+      id: facultyId,
+      full_name: "Dr. Maria Santos",
+      position_title: "Professor",
+      status: "verified",
+      source: "Official directory",
+      verified_by: user.id,
+      verified_at: "2026-12-01T00:00:00Z",
+    };
+    let failDelete = true;
+    const deletePayloads: unknown[] = [];
+
+    await renderApp("/admin/faculty", vi.fn(async (input, init) => {
+      const { pathname } = new URL(String(input));
+      if (pathname === "/auth/v1/token") return json({ access_token: accessToken, refresh_token: "refresh", expires_at: expiresAt(), user });
+      if (pathname === "/rest/v1/rpc/is_wayfinder_admin") return json(true);
+      if (pathname === "/rest/v1/wayfinder_admin_places") return json([]);
+      if (pathname === "/rest/v1/wayfinder_admin_faculty") return json(record ? [record] : []);
+      if (pathname === "/rest/v1/rpc/delete_wayfinder_faculty" && init?.method === "POST") {
+        const body = JSON.parse(String(init.body));
+        deletePayloads.push(body);
+        if (failDelete) {
+          return json({ code: "PGRST202", message: "Could not find the function public.delete_wayfinder_faculty in the schema cache" }, 404);
+        }
+        record = undefined;
+        return json(body.p_id);
+      }
+      if (pathname === "/auth/v1/logout") return new Response(null, { status: 204 });
+      throw new Error(`Unexpected request to ${pathname}`);
+    }));
+    await signIn();
+
+    expect(await screen.findByRole("cell", { name: /Dr\. Maria Santos/ })).toBeInTheDocument();
+
+    // Opening and cancelling leaves the record intact.
+    await userEvent.click(screen.getByRole("button", { name: "Delete Dr. Maria Santos" }));
+    const cancelDialog = await screen.findByRole("dialog", { name: "Delete faculty record?" });
+    await userEvent.click(within(cancelDialog).getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+
+    // Confirming shows migration 0019 message on PGRST202, then succeeds once available.
+    await userEvent.click(screen.getByRole("button", { name: "Delete Dr. Maria Santos" }));
+    const dialog = await screen.findByRole("dialog", { name: "Delete faculty record?" });
+    await userEvent.click(within(dialog).getByRole("button", { name: "Delete faculty" }));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(/migration 0019 applied/);
+    expect(within(screen.getByRole("table")).getByText("Dr. Maria Santos")).toBeInTheDocument();
+
+    failDelete = false;
+    await userEvent.click(within(dialog).getByRole("button", { name: "Delete faculty" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(await screen.findByText("No faculty records yet")).toBeInTheDocument();
+    expect(deletePayloads).toEqual([{ p_id: facultyId }, { p_id: facultyId }]);
+  });
+
   it("creates and edits places through guarded endpoints and sends an exact edit token", async () => {
     const initialTimestamp = "2026-11-30T10:20:30.123456+00:00";
     const updatedTimestamp = "2026-11-30T10:20:32.421785+00:00";
