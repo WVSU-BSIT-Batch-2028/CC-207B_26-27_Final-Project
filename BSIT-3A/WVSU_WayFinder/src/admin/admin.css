@@ -186,6 +186,8 @@
 .admin-map-warning strong, .admin-map-warning span { display: block; }
 .admin-map-warning strong { font-size: .86rem; }
 .admin-map-warning span { margin-top: 4px; font-size: .78rem; line-height: 1.5; }
+.admin-success-notice { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; padding: 13px 16px; border: 1px solid #b7e1c7; border-radius: 14px; background: #eaf7ef; color: #166534; font-size: .86rem; font-weight: 700; }
+.admin-success-notice > span { display: inline-flex; align-items: center; gap: 9px; min-width: 0; }
 .admin-page-heading a.admin-button { text-decoration: none; }
 .admin-building-row { flex-wrap: wrap; }
 .admin-building-row .admin-status { margin-left: auto; }

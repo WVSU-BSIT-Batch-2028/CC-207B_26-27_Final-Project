@@ -88,6 +88,7 @@ describe("administrator user directory page", () => {
     await userEvent.click(screen.getByRole("button", { name: "Delete student@wvsu.test" }));
 
     const dialog = await screen.findByRole("dialog", { name: "Delete account?" });
+    expect(within(dialog).getByText(/Are you sure you want to delete/i)).toBeInTheDocument();
     expect(within(dialog).getByText("student@wvsu.test")).toBeInTheDocument();
 
     // Cancelling closes the modal without invoking the delete RPC.
@@ -101,6 +102,7 @@ describe("administrator user directory page", () => {
     await userEvent.click(within(confirmDialog).getByRole("button", { name: "Delete account" }));
 
     expect(await screen.findByText((_, node) => node?.textContent === "1 of 1 accounts")).toBeInTheDocument();
+    expect(await screen.findByRole("status")).toHaveTextContent("Deleted account student@wvsu.test.");
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(screen.queryByText("student@wvsu.test")).toBeNull();
     expect(rpcCalls).toContainEqual({ delete: { p_user_id: "00000000-0000-0000-0000-00000000000b" } });

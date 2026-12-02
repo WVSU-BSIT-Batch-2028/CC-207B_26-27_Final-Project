@@ -30,6 +30,7 @@ export default function UsersPage() {
   const [pendingDelete, setPendingDelete] = useState<AdminUser | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState("");
+  const [notice, setNotice] = useState("");
 
   function load() {
     setStatus("loading");
@@ -89,9 +90,11 @@ export default function UsersPage() {
     setIsDeleting(true);
     setDeleteError("");
     try {
-      await deleteUser(target.id, target.email || target.id);
+      const label = target.email || target.id;
+      await deleteUser(target.id, label);
       setUsers((current) => current.filter((item) => item.id !== target.id));
       setPendingDelete(null);
+      setNotice(`Deleted account ${label}.`);
     } catch (failure: unknown) {
       setDeleteError(failure instanceof Error ? failure.message : "The account could not be deleted.");
     } finally {
@@ -137,6 +140,15 @@ export default function UsersPage() {
         <span className="admin-result-count"><strong>{filtered.length}</strong> of {users.length} accounts</span>
         <span className="admin-help-text">Administrator changes are made in Supabase, not here.</span>
       </div>
+
+      {notice && (
+        <div className="admin-success-notice" role="status">
+          <span><AdminIcon name="check" size={17} /> {notice}</span>
+          <button type="button" className="admin-close-button" onClick={() => setNotice("")} aria-label="Dismiss notification">
+            <AdminIcon name="close" size={16} />
+          </button>
+        </div>
+      )}
 
       <section className="admin-panel admin-table-panel">
         {status === "loading" && <div className="admin-empty"><strong>Loading accounts…</strong></div>}
@@ -217,7 +229,7 @@ export default function UsersPage() {
           onCancel={closeConfirm}
           onConfirm={() => void confirmDelete()}
         >
-          This permanently deletes <strong>{pendingDelete.email || pendingDelete.id}</strong> from Supabase Auth along with their saved schedule and profile data. This cannot be undone.
+          Are you sure you want to delete <strong>{pendingDelete.email || pendingDelete.id}</strong>? This permanently removes the account from Supabase Auth along with their saved schedule and profile data. This cannot be undone.
         </AdminConfirmDialog>
       )}
     </>

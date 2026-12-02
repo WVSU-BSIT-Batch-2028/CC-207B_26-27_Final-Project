@@ -24,6 +24,7 @@ export default function FacultyPage() {
   const [pendingDelete, setPendingDelete] = useState<AdminFaculty | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState("");
+  const [notice, setNotice] = useState("");
 
   function openDelete(faculty: AdminFaculty) {
     setDeleteError("");
@@ -45,6 +46,7 @@ export default function FacultyPage() {
       await deleteFaculty(target.id, target.fullName);
       if (editing?.id === target.id) setEditing(null);
       setPendingDelete(null);
+      setNotice(`Removed ${target.fullName} from the faculty directory.`);
     } catch (failure: unknown) {
       setDeleteError(failure instanceof Error ? failure.message : "The faculty record could not be deleted.");
     } finally {
@@ -136,6 +138,15 @@ export default function FacultyPage() {
         <span className="admin-help-text">Only verified faculty profiles are returned to students.</span>
       </div>
 
+      {notice && (
+        <div className="admin-success-notice" role="status">
+          <span><AdminIcon name="check" size={17} /> {notice}</span>
+          <button type="button" className="admin-close-button" onClick={() => setNotice("")} aria-label="Dismiss notification">
+            <AdminIcon name="close" size={16} />
+          </button>
+        </div>
+      )}
+
       <section className="admin-panel admin-table-panel">
         {filtered.length === 0 ? (
           <div className="admin-empty">
@@ -218,7 +229,7 @@ export default function FacultyPage() {
           onCancel={closeDelete}
           onConfirm={() => void confirmDelete()}
         >
-          This permanently removes <strong>{pendingDelete.fullName}</strong> from the faculty directory in Supabase. This cannot be undone.
+          Are you sure you want to delete <strong>{pendingDelete.fullName}</strong>? This permanently removes the record from the faculty directory in Supabase. This cannot be undone.
         </AdminConfirmDialog>
       )}
     </>

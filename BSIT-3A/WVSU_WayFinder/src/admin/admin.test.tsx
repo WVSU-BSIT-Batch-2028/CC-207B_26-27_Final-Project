@@ -143,6 +143,7 @@ describe("administrator routes in the redesigned app", () => {
     // Opening and cancelling leaves the record intact.
     await userEvent.click(screen.getByRole("button", { name: "Delete Dr. Maria Santos" }));
     const cancelDialog = await screen.findByRole("dialog", { name: "Delete faculty record?" });
+    expect(within(cancelDialog).getByText(/Are you sure you want to delete/i)).toBeInTheDocument();
     await userEvent.click(within(cancelDialog).getByRole("button", { name: "Cancel" }));
     expect(screen.queryByRole("dialog")).toBeNull();
 
@@ -156,6 +157,7 @@ describe("administrator routes in the redesigned app", () => {
     failDelete = false;
     await userEvent.click(within(dialog).getByRole("button", { name: "Delete faculty" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(await screen.findByRole("status")).toHaveTextContent("Removed Dr. Maria Santos from the faculty directory.");
     expect(await screen.findByText("No faculty records yet")).toBeInTheDocument();
     expect(deletePayloads).toEqual([{ p_id: facultyId }, { p_id: facultyId }]);
   });
@@ -267,5 +269,80 @@ describe("administrator routes in the redesigned app", () => {
     expect(screen.getByText("Monday, 10 AM")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("link", { name: "Show office on map" }));
     expect(screen.getByRole("button", { name: "QH 1, Floor 1" })).toBeInTheDocument();
+  });
+
+  it("edits a building card photo and coordinates from the Campus map tab", async () => {
+    const updatedAt1 = "2026-12-01T10:00:00Z";
+    const updatedAt2 = "2026-12-01T10:05:00Z";
+    let building: Record<string, unknown> = {
+      id: "wf-building-quezon",
+      kind: "building",
+      name: "Quezon Hall",
+      status: "verified",
+      source: "Campus inventory",
+      lng: null,
+      lat: null,
+      photo_url: null,
+      updated_at: updatedAt1,
+      verified_at: updatedAt1,
+    };
+
+    await renderApp("/admin/campus-map", vi.fn(async (input, init) => {
+      const { pathname } = new URL(String(input));
+      if (pathname === "/auth/v1/token") return json({ access_token: accessToken, refresh_token: "refresh", expires_at: expiresAt(), user });
+      if (pathname === "/rest/v1/rpc/is_wayfinder_admin") return json(true);
+      if (pathname === "/rest/v1/wayfinder_admin_faculty") return json([]);
+      if (pathname === "/rest/v1/wayfinder_admin_places") return json([building]);
+      if (pathname === "/rest/v1/rpc/save_wayfinder_place" && init?.method === "POST") {
+        const body = JSON.parse(String(init.body));
+        expect(body).toEqual({
+          p_id: "wf-building-quezon",
+          p_expected_updated_at: updatedAt1,
+          p_values: {
+            kind: "building",
+            name: "Quezon Hall",
+            photo_url: "https://cdn.example.test/quezon.jpg",
+            lng: 122.5621,
+            lat: 10.7135,
+            status: "verified",
+          },
+        });
+        building = {
+          ...building,
+          photo_url: body.p_values.photo_url,
+          lng: body.p_values.lng,
+          lat: body.p_values.lat,
+          updated_at: updatedAt2,
+        };
+        return json(body.p_id);
+      }
+      throw new Error(`Unexpected request to ${pathname}`);
+    }));
+    await signIn();
+
+    expect(await screen.findByText(/Coordinates not added · No card photo/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Edit photo and coordinates for Quezon Hall" }));
+
+    const drawer = within(await screen.findByRole("dialog"));
+    await userEvent.type(drawer.getByLabelText(/Card photo URL/), "https://cdn.example.test/quezon.jpg");
+    await userEvent.type(drawer.getByLabelText("Longitude"), "122.5621");
+    await userEvent.type(drawer.getByLabelText("Latitude"), "10.7135");
+    await userEvent.click(drawer.getByRole("button", { name: "Save" }));
+
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(await screen.findByText(/10\.7135, 122\.5621 · Card photo set/)).toBeInTheDocument();
+  });
+
+  it("shows live Supabase building card photos on the student map card", async () => {
+    await renderApp("/map/place/nursing", vi.fn(async (input) => {
+      const { pathname } = new URL(String(input));
+      if (pathname === "/rest/v1/places") {
+        return json([{ id: "bldg-college-of-nursing", photo_url: "https://cdn.example.test/nursing-live.jpg" }]);
+      }
+      throw new Error(`Unexpected request to ${pathname}`);
+    }));
+
+    const img = await screen.findByRole("img", { name: "College of Nursing" });
+    expect(img).toHaveAttribute("src", "https://cdn.example.test/nursing-live.jpg");
   });
 });
