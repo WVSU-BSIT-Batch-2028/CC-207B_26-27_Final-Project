@@ -849,25 +849,17 @@ class _ProcState extends State<ProcessScreen> {
     if (o == null) return const UnavailableScreen('University process', 'This process guide is unavailable.', back: '/directory?tab=processes');
     final done = s.procDone[id] ?? [], n = steps.length, stops = procStops(pr), next = nextOf(pr, done);
     void toggle(int k) => s.update(() { final a = s.procDone.putIfAbsent(id, () => []); a.contains(k) ? a.remove(k) : a.add(k); });
-    final orderIc = {'ticket': Icons.confirmation_number_outlined, 'door': Icons.door_front_door_outlined, 'pay': Icons.payments_outlined};
     return Screen(tab: s.showAppTabs ? Tab4.directory : null, child: Column(children: [TopBar(title: 'Process', backLabel: (o['short'] ?? o['name']) as String, back: '/directory/office/${pr['office']}'),
       Expanded(child: ListView(padding: const EdgeInsets.fromLTRB(20, 0, 20, 110), children: [
         Text(pr['title'] as String, style: T.h1()), const SizedBox(height: 8),
-        pr['order'] != null ? Row(children: [const Icon(Ic.pin, size: 18, color: C.goldDeep), const SizedBox(width: 6), Expanded(child: Text('${o['name']}, ${d.where(o)}', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: C.body)))]) : Text(pr['intro'] as String, style: T.body),
+        Text((pr['intro'] ?? pr['short'] ?? '') as String, style: T.body),
         if (pr['sample'] == true) ...[const SizedBox(height: 8), NoteBox(Text('Sample steps for the prototype. Confirm the order with ${o['short'] ?? o['name']}.'), kind: NK.warn)],
         const SizedBox(height: 20),
         Container(padding: const EdgeInsets.fromLTRB(16, 14, 16, 14), decoration: cardDeco(), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Row(children: [Expanded(child: Text(done.length == n ? 'All steps done' : '${done.length} of $n steps done', style: T.h3)), if (next != null) TextButton(onPressed: () => _goStep(next), child: Text('Next: step $next', style: const TextStyle(fontWeight: FontWeight.w700, color: C.navy2)))]),
           const SizedBox(height: 10), ProgressBar(done.length, n)])),
         const SizedBox(height: 20),
-        if (pr['order'] != null) Container(padding: const EdgeInsets.all(16), decoration: BoxDecoration(color: C.navy, borderRadius: BorderRadius.circular(22)), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          const Text('Start online. On campus, visit Registrar → Cashier → Registrar.', style: TextStyle(fontFamily: T.display, fontWeight: FontWeight.w600, fontSize: 19, height: 1.25, color: Colors.white)), const SizedBox(height: 14),
-          Row(children: [for (var i = 0; i < (pr['order'] as List).length; i++) ...[
-            if (i > 0) Expanded(child: Container(height: 2, margin: const EdgeInsets.only(bottom: 22), color: const Color(0xB3F3B53A))),
-            Column(children: [Container(width: 40, height: 40, decoration: BoxDecoration(shape: BoxShape.circle, color: i == 0 ? C.gold : const Color(0x1FFFFFFF)), child: Icon(orderIc[pr['order'][i][1]], color: i == 0 ? C.navy : Colors.white, size: 20)), const SizedBox(height: 6),
-              Text(pr['order'][i][0] as String, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: Color(0xFFDCE6F8)))])]]),
-        ]))
-        else Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Row(children: [const Expanded(child: Text('Buildings to walk to', style: T.h2)), Text('${stops.length} stops', style: T.small)]), const SizedBox(height: 10),
           for (var i = 0; i < stops.length; i++) Builder(builder: (_) { final st = stopState(stops[i], done, next), pl = d.places[stops[i].place];
             return Container(margin: const EdgeInsets.only(bottom: 8), padding: const EdgeInsets.all(12), decoration: cardDeco(border: st == 'now' ? C.goldLine : C.line, color: st == 'now' ? const Color(0xFFFFFBEF) : Colors.white), child: Row(children: [
@@ -887,12 +879,12 @@ class _ProcState extends State<ProcessScreen> {
             const SizedBox(width: 12),
             Expanded(child: Container(padding: const EdgeInsets.only(top: 10), decoration: reading ? BoxDecoration(color: const Color(0x29F3B53A), borderRadius: BorderRadius.circular(14)) : null, child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text.rich(TextSpan(text: st['title'] as String, style: T.h3.copyWith(color: isDone ? C.ok : C.ink), children: [if (st['optional'] == true) const WidgetSpan(alignment: PlaceholderAlignment.middle, child: Padding(padding: EdgeInsets.only(left: 6), child: Tag('If needed')))])),
-              if (pl != null && pr['order'] == null) Padding(padding: const EdgeInsets.only(top: 4), child: Row(children: [Silhouette(pl['shape'] as String?, size: 18), const SizedBox(width: 6), Text('${st['office'] != null ? '${shortOf(d, st['office'] as String)}, ' : ''}${pl['name']}', style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: C.body))])),
+              if (pl != null) Padding(padding: const EdgeInsets.only(top: 4), child: Row(children: [Silhouette(pl['shape'] as String?, size: 18), const SizedBox(width: 6), Text('${st['office'] != null ? '${shortOf(d, st['office'] as String)}, ' : ''}${pl['name']}', style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: C.body))])),
               const SizedBox(height: 6), Text(st['body'] as String, style: T.body.copyWith(fontSize: 15)),
               if (st['fields'] != null) Container(margin: const EdgeInsets.only(top: 6), padding: const EdgeInsets.fromLTRB(14, 10, 12, 10), width: double.infinity, decoration: cardDeco(r: 14), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [for (final f in st['fields'] as List) Text('•  $f', style: const TextStyle(fontSize: 14.5, height: 1.6, color: C.ink))])),
               if (st['action'] == 'ticketon') Padding(padding: const EdgeInsets.only(top: 8), child: Btn('Open WVSU Ticketon', icon: Ic.ext, small: true, onTap: () => openUrl(context, d.wf['links']['ticketon'] as String))),
               if (st['action'] == 'map') Padding(padding: const EdgeInsets.only(top: 8), child: Btn('Show Registrar on map', kind: BK.outline, icon: Ic.map, small: true, to: '/map/place/${st['place']}?${st['office'] != null ? 'office=${st['office']}&' : ''}from=process&pid=$id&step=$k&settled=1')),
-              if (pl != null && st['action'] == null && pr['order'] == null) LinkBtn('Show on map', icon: Ic.map, to: '/map/place/${st['place']}?${st['office'] != null ? 'office=${st['office']}&' : ''}from=process&pid=$id&step=$k&settled=1'),
+              if (pl != null && st['action'] == null) LinkBtn('Show on map', icon: Ic.map, to: '/map/place/${st['place']}?${st['office'] != null ? 'office=${st['office']}&' : ''}from=process&pid=$id&step=$k&settled=1'),
             ]))),
           ]))); }),
         if (pr['order'] != null) ...[Btn('View official requirements', kind: BK.ghost, icon: Ic.ext, wide: true, onTap: () => openUrl(context, d.wf['links']['charter'] as String)), const SizedBox(height: 8),

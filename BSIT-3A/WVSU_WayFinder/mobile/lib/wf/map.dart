@@ -44,6 +44,24 @@ Widget backPill(BuildContext context, String label, {String? to}) =>
     BackPill(label: label, elevated: true, onTap: () => to != null ? context.go(to) : goBack(context, '/map'));
 
 /* ---------- 18–19 campus map + search ---------- */
+/// Colour key for a map category. Each colour matches the building's shape on the campus map.
+Color categoryKeyColor(String category) => switch (category) {
+  'academic' => const Color(0xFF6F8CC2),
+  'green' => const Color(0xFF6E9E4A),
+  'parking' => const Color(0xFFCBC2AF),
+  _ => const Color(0xFFA99068),
+};
+
+class CategoryDot extends StatelessWidget {
+  const CategoryDot(this.category, {super.key});
+  final String category;
+  @override
+  Widget build(BuildContext context) => Container(
+    width: 12, height: 12,
+    decoration: BoxDecoration(shape: BoxShape.circle, color: categoryKeyColor(category)),
+  );
+}
+
 class MapHomeScreen extends StatefulWidget { const MapHomeScreen({super.key, this.q = '', this.guest = false, this.focus = false, this.routeFrom, this.routePreview = false}); final String? routeFrom; final bool routePreview; final String q; final bool guest, focus; @override State<MapHomeScreen> createState() => _MapHomeState(); }
 class _MapHomeState extends State<MapHomeScreen> {
   late final tc = TextEditingController(text: widget.q);
@@ -95,6 +113,8 @@ class _MapHomeState extends State<MapHomeScreen> {
     }
     Widget filter(String label, String? value) => FilterChip(
       label: Text(label),
+      avatar: value == null ? null : CategoryDot(value),
+      showCheckmark: value == null,
       selected: category == value,
       onSelected: (selected) => setState(() => category = selected ? value : null),
       materialTapTargetSize: MaterialTapTargetSize.padded,
@@ -177,10 +197,11 @@ class _MapHomeState extends State<MapHomeScreen> {
           for (final entry in categories.entries)
             if (category == null || category == entry.key) ...[
               const SizedBox(height: 8),
-              Text(entry.value, style: T.label),
+              Row(children: [CategoryDot(entry.key), const SizedBox(width: 8), Text(entry.value, style: T.label)]),
               ListBox([
                 for (final place in places.where((place) => place.category == entry.key))
                   Row2(title: place.label,
+                    leading: CategoryDot(entry.key),
                     sub: (d.places[d.placeByShape(place.shape)]?['plans'] as Map?)?.isNotEmpty == true ? 'Floor plan' : 'Campus map',
                     onTap: () => selectPlace(place.shape)),
               ]),
