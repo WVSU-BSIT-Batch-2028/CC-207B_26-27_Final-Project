@@ -94,7 +94,7 @@ describe("redesigned mode isolation", () => {
     ["/profile", "Go to sign-in"],
     ["/scan/review", "Upload your timetable"],
     ["/lock", "Class reminders are not available yet."],
-    ["/ask/answer", "The AI Guide requires a Supabase connection."],
+    ["/ask/answer", "Public campus answers require a Supabase connection."],
     ["/class/CIT%20213/1", "This class meeting is not in your saved schedule."],
     ["/directory?tab=faculty", "Faculty directory requires a Supabase connection."],
     ["/directory/process/unknown-process", "This process guide is unavailable."],
