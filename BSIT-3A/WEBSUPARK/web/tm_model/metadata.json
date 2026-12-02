@@ -1,0 +1,26 @@
+{
+  "tfjsVersion": "1.7.4",
+  "tmVersion": "2.4.19",
+  "packageVersion": "0.8.4-alpha2",
+  "packageName": "@teachablemachine/image",
+  "timeStamp": "2026-11-27T06:16:01.279Z",
+  "userMetadata": {
+
+  },
+  "modelName": "tm-my-image-model",
+  "labels": [
+    "student S 127",
+    "student S 143",
+    "student S 105",
+    "parent S 258",
+    "parent S 294",
+    "parent S 217",
+    "faculty/staff E 490",
+    "faculty/staff E 461",
+    "faculty/staff E 427",
+    "yellow 107",
+    "yellow 513",
+    "yellow 368"
+  ],
+  "imageSize": 224
+}
