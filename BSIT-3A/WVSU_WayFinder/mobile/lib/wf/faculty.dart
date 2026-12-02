@@ -7,7 +7,8 @@ import 'map_catalog.dart';
 import 'ui.dart';
 
 class _FacultyRequest<Result> extends StatefulWidget {
-  const _FacultyRequest({required this.load, required this.builder});
+  const _FacultyRequest({this.requestKey, required this.load, required this.builder});
+  final Object? requestKey;
   final Future<Result> Function() load;
   final Widget Function(AsyncSnapshot<Result>) builder;
 
@@ -17,6 +18,17 @@ class _FacultyRequest<Result> extends StatefulWidget {
 
 class _FacultyRequestState<Result> extends State<_FacultyRequest<Result>> {
   late Future<Result> pending = widget.load();
+
+  @override
+  void didUpdateWidget(covariant _FacultyRequest<Result> oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final changed = widget.requestKey != null
+        ? widget.requestKey != oldWidget.requestKey
+        : widget.load != oldWidget.load;
+    if (changed) {
+      pending = widget.load();
+    }
+  }
 
   @override
   Widget build(BuildContext context) => FutureBuilder<Result>(future: pending, builder: (context, result) {
@@ -49,6 +61,7 @@ class _FacultyListState extends State<FacultyList> {
     if (repository == null) return const Text('Faculty directory requires a Supabase connection.', style: T.body);
     final query = widget.query.isEmpty ? '' : '?q=${enc(widget.query)}';
     return _FacultyRequest<List<Faculty>>(
+      requestKey: (repository, widget.query),
       load: () => repository.search(widget.query),
       builder: (result) {
         final records = result.data ?? const [];
@@ -80,11 +93,11 @@ class FacultyProfileScreen extends StatelessWidget {
     final state = context.wf;
     final repository = state.faculty;
     final back = '/directory?tab=faculty${query.isEmpty ? '' : '&q=${enc(query)}'}';
-    return Screen(tab: state.signed ? Tab4.directory : null, child: Column(children: [
+    return Screen(tab: state.showAppTabs ? Tab4.directory : null, child: Column(children: [
       TopBar(title: 'Faculty profile', backLabel: 'Faculty', back: back),
       Expanded(child: ListView(padding: const EdgeInsets.fromLTRB(20, 12, 20, 100), children: [
         if (repository == null) const Text('Faculty directory requires a Supabase connection.', style: T.body)
-        else _FacultyRequest<Faculty?>(load: () => repository.get(id), builder: (result) {
+        else _FacultyRequest<Faculty?>(requestKey: (repository, id), load: () => repository.get(id), builder: (result) {
           final member = result.data;
           if (member == null) return const Text('Faculty profile unavailable.', style: T.body);
           return _FacultyDetails(member);

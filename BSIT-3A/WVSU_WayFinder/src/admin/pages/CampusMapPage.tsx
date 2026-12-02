@@ -17,7 +17,7 @@ export default function CampusMapPage() {
       <div className="admin-page-heading">
         <div>
           <h1>Campus map</h1>
-          <p>Review building coordinates before connecting verified campus paths.</p>
+          <p>Review building coordinates and card photos before connecting verified campus paths.</p>
         </div>
         <Link className="admin-button admin-button-outline" to="/map">Open student map</Link>
       </div>
@@ -30,17 +30,34 @@ export default function CampusMapPage() {
       </div>
 
         <section className="admin-panel">
-          <div className="admin-panel-header"><div><h2>Buildings and coordinates</h2><p>{mappedBuildings.length} of {buildings.length} buildings have coordinates</p></div></div>
+          <div className="admin-panel-header"><div><h2>Buildings, photos, and coordinates</h2><p>{mappedBuildings.length} of {buildings.length} buildings have coordinates</p></div></div>
           <div className="admin-building-list">
             {buildings.length ? buildings.map((building) => {
               const mapped = building.lng != null && building.lat != null;
               return (
                 <div className="admin-building-row" key={building.id}>
-                  <span className="admin-record-icon"><AdminIcon name="building" /></span>
-                  <div><strong>{building.name}</strong><small>{mapped ? `${building.lat}, ${building.lng}` : "Coordinates not added"}</small></div>
+                  <span className="admin-record-icon">
+                    {building.photoUrl
+                      ? <img className="admin-record-thumb" src={building.photoUrl} alt="" />
+                      : <AdminIcon name="building" />}
+                  </span>
+                  <div>
+                    <strong>{building.name}</strong>
+                    <small>
+                      {mapped ? `${building.lat}, ${building.lng}` : "Coordinates not added"}
+                      {" · "}
+                      {building.photoUrl ? "Card photo set" : "No card photo"}
+                    </small>
+                  </div>
                   <span className={`admin-status ${mapped ? "admin-status-verified" : "admin-status-unverified"}`}>{mapped ? "Mapped" : "Needs coordinates"}</span>
-                  <button type="button" className="admin-button admin-button-outline" onClick={() => setEditing(building)}
-                    aria-label={`Edit coordinates for ${building.name}`}>Edit coordinates</button>
+                  <button
+                    type="button"
+                    className="admin-button admin-button-outline"
+                    onClick={() => setEditing(building)}
+                    aria-label={`Edit photo and coordinates for ${building.name}`}
+                  >
+                    Edit photo & coordinates
+                  </button>
                 </div>
               );
             }) : <div className="admin-empty"><strong>No buildings yet</strong><p>Add building records to begin mapping the campus.</p></div>}

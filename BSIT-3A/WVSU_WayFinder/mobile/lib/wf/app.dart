@@ -47,7 +47,7 @@ GoRouter buildWFRouter(WFState s, {String? initial}) {
       return s.demo ? _signed(c, screen) : screen;
     }),
     GoRoute(path: '/home', builder: (c, st) => _signed(c, HomeScreen(returning: q(st)['returning'] != null, first: q(st)['first'] != null))),
-    GoRoute(path: '/notifications', builder: (c, __) => notifications(c, const NotificationsScreen())),
+    GoRoute(path: '/notifications', builder: (c, __) => s.demo ? _signed(c, const NotificationsScreen()) : const LiveNotificationsScreen()),
     GoRoute(path: '/lock', builder: (c, __) => notifications(c, const LockScreen())),
     GoRoute(path: '/scan', builder: (c, st) => s.demo
         ? _signed(c, const ScanScreen())
@@ -116,7 +116,7 @@ class _WFAppState extends State<WFApp> with WidgetsBindingObserver {
   @override void dispose() { WidgetsBinding.instance.removeObserver(this); widget.state.removeListener(accountChanged); widget.state.stopScheduleSync(); router.dispose(); super.dispose(); }
   @override
   Widget build(BuildContext context) => WF(state: widget.state, child: MaterialApp.router(
-        title: 'WayFinder — WVSU', debugShowCheckedModeBanner: false, theme: wfTheme(), routerConfig: router,
+        title: 'WVSU Wayfinder', debugShowCheckedModeBanner: false, theme: wfTheme(), routerConfig: router,
         builder: (context, child) {
           final content = Stack(children: [
             child ?? const SizedBox(),

@@ -21,6 +21,7 @@ class ImportScheduleScreen extends StatefulWidget {
     this.documents,
     this.saveClasses,
     this.knowsRoom,
+    this.roomPlaceIdFor,
     this.savesToAccount = false,
     this.replacesTimetable = false,
   });
@@ -28,6 +29,9 @@ class ImportScheduleScreen extends StatefulWidget {
   final Future<int?> Function(List<ClassSession>, ScheduleDocument?)?
   saveClasses;
   final bool Function(String)? knowsRoom;
+
+  /// The places row ID for a room code, used as roomPlaceId when saving to a Live account.
+  final String? Function(String room)? roomPlaceIdFor;
   final bool savesToAccount;
   final bool replacesTimetable;
   final String? uploadId;
@@ -138,7 +142,10 @@ class _ImportScheduleScreenState extends State<ImportScheduleScreen> {
     super.didChangeDependencies();
     if (!_opening && widget.uploadId != null) {
       _opening = true;
-      _openSaved(widget.uploadId!);
+      // Defer past the build pass so setState inside _openSaved is not called during build.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _openSaved(widget.uploadId!);
+      });
     }
   }
 
@@ -231,12 +238,22 @@ class _ImportScheduleScreenState extends State<ImportScheduleScreen> {
   String? _error;
   String? _filename;
 
+  /// Drops a document whose classes could not be read, so the screen returns to the upload step.
+  void _clearUnreadDocument() {
+    _document = null;
+    _filename = null;
+    _result = null;
+    _rows.clear();
+    _recognized.clear();
+  }
+
   Future<void> _pick() async {
     final documents = _documents;
     setState(() {
       _busy = true;
       _error = null;
     });
+    var showingNewDocument = false;
     try {
       ScheduleImportResult? result;
       String? name;
@@ -273,6 +290,7 @@ class _ImportScheduleScreenState extends State<ImportScheduleScreen> {
           _rows.clear();
           _recognized.clear();
         });
+        showingNewDocument = true;
         result = kIsWeb
             ? await ScheduleImportService().importBrowserFile(
                 document.storagePath,
@@ -294,13 +312,18 @@ class _ImportScheduleScreenState extends State<ImportScheduleScreen> {
       setState(() => _filename = name);
       _showResult(result);
     } on FormatException catch (e) {
-      if (mounted) setState(() => _error = e.message);
+      if (mounted) setState(() {
+        // A failed read must not leave an empty review (Step 1) behind.
+        if (showingNewDocument) _clearUnreadDocument();
+        _error = e.message;
+      });
     } catch (_) {
       if (mounted) {
-        setState(
-          () => _error =
-              'This schedule couldn’t be read. Try a clear screenshot or an unlocked PDF, or add classes manually.',
-        );
+        setState(() {
+          if (showingNewDocument) _clearUnreadDocument();
+          _error =
+              'This schedule couldn’t be read. Try a clear screenshot or an unlocked PDF, or add classes manually.';
+        });
       }
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -362,6 +385,8 @@ class _ImportScheduleScreenState extends State<ImportScheduleScreen> {
               /* An unmatched room remains available for manual lookup. */
             }
           }
+          // Live saves have no AppScope; the caller resolves rooms from the campus catalog.
+          if (scope == null && room.isNotEmpty) placeId = widget.roomPlaceIdFor?.call(room);
           resolved[room] = placeId;
         }
         classes.add(
@@ -1008,7 +1033,7 @@ class _ImportScheduleScreenState extends State<ImportScheduleScreen> {
                           ),
                       ],
                     ],
-                    if (_error != null) Notice(_error!),
+                    if (_error != null && step != 1) Notice(_error!),
                     if (step == 1 && _busy && _result == null) ...[
                       _ScanningCard(filename: _filename, document: _document),
                     ] else if (step == 1) ...[
@@ -1453,7 +1478,7 @@ class _ImportScheduleScreenState extends State<ImportScheduleScreen> {
                                     child: const Text('Go to Home'),
                                   ),
                                   OutlinedButton(
-                                    onPressed: () => context.go('/schedule'),
+                                    onPressed: () => context.go('/schedule?view=week'),
                                     child: const Text('View my week'),
                                   ),
                                 ],
@@ -1483,7 +1508,12 @@ class _ImportScheduleScreenState extends State<ImportScheduleScreen> {
                     constraints: const BoxConstraints(maxWidth: 680),
                     child: Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-                      child: Row(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          // Save errors appear here, where the student is looking, not only at the top of the list.
+                          if (_error != null) Padding(padding: const EdgeInsets.only(bottom: 8), child: Notice(_error!)),
+                          Row(
                         children: [
                           OutlinedButton(
                             onPressed: _busy ? null : _chooseAgain,
@@ -1511,6 +1541,8 @@ class _ImportScheduleScreenState extends State<ImportScheduleScreen> {
                               ),
                             ),
                           ),
+                        ],
+                      ),
                         ],
                       ),
                     ),
@@ -1681,6 +1713,7 @@ class _ReviewClassDialogState extends State<_ReviewClassDialog> {
   late final _start = TextEditingController(text: widget.session.start);
   late final _end = TextEditingController(text: widget.session.end);
   late int _day = widget.session.weekday;
+  String? _timeOrderError;
 
   @override
   void dispose() {
@@ -1737,6 +1770,7 @@ class _ReviewClassDialogState extends State<_ReviewClassDialog> {
               _field('Ends (24h)', _end, time: true),
               _field('Room (optional)', _room),
               _field('Professor', _prof),
+              if (_timeOrderError != null) Notice(_timeOrderError!),
             ],
           ),
         ),
@@ -1751,13 +1785,11 @@ class _ReviewClassDialogState extends State<_ReviewClassDialog> {
         onPressed: () {
           if (!_form.currentState!.validate()) return;
           if (toMinutes(_end.text) <= toMinutes(_start.text)) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(
-                content: Text('End time must be after start time.'),
-              ),
-            );
+            // Shown inside the dialog: a SnackBar would render behind this modal.
+            setState(() => _timeOrderError = 'End time must be after start time.');
             return;
           }
+          setState(() => _timeOrderError = null);
           Navigator.pop(
             context,
             ClassSession(

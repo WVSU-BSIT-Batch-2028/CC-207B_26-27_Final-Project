@@ -228,8 +228,9 @@ MissingRouteEvidence missingRouteEvidence(CampusPaths paths, {String? fromBuildi
   bool covered(String? id) => entrancesOf(paths, id ?? '').any((entry) => nodes.contains(entry.nodeId));
   final bothCovered = paths.edges.isNotEmpty &&
       (nodes.contains(fromNodeId) || covered(fromBuildingId)) && covered(toBuildingId);
+  // Without a surveyed entrance at both ends, the gap is coverage, whatever edges exist elsewhere.
+  if (!bothCovered) return MissingRouteEvidence.missingCoverage;
   if (paths.edges.any((edge) => edge.access != null && edge.access != 'both')) {
-    if (!bothCovered) return MissingRouteEvidence.restrictions;
     final undirected = CampusPaths(paths.entrances, paths.nodes, [
       for (final edge in paths.edges) WalkEdge(edge.id, edge.from, edge.to, edge.lengthM),
     ], paths.floorPlans);
@@ -237,7 +238,7 @@ MissingRouteEvidence missingRouteEvidence(CampusPaths paths, {String? fromBuildi
       return MissingRouteEvidence.restrictions;
     }
   }
-  return bothCovered ? MissingRouteEvidence.disconnected : MissingRouteEvidence.missingCoverage;
+  return MissingRouteEvidence.disconnected;
 }
 
 // ---- repositories ----------------------------------------------------------------------------

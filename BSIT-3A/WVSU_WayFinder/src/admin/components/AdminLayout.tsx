@@ -9,6 +9,7 @@ import AdminLoginPage from "./AdminLoginPage";
 const mainLinks: { to: string; label: string; icon: AdminIconName; end?: boolean }[] = [
   { to: "/admin", label: "Overview", icon: "overview", end: true },
   { to: "/admin/directory", label: "Directory", icon: "directory" },
+  { to: "/admin/users", label: "Users", icon: "faculty" },
 ];
 
 const manageLinks: { to: string; label: string; icon: AdminIconName; kind?: string; faculty?: boolean }[] = [

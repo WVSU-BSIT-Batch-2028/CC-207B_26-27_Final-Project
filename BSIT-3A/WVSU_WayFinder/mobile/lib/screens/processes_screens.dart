@@ -63,16 +63,27 @@ class _ProcessListScreenState extends State<ProcessListScreen> {
 }
 
 class ProcessDetailScreen extends StatefulWidget {
-  const ProcessDetailScreen({super.key, required this.processId, this.processes, this.officeRoute});
+  const ProcessDetailScreen({
+    super.key,
+    required this.processId,
+    this.processes,
+    this.officeRoute,
+    this.initialDone,
+    this.onDoneChanged,
+    this.extraSections,
+  });
   final String processId;
   final ProcessesRepository? processes;
   final Future<String?> Function(String)? officeRoute;
+  final Set<int>? initialDone;
+  final ValueChanged<Set<int>>? onDoneChanged;
+  final List<Widget> Function(BuildContext, ProcessGuide)? extraSections;
   @override
   State<ProcessDetailScreen> createState() => _ProcessDetailScreenState();
 }
 
 class _ProcessDetailScreenState extends State<ProcessDetailScreen> {
-  Set<int> _done = {};
+  late Set<int> _done = Set<int>.of(widget.initialDone ?? const {});
   final _progress = ProgressStore();
   late Future<({ProcessGuide? guide, Map<String, String> routes})> _future;
   bool _init = false;
@@ -88,7 +99,14 @@ class _ProcessDetailScreenState extends State<ProcessDetailScreen> {
   void _load() {
     final repo = widget.processes ?? AppScope.of(context).processes;
     _future = _loadGuide(repo);
-    _progress.get(widget.processId).then((d) => mounted ? setState(() => _done = d) : null);
+    _progress.get(widget.processId).then((d) {
+      if (!mounted) return;
+      if (d.isNotEmpty) {
+        setState(() => _done = d);
+      } else if (widget.initialDone?.isNotEmpty == true) {
+        setState(() => _done = Set<int>.of(widget.initialDone!));
+      }
+    });
   }
 
   Future<({ProcessGuide? guide, Map<String, String> routes})> _loadGuide(ProcessesRepository repo) async {
@@ -110,8 +128,11 @@ class _ProcessDetailScreenState extends State<ProcessDetailScreen> {
   }
 
   Future<void> _toggle(int pos) async {
-    final d = await _progress.toggle(widget.processId, pos);
-    if (mounted) setState(() => _done = d);
+    final updated = Set<int>.of(_done);
+    if (!updated.remove(pos)) updated.add(pos);
+    await _progress.setDone(widget.processId, updated);
+    widget.onDoneChanged?.call(updated);
+    if (mounted) setState(() => _done = updated);
   }
 
   @override
@@ -171,6 +192,7 @@ class _ProcessDetailScreenState extends State<ProcessDetailScreen> {
               ),
               for (final s in p.steps) _StepTile(step: s, done: done.contains(s.position), current: current?.position == s.position,
                 officeRoute: routes[s.officePlaceId], onToggle: () => _toggle(s.position)),
+              if (widget.extraSections != null) ...widget.extraSections!(context, p),
             ]),
           ),
           if (current != null && widget.processes == null)

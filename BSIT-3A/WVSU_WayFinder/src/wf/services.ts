@@ -11,6 +11,7 @@ export interface WayFinderServices {
   } | null;
   walkingGraph: (() => Promise<CampusPaths>) | null;
   askGuide: AskGuide | null;
+  buildingPhotos?: () => Promise<Record<string, string>>;
   processes?: {
     search(query: string): Promise<DataResult<ProcessGuide[]>>;
     get(id: string): Promise<DataResult<ProcessGuide | null>>;

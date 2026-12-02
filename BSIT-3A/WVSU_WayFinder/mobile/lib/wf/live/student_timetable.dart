@@ -8,12 +8,10 @@ class StudentTimetable {
   StudentTimetable(this._client);
   final SupabaseClient _client;
 
-  static String? _authorizedUserId(User? user) {
-    if (user?.appMetadata['provider'] == 'google' && StudentAuth.campusEmail(user) == null) return null;
-    return user?.id;
-  }
+  static String? _authorizedUserId(User? user) =>
+      StudentAuth.campusEmail(user) == null ? null : user?.id;
   String? get userId => _authorizedUserId(_client.auth.currentSession?.user);
-  String? get email => userId == null ? null : _client.auth.currentSession?.user.email;
+  String? get email => userId == null ? null : StudentAuth.campusEmail(_client.auth.currentSession?.user);
   Map<String, dynamic> get profileDetails =>
       Map<String, dynamic>.from(_client.auth.currentUser?.userMetadata ?? const {});
 
@@ -27,15 +25,6 @@ class StudentTimetable {
 
   Stream<String?> get accountChanges =>
       _client.auth.onAuthStateChange.map((event) => _authorizedUserId(event.session?.user));
-
-  Future<void> signIn(String email, String password) async {
-    await _client.auth.signInWithPassword(email: email, password: password);
-  }
-
-  Future<bool> createAccount(String email, String password) async {
-    final result = await _client.auth.signUp(email: email, password: password);
-    return result.session != null;
-  }
 
   Future<void> signOut() => _client.auth.signOut(scope: SignOutScope.local);
 
@@ -110,9 +99,15 @@ class StudentTimetable {
   }
 
   Future<void> editClass(
-    String owner, List<String> meetingIds, String roomMeeting,
-    String subject, String classroom,
-  ) async {
+    String owner,
+    List<String> meetingIds,
+    String roomMeeting,
+    String subject,
+    String classroom, {
+    int? weekday,
+    String? startTime,
+    String? endTime,
+  }) async {
     _requireAccount(owner);
     await _client.rpc<void>('edit_timetable_class', params: {
       'expected_user': owner,
@@ -121,6 +116,42 @@ class StudentTimetable {
       'new_subject': subject,
       'new_room': classroom,
     });
+    if (weekday != null || (startTime != null && endTime != null)) {
+      _requireAccount(owner);
+      final updates = <String, dynamic>{
+        if (weekday != null) 'weekday': weekday,
+        if (startTime != null && endTime != null) ...{
+          'start_time': startTime,
+          'end_time': endTime,
+        },
+        'updated_at': DateTime.now().toUtc().toIso8601String(),
+      };
+      final rows = await _client
+          .from('class_sessions')
+          .update(updates)
+          .eq('user_id', owner)
+          .eq('id', roomMeeting)
+          .select('id');
+      _requireAccount(owner);
+      if (rows.isEmpty) {
+        throw StateError('The timetable changed. Reload before editing.');
+      }
+    }
+  }
+
+  Future<void> deleteMeetings(String owner, List<String> meetingIds) async {
+    _requireAccount(owner);
+    if (meetingIds.isEmpty) return;
+    final deleted = await _client
+        .from('class_sessions')
+        .delete()
+        .eq('user_id', owner)
+        .inFilter('id', meetingIds)
+        .select('id');
+    _requireAccount(owner);
+    if (deleted.isEmpty) {
+      throw StateError('The timetable changed. Reload before deleting.');
+    }
   }
 
   Future<void> setProfessor(

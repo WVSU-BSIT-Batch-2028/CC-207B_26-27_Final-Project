@@ -31,7 +31,7 @@ class _MapFrame extends StatelessWidget {
   const _MapFrame({required this.map, this.top, this.sheet, this.sheetMax = .66});
   final Widget map; final Widget? top, sheet; final double sheetMax;
   @override
-  Widget build(BuildContext context) => Screen(tab: context.wf.signed ? Tab4.map : null, child: LayoutBuilder(builder: (_, c) => Stack(children: [
+  Widget build(BuildContext context) => Screen(tab: context.wf.showAppTabs ? Tab4.map : null, child: LayoutBuilder(builder: (_, c) => Stack(children: [
         Positioned.fill(child: map),
         if (top != null) Positioned(left: 12, right: 12, top: 12, child: top!),
         if (sheet != null) Positioned(left: 0, right: 0, bottom: 0, child: ConstrainedBox(constraints: BoxConstraints(maxHeight: c.maxHeight * sheetMax),
@@ -44,6 +44,24 @@ Widget backPill(BuildContext context, String label, {String? to}) =>
     BackPill(label: label, elevated: true, onTap: () => to != null ? context.go(to) : goBack(context, '/map'));
 
 /* ---------- 18–19 campus map + search ---------- */
+/// Colour key for a map category. Each colour matches the building's shape on the campus map.
+Color categoryKeyColor(String category) => switch (category) {
+  'academic' => const Color(0xFF6F8CC2),
+  'green' => const Color(0xFF6E9E4A),
+  'parking' => const Color(0xFFCBC2AF),
+  _ => const Color(0xFFA99068),
+};
+
+class CategoryDot extends StatelessWidget {
+  const CategoryDot(this.category, {super.key});
+  final String category;
+  @override
+  Widget build(BuildContext context) => Container(
+    width: 12, height: 12,
+    decoration: BoxDecoration(shape: BoxShape.circle, color: categoryKeyColor(category)),
+  );
+}
+
 class MapHomeScreen extends StatefulWidget { const MapHomeScreen({super.key, this.q = '', this.guest = false, this.focus = false, this.routeFrom, this.routePreview = false}); final String? routeFrom; final bool routePreview; final String q; final bool guest, focus; @override State<MapHomeScreen> createState() => _MapHomeState(); }
 class _MapHomeState extends State<MapHomeScreen> {
   late final tc = TextEditingController(text: widget.q);
@@ -95,21 +113,24 @@ class _MapHomeState extends State<MapHomeScreen> {
     }
     Widget filter(String label, String? value) => FilterChip(
       label: Text(label),
+      avatar: value == null ? null : CategoryDot(value),
+      showCheckmark: value == null,
       selected: category == value,
       onSelected: (selected) => setState(() => category = selected ? value : null),
       materialTapTargetSize: MaterialTapTargetSize.padded,
     );
+    final showGuestBar = !s.showAppTabs || widget.guest;
     return _MapFrame(map: CampusMap(
       vb: const Rect.fromLTWH(0, 40, 390, 560),
       cover: false,
       startPt: _startPt(s),
       startShape: s.start?.shape,
-      controlsTop: s.signed ? 76 : 132,
+      controlsTop: showGuestBar ? 132 : 76,
       category: category,
       onTapShape: selectPlace,
     ),
       top: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        if (!s.signed) ...[
+        if (showGuestBar) ...[
           Row(children: [
             backPill(context, 'Welcome', to: '/login'),
             const Spacer(),
@@ -134,7 +155,7 @@ class _MapHomeState extends State<MapHomeScreen> {
               prefix: Padding(
                 padding: const EdgeInsets.only(left: 10, right: 6),
                 child: Row(mainAxisSize: MainAxisSize.min, children: [
-                  EmblemCrest(size: 30, radius: 9, onTap: s.signed ? () => context.go('/home') : null),
+                  EmblemCrest(size: 30, radius: 9, onTap: s.showAppTabs ? () => context.go('/home') : null),
                   Container(width: 1, height: 20, margin: const EdgeInsets.symmetric(horizontal: 8), color: C.line),
                   const Icon(Ic.search, color: C.navy2, size: 20),
                 ]),
@@ -176,10 +197,11 @@ class _MapHomeState extends State<MapHomeScreen> {
           for (final entry in categories.entries)
             if (category == null || category == entry.key) ...[
               const SizedBox(height: 8),
-              Text(entry.value, style: T.label),
+              Row(children: [CategoryDot(entry.key), const SizedBox(width: 8), Text(entry.value, style: T.label)]),
               ListBox([
                 for (final place in places.where((place) => place.category == entry.key))
                   Row2(title: place.label,
+                    leading: CategoryDot(entry.key),
                     sub: (d.places[d.placeByShape(place.shape)]?['plans'] as Map?)?.isNotEmpty == true ? 'Floor plan' : 'Campus map',
                     onTap: () => selectPlace(place.shape)),
               ]),
@@ -209,7 +231,7 @@ class PlaceScreen extends StatelessWidget {
     final top = Row(children: [
       backPill(context, backLabel, to: backTo),
       const Spacer(),
-      EmblemCrest(size: 36, radius: 11, onTap: s.signed ? () => context.go('/home') : null),
+      EmblemCrest(size: 36, radius: 11, onTap: s.showAppTabs ? () => context.go('/home') : null),
     ]);
 
     if (room == null && office == null && qp['floor'] == null) {
@@ -217,10 +239,10 @@ class PlaceScreen extends StatelessWidget {
       final planHref = plans && floors.isNotEmpty ? '/map/place/$id?floor=${floors.first}' : bps.isNotEmpty || shape != null ? '/map/blueprint/$id' : null;
       final offices = d.offices.values.where((o) => o['place'] == id).length;
       return _MapFrame(map: map, top: top, sheetMax: .78, sheet: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        if (pl['photo'] != null) ...[ClipRRect(borderRadius: BorderRadius.circular(18), child: AspectRatio(aspectRatio: 16 / 8, child: Image.asset(asset(pl['photo']['src'] as String), fit: BoxFit.cover))), const SizedBox(height: 12)],
+        if (pl['photo'] != null) ...[ClipRRect(borderRadius: BorderRadius.circular(18), child: AspectRatio(aspectRatio: 16 / 8, child: Image.asset(asset(pl['photo']['src'] as String), fit: BoxFit.cover))), const SizedBox(height: 12)] else ...[Container(height: 120, alignment: Alignment.center, decoration: BoxDecoration(color: C.sand, borderRadius: BorderRadius.circular(18)), child: Image.asset('assets/wf/logo.png', height: 84, fit: BoxFit.contain, semanticLabel: 'WVSU WayFinder logo')), const SizedBox(height: 12)],
         Row(crossAxisAlignment: CrossAxisAlignment.start, children: [Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [const Text('BUILDING', style: T.label), Text(pl['name'] as String, style: T.h1(26)), const SizedBox(height: 3),
           Text((pl['about'] ?? (offices > 0 ? '$offices offices' : pl['note'] ?? 'No details recorded yet.')) as String, maxLines: 2, overflow: TextOverflow.ellipsis, style: T.small),
-          if (pl['dbId'] != null) Text('${(pl['rooms'] as Map).length} room records · ${(pl['plans'] as Map).length} floor plans', style: T.small)])), const Pill('Selected', kind: PK.gold, leading: Needle(size: 16))]),
+          if (pl['dbId'] != null && pl['plans'] is Map) Text('${(pl['rooms'] as Map?)?.length ?? 0} room records · ${(pl['plans'] as Map).length} floor plans', style: T.small)])), const Pill('Selected', kind: PK.gold, leading: Needle(size: 16))]),
         const SizedBox(height: 14),
         Btn(_chooseStartLabel, icon: Ic.route, wide: true, to: startPicker),
         if (planHref != null) ...[
@@ -237,12 +259,12 @@ class PlaceScreen extends StatelessWidget {
     final hlR = r?['planFloor'] == floor ? r : selR?['planFloor'] == floor ? selR : null, isDest = r != null && hlR == r;
     final keep = dest + _routeOrigin(qp);
     final plan = (pl['plans'] as Map?)?['$floor'] as Map?, unconfirmed = room != null && r == null, picked = qp['pick'] == '1';
-    final onFloor = (pl['rooms'] as Map).entries.where((e) => e.value['planFloor'] == floor).map((e) => MapEntry(e.key as String, e.value as Map)).toList();
+    final onFloor = (pl['rooms'] as Map? ?? const {}).entries.where((e) => e.value['planFloor'] == floor).map((e) => MapEntry(e.key as String, e.value as Map)).toList();
     final ok = onFloor.where((e) => e.value['confirmed'] == true && e.value['rect'] != null).toList(), todo = onFloor.where((e) => !(e.value['confirmed'] == true && e.value['rect'] != null)).toList();
     String label(String? k) { final row = resolveRoom(pl, k); return row == null ? k ?? '' : roomTitle(row); }
     void go(String to) => context.replace(to);
     final base = '/map/place/$id?floor=$floor$keep';
-    return _MapFrame(map: map, top: top, sheetMax: s.signed ? .66 : .72, sheet: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+    return _MapFrame(map: map, top: top, sheetMax: s.showAppTabs ? .66 : .72, sheet: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       Row(crossAxisAlignment: CrossAxisAlignment.start, children: [Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text(office != null ? 'OFFICE' : room != null ? (pl['name'] as String).toUpperCase() : 'BUILDING', style: T.label), const SizedBox(height: 4),
         Text.rich(TextSpan(text: room != null ? hlName : (office?['name'] ?? pl['name']) as String, style: room != null ? T.room() : T.h1(26), children: [if (office != null) TextSpan(text: ' · ${floorLabel(office['floor'] as int?)}', style: const TextStyle(fontSize: 18, color: C.muted, fontWeight: FontWeight.w600))])),
@@ -295,9 +317,9 @@ class FloorViewScreen extends StatelessWidget {
     final keep = _destination(room, oid) + _routeOrigin(qp);
     final sel = r == null || r['planFloor'] != floor ? qp['sel'] : null, selR = d.roomOf(pl, sel);
     final hlR = r?['planFloor'] == floor ? r : selR?['planFloor'] == floor ? selR : null, isDest = r != null && hlR == r;
-    final ok = (pl['rooms'] as Map).entries.where((e) => e.value['planFloor'] == floor && e.value['rect'] != null).map((e) => MapEntry(e.key as String, e.value as Map)).toList();
+    final ok = (pl['rooms'] as Map? ?? const {}).entries.where((e) => e.value['planFloor'] == floor && e.value['rect'] != null).map((e) => MapEntry(e.key as String, e.value as Map)).toList();
     final base = '/map/floor/$id?floor=$floor$keep';
-    return Screen(tab: s.signed ? Tab4.map : null, child: Column(children: [TopBar(title: floorLabel(floor), backLabel: pl['name'] as String, back: '/map/place/$id?floor=$floor$keep&settled=1'),
+    return Screen(tab: s.showAppTabs ? Tab4.map : null, child: Column(children: [TopBar(title: floorLabel(floor), backLabel: pl['name'] as String, back: '/map/place/$id?floor=$floor$keep&settled=1'),
       Expanded(child: ListView(padding: const EdgeInsets.fromLTRB(20, 0, 20, 20), children: [
         if (floors.length > 1) ...[Seg([for (final f in floors) floorLabel(f)], selected: floors.indexOf(floor), onTap: (i) => context.replace('/map/floor/$id?floor=${floors[i]}$keep')), const SizedBox(height: 12)],
         Container(height: 360, decoration: cardDeco(r: 14), clipBehavior: Clip.antiAlias, child: InteractiveViewer(minScale: 1, maxScale: 4, constrained: false, boundaryMargin: const EdgeInsets.all(40),
@@ -315,15 +337,17 @@ class BlueprintScreen extends StatelessWidget {
   const BlueprintScreen({super.key, required this.id, required this.qp}); final String id; final Map<String, String> qp;
   @override
   Widget build(BuildContext context) {
-    final s = context.wf, d = s.data, pl = d.places[id] as Map, bps = pl['blueprints'] as List? ?? [], off = qp['office'] != null ? d.offices[qp['office']] as Map? : null;
+    final s = context.wf, d = s.data, pl = d.places[id] as Map?;
+    if (pl == null) return const MapHomeScreen();
+    final bps = pl['blueprints'] as List? ?? [], off = qp['office'] != null ? d.offices[qp['office']] as Map? : null;
     final back = off != null ? '/map/place/$id?office=${qp['office']}&settled=1' : '/map/place/$id?settled=1';
-    final head = Row(children: [pl['photo'] != null ? ClipRRect(borderRadius: BorderRadius.circular(12), child: Image.asset(asset(pl['photo']['src'] as String), width: 48, height: 48, fit: BoxFit.cover)) : Silhouette(pl['shape'] as String?, size: 48), const SizedBox(width: 12),
+    final head = Row(children: [pl['photo'] != null ? ClipRRect(borderRadius: BorderRadius.circular(12), child: Image.asset(asset(pl['photo']['src'] as String), width: 48, height: 48, fit: BoxFit.cover)) : Container(width: 48, height: 48, padding: const EdgeInsets.all(6), decoration: BoxDecoration(color: C.sand, borderRadius: BorderRadius.circular(12)), child: Image.asset('assets/wf/logo.png', fit: BoxFit.contain)), const SizedBox(width: 12),
       Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(pl['name'] as String, style: T.h2), Text(bps.isEmpty ? 'No floor plan yet · outline from the campus map' : off != null ? '${off['name']} · ${off['floor'] != null ? 'Floor ${off['floor']}' : 'floor not confirmed'}' : '${bps.length} sheet${bps.length > 1 ? 's' : ''} from the team’s blueprints', style: T.small)]))]);
     final i = (int.tryParse(qp['i'] ?? '') ?? 0).clamp(0, math.max(0, bps.length - 1)).toInt();
-    return Screen(tab: s.signed ? Tab4.map : null, child: Column(children: [TopBar(title: 'Floor plan', backLabel: off != null ? (off['short'] ?? off['name']) as String : pl['name'] as String, back: back),
+    return Screen(tab: s.showAppTabs ? Tab4.map : null, child: Column(children: [TopBar(title: 'Floor plan', backLabel: off != null ? (off['short'] ?? off['name']) as String : pl['name'] as String, back: back),
       Expanded(child: ListView(padding: const EdgeInsets.fromLTRB(20, 0, 20, 20), children: [head, const SizedBox(height: 12),
         if (bps.isNotEmpty) ...[
-          if (bps.length > 1) ...[Seg([for (var k = 0; k < bps.length; k++) (bps[k]['label'] ?? 'Sheet ${k + 1}') as String], selected: i, onTap: (k) => context.replace('/map/blueprint/$id?i=$k')), const SizedBox(height: 12)],
+          if (bps.length > 1) ...[Seg([for (var k = 0; k < bps.length; k++) (bps[k]['label'] ?? 'Sheet ${k + 1}') as String], selected: i, onTap: (k) => context.replace('/map/blueprint/$id?i=$k${qp['office'] == null ? '' : '&office=${enc(qp['office']!)}'}')), const SizedBox(height: 12)],
           Container(decoration: cardDeco(r: 14), clipBehavior: Clip.antiAlias, child: InteractiveViewer(maxScale: 4, child: Image.asset(asset(bps[i]['src'] as String)))),
           const SizedBox(height: 10), Text('Blueprint from the team’s records. Room positions on it haven’t been checked yet${(pl['rooms'] as Map?)?['QH 1'] != null ? ', except QH 1' : ''}.', style: T.small),
         ] else _Outline(pl: pl, back: back),
@@ -415,7 +439,7 @@ class _StartState extends State<StartScreen> {
     final matches = starts.where((st) => [
       st['label'], st['shape'], ...(d.places[st['id']]?['aka'] as List? ?? []),
     ].whereType<String>().any((name) => normalizePlace(name).contains(needle)));
-    return Screen(tab: s.signed ? Tab4.map : null, child: LayoutBuilder(builder: (_, bounds) => Stack(children: [
+    return Screen(tab: s.showAppTabs ? Tab4.map : null, child: LayoutBuilder(builder: (_, bounds) => Stack(children: [
       Positioned.fill(child: CampusMap(focus: pl['shape'] as String?, sel: pl['shape'] as String?)),
       Positioned.fill(child: GestureDetector(onTap: () => context.replace(ret), child: const ColoredBox(color: Color(0x6B131728)))),
       Positioned(left: 0, right: 0, bottom: 0, child: Container(constraints: BoxConstraints(maxHeight: bounds.maxHeight * .9), padding: const EdgeInsets.fromLTRB(20, 10, 20, 24), decoration: const BoxDecoration(color: C.cream, borderRadius: BorderRadius.vertical(top: Radius.circular(26))),
@@ -489,7 +513,7 @@ class _PinState extends State<PinScreen> {
       top: Row(children: [
         backPill(context, 'Cancel', to: ret),
         const Spacer(),
-        EmblemCrest(size: 36, radius: 11, onTap: s.signed ? () => context.go('/home') : null),
+        EmblemCrest(size: 36, radius: 11, onTap: s.showAppTabs ? () => context.go('/home') : null),
       ]),
       sheet: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [const Text('Pick start on map', style: T.h2), const SizedBox(height: 4),
         Semantics(liveRegion: true, child: Text(status, style: T.small)), const SizedBox(height: 14),
@@ -641,17 +665,42 @@ class _RouteState extends State<_RouteWalk> with SingleTickerProviderStateMixin 
       return Btn(hasPlan ? floor == 0 ? 'Open floor plan' : 'Open Floor $floor' : 'View destination details',
         to: '/map/place/${r['to']}?settled=1$query${floor == null ? '' : '&floor=$floor'}&from=route&routeStart=${enc(r['from'] as String)}$previewQuery&camX=${pan.dx}&camY=${pan.dy}');
     }
-    return Screen(tab: s.signed ? Tab4.map : null, child: LayoutBuilder(builder: (_, c) {
+    return Screen(tab: s.showAppTabs ? Tab4.map : null, child: LayoutBuilder(builder: (_, c) {
       final sheetH = math.min(350.0, c.maxHeight * .52);
       const topH = 70.0;
-      final size = Size(c.maxWidth, c.maxHeight), f = fitPoints(pts, Size(size.width, size.height - sheetH - topH), const EdgeInsets.fromLTRB(70, 40, 44, 46));
+      final size = Size(c.maxWidth, c.maxHeight), mapH = math.max(1.0, size.height - sheetH - topH);
+      final pad = EdgeInsets.fromLTRB(math.min(70.0, c.maxWidth * .2), math.min(40.0, mapH * .2), math.min(44.0, c.maxWidth * .15), math.min(46.0, mapH * .2));
+      final f = fitPoints(pts, Size(size.width, mapH), pad);
       final vb = Rect.fromLTWH(f.o.dx - pan.dx / f.k, f.o.dy - topH / f.k - pan.dy / f.k, size.width / f.k, size.height / f.k);
       return Stack(children: [
         Positioned.fill(child: GestureDetector(onPanUpdate: state == 'play' ? null : (e) => setState(() => pan += e.delta), child: AnimatedBuilder(animation: a, builder: (_, __) => CampusMap(vb: vb, cover: false, sel: to['shape'] as String?, startShape: from['shape'] as String?, hide: [from['shape'], to['shape']].whereType<String>().toList(), noNeedle: true,
           extra: (cv, k) => _paintRoute(cv, k))))),
-        Positioned(left: 12, right: 12, top: 12, child: Row(children: [backPill(context, 'Destination', to: '/map/place/${r['to']}?settled=1$query'), const Spacer(),
-          Container(height: 40, padding: const EdgeInsets.symmetric(horizontal: 12), decoration: BoxDecoration(color: C.goldSoft, borderRadius: BorderRadius.circular(20), border: Border.all(color: C.goldLine)),
-            child: Row(children: [const Needle(size: 16), const SizedBox(width: 6), Text(rr != null ? roomTitle(rr) : room ?? (rOff?['short'] ?? rOff?['name'] ?? to['shortName'] ?? 'Building') as String, style: T.small)]))])),
+        Positioned(left: 12, right: 12, top: 12, child: Row(children: [
+          backPill(context, 'Destination', to: '/map/place/${r['to']}?settled=1$query'),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Align(
+              alignment: Alignment.centerRight,
+              child: Container(
+                height: 40,
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                decoration: BoxDecoration(color: C.goldSoft, borderRadius: BorderRadius.circular(20), border: Border.all(color: C.goldLine)),
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  const Needle(size: 16),
+                  const SizedBox(width: 6),
+                  Flexible(
+                    child: Text(
+                      rr != null ? roomTitle(rr) : room ?? (rOff?['short'] ?? rOff?['name'] ?? to['shortName'] ?? 'Building') as String,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: T.small,
+                    ),
+                  ),
+                ]),
+              ),
+            ),
+          ),
+        ])),
         if (pan != Offset.zero) Positioned(right: 12, bottom: sheetH + 12, child: Material(color: C.cream, shape: const CircleBorder(), elevation: 4, child: IconBtn(Ic.target, label: 'Show the whole route', onTap: () => setState(() => pan = Offset.zero)))),
         Positioned(left: 0, right: 0, bottom: 0, child: Container(constraints: BoxConstraints(maxHeight: sheetH), decoration: const BoxDecoration(color: C.cream, borderRadius: BorderRadius.vertical(top: Radius.circular(26)), boxShadow: [BoxShadow(color: Color(0x293C2800), blurRadius: 30, offset: Offset(0, -10))]),
           child: SingleChildScrollView(padding: const EdgeInsets.fromLTRB(18, 8, 18, 14),
@@ -714,16 +763,25 @@ class StopsScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = context.wf, d = s.data, id = s.demo && d.processes[pid] == null ? 'activity' : pid ?? '';
     final pr = s.processFor(id), stops = pr == null ? null : procStops(pr);
-    if (pr == null || stops == null || stops.isEmpty) return const UnavailableScreen('Campus stops', 'This process guide is unavailable.', back: '/directory?tab=processes');
+    final mapped = [
+      for (final stp in stops ?? const [])
+        if (d.places[stp.place] case final Map pl)
+          if (d.shapeBy(pl['shape'] as String?) case final CampusShape shape)
+            (stop: stp, shape: shape),
+    ];
+    if (pr == null || mapped.isEmpty) return const UnavailableScreen('Campus stops', 'This process guide is unavailable.', back: '/directory?tab=processes');
     final done = s.procDone[id] ?? [], nextStep = nextOf(pr, done);
-    final pts = [for (final stp in stops) Offset(d.shapeBy(d.places[stp.place]['shape'] as String)!.cx, d.shapeBy(d.places[stp.place]['shape'] as String)!.cy)];
-    return Screen(tab: s.signed ? Tab4.map : null, child: LayoutBuilder(builder: (_, c) {
-      const sheetH = 330.0; final f = fitPoints(pts, Size(c.maxWidth, c.maxHeight - sheetH - 70), const EdgeInsets.all(60)), k = math.min(f.k, 5.5);
+    final pts = [for (final item in mapped) Offset(item.shape.cx, item.shape.cy)];
+    final stopShapes = [for (final item in mapped) item.shape.name];
+    return Screen(tab: s.showAppTabs ? Tab4.map : null, child: LayoutBuilder(builder: (_, c) {
+      final sheetH = math.min(330.0, c.maxHeight * .52), mapH = math.max(1.0, c.maxHeight - sheetH - 70);
+      final pad = EdgeInsets.symmetric(horizontal: math.min(60.0, c.maxWidth * .18), vertical: math.min(60.0, mapH * .2));
+      final f = fitPoints(pts, Size(c.maxWidth, mapH), pad), k = math.min(math.max(0.01, f.k), 5.5);
       final vb = Rect.fromCenter(center: Offset((pts.map((p) => p.dx).reduce(math.min) + pts.map((p) => p.dx).reduce(math.max)) / 2, (pts.map((p) => p.dy).reduce(math.min) + pts.map((p) => p.dy).reduce(math.max)) / 2 + (sheetH - 70) / 2 / k), width: c.maxWidth / k, height: c.maxHeight / k);
       return Stack(children: [
-        Positioned.fill(child: CampusMap(vb: vb, cover: false, noNeedle: true, hide: [for (final stp in stops) d.places[stp.place]['shape'] as String], stopShapes: [for (final stp in stops) d.places[stp.place]['shape'] as String], extra: (cv, kk) {
+        Positioned.fill(child: CampusMap(vb: vb, cover: false, noNeedle: true, hide: stopShapes, stopShapes: stopShapes, extra: (cv, kk) {
           for (var i = 1; i < pts.length; i++) { final p = Path()..moveTo(pts[i - 1].dx, pts[i - 1].dy)..lineTo(pts[i].dx, pts[i].dy); for (final m in p.computeMetrics()) { var x = 0.0; while (x < m.length) { cv.drawPath(m.extractPath(x, x + 7 / kk), Paint()..color = const Color(0xFF123A9C)..style = PaintingStyle.stroke..strokeWidth = 3 / kk..strokeCap = StrokeCap.round); x += 13 / kk; } } }
-          for (var i = 0; i < pts.length; i++) { final st = stopState(stops[i], done, nextStep), fill = st == 'done' ? C.ok : st == 'now' ? C.gold : C.navy2;
+          for (var i = 0; i < pts.length; i++) { final st = stopState(mapped[i].stop, done, nextStep), fill = st == 'done' ? C.ok : st == 'now' ? C.gold : C.navy2;
             cv.drawCircle(pts[i], 19 / kk, Paint()..color = C.cream.withValues(alpha: .92)); cv.drawCircle(pts[i], 14 / kk, Paint()..color = fill); cv.drawCircle(pts[i], 14 / kk, Paint()..color = Colors.white..style = PaintingStyle.stroke..strokeWidth = 2.5 / kk);
             final tp = TextPainter(text: TextSpan(text: st == 'done' ? '✓' : '${i + 1}', style: TextStyle(fontFamily: T.ui, fontWeight: FontWeight.w800, fontSize: 14 / kk, color: st == 'now' ? C.navy : Colors.white)), textDirection: TextDirection.ltr)..layout();
             tp.paint(cv, pts[i] - Offset(tp.width / 2, tp.height / 2)); }
@@ -731,13 +789,13 @@ class StopsScreen extends StatelessWidget {
         Positioned(left: 12, right: 12, top: 12, child: Row(children: [
           backPill(context, 'Back to ${pr['short']} steps', to: '/directory/process/$id'),
           const Spacer(),
-          EmblemCrest(size: 36, radius: 11, onTap: s.signed ? () => context.go('/home') : null),
+          EmblemCrest(size: 36, radius: 11, onTap: s.showAppTabs ? () => context.go('/home') : null),
         ])),
-        Positioned(left: 0, right: 0, bottom: 0, child: Container(constraints: const BoxConstraints(maxHeight: sheetH), padding: const EdgeInsets.fromLTRB(20, 10, 20, 16), decoration: const BoxDecoration(color: C.cream, borderRadius: BorderRadius.vertical(top: Radius.circular(26))),
+        Positioned(left: 0, right: 0, bottom: 0, child: Container(constraints: BoxConstraints(maxHeight: sheetH), padding: const EdgeInsets.fromLTRB(20, 10, 20, 16), decoration: const BoxDecoration(color: C.cream, borderRadius: BorderRadius.vertical(top: Radius.circular(26))),
           child: SingleChildScrollView(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [const Grab(),
             Row(children: [const Expanded(child: Text('Buildings to walk to', style: T.h2)), Text('${done.length} of ${(pr['steps'] as List).length} steps done', style: T.small)]), const SizedBox(height: 10),
             ProgressBar(done.length, (pr['steps'] as List).length), const SizedBox(height: 10),
-            for (var i = 0; i < stops.length; i++) _stopRow(context, stops[i], i, stopState(stops[i], done, nextStep), id),
+            for (var i = 0; i < mapped.length; i++) _stopRow(context, mapped[i].stop, i, stopState(mapped[i].stop, done, nextStep), id),
             const SizedBox(height: 8), const Text('Dashed lines show the order of stops, not a surveyed walkway.', style: T.small),
           ])))),
       ]);
@@ -745,7 +803,8 @@ class StopsScreen extends StatelessWidget {
   }
 }
 Widget _stopRow(BuildContext context, ({String place, List<int> steps, List<String> offices}) stp, int i, String st, String pid) {
-  final d = context.d, pl = d.places[stp.place] as Map;
+  final d = context.d, pl = d.places[stp.place] as Map?;
+  if (pl == null) return const SizedBox.shrink();
   return InkWell(onTap: () => context.push('/map/place/${stp.place}?${stp.offices.isNotEmpty ? 'office=${stp.offices.first}&' : ''}from=stops&pid=$pid&settled=1'), child: Padding(padding: const EdgeInsets.symmetric(vertical: 8), child: Row(children: [
     Container(width: 30, height: 30, alignment: Alignment.center, decoration: BoxDecoration(shape: BoxShape.circle, color: st == 'done' ? C.ok : st == 'now' ? C.gold : Colors.white, border: Border.all(color: st == 'todo' ? C.navy2 : Colors.transparent, width: 2)),
       child: st == 'done' ? const Icon(Ic.check, size: 16, color: Colors.white) : Text('${i + 1}', style: TextStyle(fontWeight: FontWeight.w800, color: st == 'now' ? C.navy : C.navy2))),

@@ -274,4 +274,64 @@ describe("private schedules", () => {
     await expect(as("authenticated", A, `insert into storage.objects (bucket_id, name) values ('schedule-images', '${B}/t.jpg')`)).rejects.toThrow(/row-level security/);
     expect(await as("authenticated", B, "select name from storage.objects")).toEqual([]);
   });
+
+  it("0018: only active admins can delete another account, and never themselves", async () => {
+    const adminDb = new PGlite();
+    await adminDb.exec(`
+      create role anon nologin; create role authenticated nologin; create role service_role nologin bypassrls;
+      grant usage on schema public to anon, authenticated, service_role;
+      create schema auth; create table auth.users (id uuid primary key);
+      create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('test.uid', true), '')::uuid $$;
+      grant usage on schema auth to anon, authenticated; grant execute on function auth.uid() to anon, authenticated;
+      insert into auth.users values ('${A}'), ('${B}');
+    `);
+    await adminDb.exec(sql("0001_places.sql"));
+    await adminDb.exec(sql("0010_wayfinder_admin.sql"));
+    await adminDb.exec(sql("0018_wayfinder_admin_delete_user.sql"));
+    await adminDb.exec(`insert into public.wayfinder_admins (user_id, is_active) values ('${A}', true);`);
+
+    const asAdminDb = async <T>(role: string, uid: string | null, q: string) => {
+      await adminDb.exec(`set role ${role}; select set_config('test.uid', '${uid ?? ""}', false);`);
+      try { return (await adminDb.query<T>(q)).rows; } finally { await adminDb.exec("reset role"); }
+    };
+
+    await expect(asAdminDb("anon", null, `select public.wayfinder_admin_delete_user('${B}')`)).rejects.toThrow(/permission denied/);
+    await expect(asAdminDb("authenticated", B, `select public.wayfinder_admin_delete_user('${A}')`)).rejects.toThrow(/administrator access required/);
+    await expect(asAdminDb("authenticated", A, `select public.wayfinder_admin_delete_user('${A}')`)).rejects.toThrow(/currently signed in/);
+    expect(await asAdminDb<{ wayfinder_admin_delete_user: string }>("authenticated", A, `select public.wayfinder_admin_delete_user('${B}')`))
+      .toEqual([{ wayfinder_admin_delete_user: B }]);
+    expect((await adminDb.query<{ id: string }>("select id from auth.users order by id")).rows).toEqual([{ id: A }]);
+    await expect(asAdminDb("authenticated", A, `select public.wayfinder_admin_delete_user('${B}')`)).rejects.toThrow(/Account not found/);
+  });
+
+  it("0019: only active admins can delete faculty directory rows", async () => {
+    const facDb = new PGlite();
+    await facDb.exec(`
+      create role anon nologin; create role authenticated nologin; create role service_role nologin bypassrls;
+      grant usage on schema public to anon, authenticated, service_role;
+      create schema auth; create table auth.users (id uuid primary key);
+      create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('test.uid', true), '')::uuid $$;
+      grant usage on schema auth to anon, authenticated; grant execute on function auth.uid() to anon, authenticated;
+      insert into auth.users values ('${A}'), ('${B}');
+    `);
+    await facDb.exec(sql("0001_places.sql"));
+    await facDb.exec(sql("0002_faculty.sql"));
+    await facDb.exec(sql("0010_wayfinder_admin.sql"));
+    await facDb.exec(sql("0019_wayfinder_faculty_delete.sql"));
+    await facDb.exec(`insert into public.wayfinder_admins (user_id, is_active) values ('${A}', true);`);
+    const facId = "00000000-0000-0000-0000-000000000777";
+    await facDb.exec(`insert into public.faculty_directory (id, full_name, status) values ('${facId}', 'Prof. Demo', 'unverified');`);
+
+    const asFacDb = async <T>(role: string, uid: string | null, q: string) => {
+      await facDb.exec(`set role ${role}; select set_config('test.uid', '${uid ?? ""}', false);`);
+      try { return (await facDb.query<T>(q)).rows; } finally { await facDb.exec("reset role"); }
+    };
+
+    await expect(asFacDb("anon", null, `select public.delete_wayfinder_faculty('${facId}')`)).rejects.toThrow(/permission denied/);
+    await expect(asFacDb("authenticated", B, `select public.delete_wayfinder_faculty('${facId}')`)).rejects.toThrow(/administrator access is required/);
+    expect(await asFacDb<{ delete_wayfinder_faculty: string }>("authenticated", A, `select public.delete_wayfinder_faculty('${facId}')`))
+      .toEqual([{ delete_wayfinder_faculty: facId }]);
+    expect((await facDb.query<{ id: string }>("select id from public.faculty_directory")).rows).toEqual([]);
+    await expect(asFacDb("authenticated", A, `select public.delete_wayfinder_faculty('${facId}')`)).rejects.toThrow(/Faculty record not found/);
+  });
 });

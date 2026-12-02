@@ -6,6 +6,7 @@ import DirectoryPage from "./pages/DirectoryPage";
 import FacultyPage from "./pages/FacultyPage";
 import OverviewPage from "./pages/OverviewPage";
 import SettingsPage from "./pages/SettingsPage";
+import UsersPage from "./pages/UsersPage";
 import "./admin.css";
 
 export default function AdminRoutes() {
@@ -19,6 +20,7 @@ export default function AdminRoutes() {
       <Route path="offices" element={<CategoryPage kind="office" description="Manage offices and their campus locations." />} />
       <Route path="colleges" element={<CategoryPage kind="college" description="Manage colleges and their home buildings." />} />
       <Route path="faculty" element={<FacultyPage />} />
+      <Route path="users" element={<UsersPage />} />
       <Route path="landmarks" element={<CategoryPage kind="landmark" description="Manage campus landmarks." />} />
       <Route path="campus-map" element={<CampusMapPage />} />
       <Route path="settings" element={<SettingsPage />} />

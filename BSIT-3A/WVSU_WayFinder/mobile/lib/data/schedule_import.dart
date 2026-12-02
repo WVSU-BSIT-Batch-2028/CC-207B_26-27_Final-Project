@@ -611,8 +611,11 @@ final _timeRange = RegExp(
 );
 const _dayToken =
     r'(?:MONDAY|MON|TUESDAY|TUES|TUE|WEDNESDAY|WED|THURSDAY|THURS|THUR|THU|FRIDAY|FRI|SATURDAY|SAT|SUNDAY|SUN|MTWTHF|MTWRF|MTWF|MTW|TTH|TH|MWF|MW|WF|MF|TR|[MTWRFSU])';
+// A run written without separators (MTH, TF, MTHF, MWTH, WTH). It is ordered, so it cannot
+// repeat a letter the way MMW or STS would need to, and the lookahead requires a day letter first.
+const _compactDays = r'(?=[MTWRF])M?T?W?(?:TH|R)?F?';
 final _days = RegExp(
-  '(?<![A-Za-z])$_dayToken(?:[ /,&-]+$_dayToken)*(?![A-Za-z])',
+  '(?<![A-Za-z])(?:$_compactDays|$_dayToken)(?:(?:[ /,&-]+|\\s+and\\s+)(?:$_compactDays|$_dayToken))*(?![A-Za-z])',
   caseSensitive: false,
 );
 final _professor = RegExp(
@@ -936,6 +939,14 @@ List<int> _parseDays(String value) {
       endMeridiem == null &&
       startMeridiem == 'am' &&
       end < 12 * 60) {
+    end += 12 * 60;
+  }
+  // With no AM/PM at all, 11:30-1:00 is a morning start running across noon into early afternoon.
+  if (start >= end &&
+      startMeridiem == null &&
+      endMeridiem == null &&
+      start >= 7 * 60 &&
+      end < 7 * 60) {
     end += 12 * 60;
   }
   if (end <= start || end - start > maxHours * 60) return null;

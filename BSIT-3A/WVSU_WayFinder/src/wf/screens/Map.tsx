@@ -1,7 +1,7 @@
 /* 17–25E, 28–28E, 34A–35I: campus map, building card, floor plans, blueprints, outlines, start picker, pin, route walk, process stops. */
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { CAMPUS, I, Needle, W, asset, enc, processForMode, useWF, useWide, type State } from "../core";
+import { CAMPUS, I, Needle, W, asset, enc, processForMode, resolveBuildingPhoto, useLiveBuildingPhotos, useWF, useWide, type State } from "../core";
 import { Bar, Tabs, Toast } from "../ui/chrome";
 import { Unavailable } from "../ui/Unavailable";
 import { CAT_LABEL, SHAPE_META, isGate, metaOf, placeLabels, type MapCat } from "./mapLabels";
@@ -283,6 +283,7 @@ function useFloorPlan({ id, pl, floor, plan, hlR, hlKey, isDest, keep, picked, h
 /* ---------- 20 / 21 / 28 place: building card, room or office on its floor plan ---------- */
 export function Place() {
   const { id = "" } = useParams(), [p] = useSearchParams(), { S, set, demo } = useWF(), loc = useLocation(), wide = useWide();
+  const livePhotos = useLiveBuildingPhotos();
   const pl = W.places[id];
   const room = p.get("room"), oid = p.get("office"), office = oid ? W.offices[oid] : null, from = p.get("from");
   useEffect(() => { if (from === "ask") set((d) => { d.from = "/ask/answer"; }); }, [from]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -317,13 +318,14 @@ export function Place() {
     const planHref = pl.plans && pl.floors.length ? `/map/place/${id}?floor=${pl.floors[0]}` : (pl.blueprints || []).length || pl.shape ? `/map/blueprint/${id}` : null;
     const planLabel = pl.plans || (pl.blueprints || []).length ? "View floor plan" : "View outline";
     const offices = Object.values(W.offices).filter((o: any) => o.place === id);
+    const photo = resolveBuildingPhoto(pl, livePhotos);
     return (
       <section className={`view${guest ? "" : " has-tabs"}`}>
         <div className="map-wrap">{mapEl}</div>{topBar}
         <div className={`map-sheet compact${opening ? " open" : ""}`} key={loc.key}>
           <div className="grab" />
-          {pl.photo && <div className="bphoto"><img src={asset(pl.photo.src)} alt={pl.name} width={pl.photo.w} height={pl.photo.h} style={pl.photo.focus ? { objectPosition: pl.photo.focus } : undefined} />
-            {pl.photo.credit && (demo ? <span className="ph-credit">{pl.photo.credit.text}</span> : <a className="ph-credit" href={pl.photo.credit.url} target="_blank" rel="noopener">{pl.photo.credit.text}</a>)}</div>}
+          {photo && <div className="bphoto"><img src={photo.src} alt={pl.name} width={photo.w} height={photo.h} style={photo.focus ? { objectPosition: photo.focus } : undefined} />
+            {photo.credit && (demo ? <span className="ph-credit">{photo.credit.text}</span> : <a className="ph-credit" href={photo.credit.url} target="_blank" rel="noopener">{photo.credit.text}</a>)}</div>}
           <div className="row" style={{ alignItems: "flex-start" }}><div className="stack" style={{ flex: 1, gap: 3, minWidth: 0 }}>
             <p className="label">BUILDING</p><h1 className="h1" style={{ fontSize: 26 }}>{pl.name}</h1>
             <p className="small clamp2">{pl.about || (offices.length ? `${offices.length} offices` : pl.note || "No details recorded yet.")}</p>
@@ -404,16 +406,18 @@ export function FloorView() {
 const M_PER_UNIT = 110600 / 70245.1; // campus map units → metres
 export function Blueprint() {
   const { id = "" } = useParams(), [p] = useSearchParams(), { S } = useWF(), nav = useNavigateReplace();
+  const livePhotos = useLiveBuildingPhotos();
   const pl = W.places[id]; if (!pl) return <MapHome />;
   const off = p.get("office") ? W.offices[p.get("office")!] : null;
   const back = off ? `/map/place/${id}?office=${p.get("office")}&settled=1` : `/map/place/${id}?settled=1`;
   if (!(pl.blueprints || []).length) return <Outline id={id} back={back} />;
   const i = Math.min(+(p.get("i") || 0), pl.blueprints.length - 1), z = Math.max(1, Math.min(3, +(p.get("z") || 1))), bp = pl.blueprints[i];
+  const photo = resolveBuildingPhoto(pl, livePhotos);
   const q = (k: string, v: number) => { const n = new URLSearchParams(p); n.set(k, String(v)); return `/map/blueprint/${id}?${n}`; };
   return (
     <section className={`view${S.signed ? " has-tabs" : ""} bpview`}><Bar title="Floor plan" back={back} backLabel={off ? off.short || off.name : pl.name} />
       <div className="scroll" style={{ top: 60 }}><div className="pad stack gap-12" style={{ paddingBottom: 20 }}>
-        <header className="bp-head">{pl.photo ? <img className="bp-thumb" src={asset(pl.photo.src)} alt="" /> : <Silhouette shape={pl.shape} size={48} />}<div className="grow"><h1 className="h2">{pl.name}</h1><p className="small">{off ? `${off.name} · ${off.floor ? `Floor ${off.floor}` : "floor not confirmed"}` : `${pl.blueprints.length} sheet${pl.blueprints.length > 1 ? "s" : ""} from the team’s blueprints`}</p></div></header>
+        <header className="bp-head">{photo ? <img className="bp-thumb" src={photo.src} alt="" /> : <Silhouette shape={pl.shape} size={48} />}<div className="grow"><h1 className="h2">{pl.name}</h1><p className="small">{off ? `${off.name} · ${off.floor ? `Floor ${off.floor}` : "floor not confirmed"}` : `${pl.blueprints.length} sheet${pl.blueprints.length > 1 ? "s" : ""} from the team’s blueprints`}</p></div></header>
         {pl.blueprints.length > 1 && <div className="seg" role="group" aria-label="Sheet">{pl.blueprints.map((b2: any, k: number) => <button key={k} aria-pressed={k === i} onClick={() => nav(q("i", k))}>{b2.label || `Sheet ${k + 1}`}</button>)}</div>}
         {pl.blueprints.length === 1 && bp.label && <p className="label">{bp.label}</p>}
         <div className="bp-frame"><div className="bp-inner" style={{ width: `${z * 100}%` }}><img src={asset(bp.src)} alt={`${pl.name} blueprint, sheet ${i + 1}`} width={bp.w} height={bp.h} /></div></div>
@@ -424,6 +428,8 @@ export function Blueprint() {
 }
 function Outline({ id, back }: { id: string; back: string }) {
   const { S } = useWF(), pl = W.places[id], sh = pl.shape && shapeBy(pl.shape);
+  const livePhotos = useLiveBuildingPhotos();
+  const photo = resolveBuildingPhoto(pl, livePhotos);
   const shell = (body: ReactNode) => <section className={`view${S.signed ? " has-tabs" : ""} bpview`}><Bar title="Floor plan" back={back} backLabel={pl.name} /><div className="scroll" style={{ top: 60 }}><div className="pad stack gap-12" style={{ paddingBottom: 20 }}>{body}</div></div>{S.signed && <Tabs on="Map" />}</section>;
   if (!sh) return shell(<><h1 className="h2">{pl.name}</h1><div className="card dashed"><p className="h3">Not on the campus map yet</p><p className="small" style={{ marginTop: 4 }}>{pl.note || "This building has no outline or floor plan yet."}</p></div></>);
   const nums = (sh.d.match(/-?\d+(\.\d+)?/g) || []).map(Number), pts: number[][] = []; for (let k = 0; k < nums.length; k += 2) pts.push([nums[k], nums[k + 1]]);
@@ -435,7 +441,7 @@ function Outline({ id, back }: { id: string; back: string }) {
   const area = Math.abs(ring.reduce((t, q, k) => { const r2 = ring[(k + 1) % ring.length]; return t + q[0] * r2[1] - r2[0] * q[1]; }, 0) / 2) * M_PER_UNIT * M_PER_UNIT;
   const grid: ReactNode[] = []; for (let gx = Math.ceil(vb[0] / 10) * 10; gx < vb[0] + vb[2]; gx += 10) grid.push(<path key={`x${gx}`} d={`M${gx} ${vb[1]} V${vb[1] + vb[3]}`} />); for (let gy = Math.ceil(vb[1] / 10) * 10; gy < vb[1] + vb[3]; gy += 10) grid.push(<path key={`y${gy}`} d={`M${vb[0]} ${gy} H${vb[0] + vb[2]}`} />);
   return shell(<>
-    <header className="bp-head">{pl.photo ? <img className="bp-thumb" src={asset(pl.photo.src)} alt="" /> : <Silhouette shape={pl.shape} size={48} />}<div className="grow"><h1 className="h2">{pl.name}</h1><p className="small">No floor plan yet · outline from the campus map</p></div></header>
+    <header className="bp-head">{photo ? <img className="bp-thumb" src={photo.src} alt="" /> : <Silhouette shape={pl.shape} size={48} />}<div className="grow"><h1 className="h2">{pl.name}</h1><p className="small">No floor plan yet · outline from the campus map</p></div></header>
     <div className="outline-frame"><svg viewBox={vb.map((v) => v.toFixed(2)).join(" ")} role="img" aria-label={`${pl.name} outline, about ${Math.round(bw * M_PER_UNIT)} by ${Math.round(bh * M_PER_UNIT)} metres`}>
       <g stroke="#E6DCC8" strokeWidth={(0.6 * u).toFixed(2)} fill="none">{grid}</g>
       <path d={sh.d} fill="#FCEBC4" stroke="#132D6B" strokeWidth={(2.2 * u).toFixed(2)} strokeLinejoin="round" />

@@ -1,7 +1,7 @@
 /* 26–32: Directory page, office page, process page, Ask WayFinder. */
 import { type FormEvent, type ReactNode } from "react";
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { I, Needle, W, asset, enc, processForMode, useWF, type State } from "../core";
+import { I, Needle, W, enc, processForMode, resolveBuildingPhoto, useLiveBuildingPhotos, useWF, type State } from "../core";
 import { Bar, LockupBar, Tabs, Toast } from "../ui/chrome";
 import { Silhouette, where } from "./Map";
 import { BUNDLED_ROOMS, TYPE_LABEL, matchRoom, type RoomEntry } from "../data/roomDirectory";
@@ -98,6 +98,22 @@ export function DirectoryProcess() {
 }
 
 /* ---------- 26–26C, 29–30 Directory ---------- */
+function BuildingsTab({ query, none }: { query: string; none: () => ReactNode }) {
+  const livePhotos = useLiveBuildingPhotos();
+  const rows = (Object.entries(W.places) as [string, any][])
+    .filter(([, pl]) => !query || [pl.name, ...(pl.aka || [])].join(" ").toLowerCase().includes(query))
+    .map(([id, pl]) => ({ id, pl, photo: resolveBuildingPhoto(pl, livePhotos) }));
+  rows.sort((a, b) => (+!!b.photo - +!!a.photo) || (+((b.pl.blueprints || []).length > 0) - +((a.pl.blueprints || []).length > 0)) || a.pl.name.localeCompare(b.pl.name));
+  if (!rows.length) return <>{none()}</>;
+  return <>
+    <p className="small">{rows.filter((row) => row.photo).length} with photos · {rows.filter((row) => (row.pl.blueprints || []).length).length} with floor plans · the rest show their map outline</p>
+    <div className="bgrid">{rows.map(({ id, pl, photo }) => (
+      <Link key={id} className={`bcard${photo ? " has-photo" : ""}`} to={`/map/place/${id}`}>
+        {photo ? <span className="bc-img"><img src={photo.src} alt="" loading="lazy" style={photo.focus ? { objectPosition: photo.focus } : undefined} /></span> : <span className="bc-img empty"><Silhouette shape={pl.shape} size={46} /><span>No photo yet</span></span>}
+        <span className="bc-body"><span className="h3">{pl.name}</span><span className="bc-tags">{(pl.blueprints || []).length || pl.plans ? <span className="tag">Floor plan</span> : pl.shape ? <span className="tag off">Outline only</span> : <span className="tag off">No floor plan</span>}{!pl.shape && <span className="tag off">Not on map</span>}</span></span></Link>))}</div>
+  </>;
+}
+
 export function Directory() {
   const { S, demo } = useWF(), [p] = useSearchParams(), nav = useNavigate(), loc = useLocation();
   const tab = p.get("tab") || "offices", raw = p.get("q") || "", q = raw.trim().toLowerCase(), signed = S.signed;
@@ -130,15 +146,7 @@ export function Directory() {
     content = demo ? <div className="stack gap-12">{list.length ? list.map(([id, pr]) => <ProcCard key={id} id={id} pr={pr} />) : noResults("process")}</div>
       : <div className="stack gap-12">{list.map(([id, pr]) => <ProcCard key={id} id={id} pr={pr} />)}<LiveProcessList key={q} query={q} hasLocalResults={list.length > 0} /></div>; }
   if (tab === "buildings") {
-    const rows = (Object.entries(W.places) as [string, any][]).filter(([, pl]) => !q || [pl.name, ...(pl.aka || [])].join(" ").toLowerCase().includes(q));
-    rows.sort((a, b) => (+!!b[1].photo - +!!a[1].photo) || (+((b[1].blueprints || []).length > 0) - +((a[1].blueprints || []).length > 0)) || a[1].name.localeCompare(b[1].name));
-    content = rows.length ? <>
-      <p className="small">{rows.filter(([, pl]) => pl.photo).length} with photos · {rows.filter(([, pl]) => (pl.blueprints || []).length).length} with floor plans · the rest show their map outline</p>
-      <div className="bgrid">{rows.map(([id, pl]) => (
-        <Link key={id} className={`bcard${pl.photo ? " has-photo" : ""}`} to={`/map/place/${id}`}>
-          {pl.photo ? <span className="bc-img"><img src={asset(pl.photo.src)} alt="" loading="lazy" style={pl.photo.focus ? { objectPosition: pl.photo.focus } : undefined} /></span> : <span className="bc-img empty"><Silhouette shape={pl.shape} size={46} /><span>No photo yet</span></span>}
-          <span className="bc-body"><span className="h3">{pl.name}</span><span className="bc-tags">{(pl.blueprints || []).length || pl.plans ? <span className="tag">Floor plan</span> : pl.shape ? <span className="tag off">Outline only</span> : <span className="tag off">No floor plan</span>}{!pl.shape && <span className="tag off">Not on map</span>}</span></span></Link>))}</div>
-    </> : noResults("building");
+    content = <BuildingsTab query={q} none={() => noResults("building")} />;
   }
   if (tab === "faculty") content = <FacultyList key={raw.trim()} query={raw.trim()} />;
   if (tab === "people") {
@@ -192,14 +200,16 @@ function RoomsTab({ rooms, q, none }: { rooms: RoomEntry[]; q: string; none: () 
 /* ---------- 27 office page: name, location and map first; services; reporting line ---------- */
 export function Office() {
   const { id = "" } = useParams(), { S, set, demo } = useWF();
+  const livePhotos = useLiveBuildingPhotos();
   const o = W.offices[id]; if (!o) return <Directory />;
   const pl = W.places[o.place];
+  const photo = resolveBuildingPhoto(pl, livePhotos);
   const services = (o.services as string[] | undefined)?.filter((id) => processForMode(id, demo)) ?? [];
   return (
     <section className={`view${S.signed ? " has-tabs" : ""} office2`}><Bar title={o.name} back="/directory" backLabel="Directory" />
       <div className="scroll" style={{ top: 60 }}><div className="pad stack gap-20" style={{ paddingBottom: 28 }}>
-        {pl.photo && <div className="of-photo"><img src={asset(pl.photo.src)} alt={pl.name} /><span>{pl.name}</span></div>}
-        <header className="of-head">{!pl.photo && <Silhouette shape={pl.shape} size={56} />}<div className="grow"><h1 className="h1">{o.name}</h1><p className="of-where"><I n="pin" /><span>{where(o)}</span></p></div></header>
+        {photo && <div className="of-photo"><img src={photo.src} alt={pl.name} /><span>{pl.name}</span></div>}
+        <header className="of-head">{!photo && <Silhouette shape={pl.shape} size={56} />}<div className="grow"><h1 className="h1">{o.name}</h1><p className="of-where"><I n="pin" /><span>{where(o)}</span></p></div></header>
         {o.note && <p className="note info"><I n="info" /><span>{o.note}</span></p>}
         <Link className="btn primary wide" to={`/map/place/${o.place}?office=${id}&from=office`}><I n="map" /> Show on map</Link>
         {services.length > 0 && <section className="stack gap-8"><h2 className="h2">Services</h2>{services.map((sid) => <ProcCard key={sid} id={sid} pr={W.processes[sid]} />)}</section>}

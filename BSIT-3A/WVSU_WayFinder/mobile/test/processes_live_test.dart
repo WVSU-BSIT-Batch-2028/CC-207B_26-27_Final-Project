@@ -6,9 +6,11 @@ import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:wvsu_wayfinder/core/config.dart';
 import 'package:wvsu_wayfinder/core/mode.dart';
+import 'package:wvsu_wayfinder/data/guide_client.dart';
 import 'package:wvsu_wayfinder/data/processes_repository.dart';
 import 'package:wvsu_wayfinder/wf/app.dart';
 import 'package:wvsu_wayfinder/wf/core.dart';
+import 'package:wvsu_wayfinder/wf/live/navigation_actions.dart';
 import 'package:wvsu_wayfinder/wf/process_resources.dart';
 import 'package:wvsu_wayfinder/wf/processes.dart';
 import 'package:wvsu_wayfinder/wf/ui.dart' show FloorPlan;
@@ -112,6 +114,51 @@ void main() {
     await t.pumpAndSettle();
     expect(find.text('Before you start'), findsOneWidget);
     expect(t.takeException(), isNull);
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('verified and directory process flows share progress, resources, and resolve Supabase-only offices', (t) async {
+    SharedPreferences.setMockInitialValues({});
+    final data = await t.runAsync(WFData.load);
+    final nav = const GuideNavigation(
+      destination: CampusRef(CampusRefKind.place, 'office-supabase-only'),
+      destinationLabel: 'New CICT Dean Office',
+      buildingId: 'bldg-quezon-hall',
+      indoorKind: 'office',
+      floor: 1,
+      actions: [NavigationAction.details, NavigationAction.floor_plan],
+    );
+    final links = navigationLinks(nav, data!, null);
+    expect(links.map((l) => l.action), [NavigationAction.details, NavigationAction.floor_plan]);
+    expect(links.first.to, '/map/place/quezon-hall?settled=1&floor=1');
+
+    final state = WFState(data, mode: AppMode.live, processesRepository: Repository());
+    await t.binding.setSurfaceSize(const Size(390, 844));
+    addTearDown(() => t.binding.setSurfaceSize(null));
+    await t.pumpWidget(WFApp(state: state, initial: '/directory/process/loa'));
+    await t.pumpAndSettle();
+
+    await t.ensureVisible(find.text('Mark completed'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Mark completed'));
+    await t.pumpAndSettle();
+    expect(state.procDone['loa'], [1]);
+
+    // Opening the Ask WayFinder (?verified=1) route reflects the same completed step & shows official forms.
+    await t.pumpWidget(WFApp(key: UniqueKey(), state: state, initial: '/directory/process/loa?verified=1'));
+    await t.pumpAndSettle();
+    expect(find.text('1 of 1 steps completed'), findsOneWidget);
+    expect(find.text('Browse official WVSU downloads'), findsOneWidget);
+
+    await t.ensureVisible(find.text('Mark not done'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Mark not done'));
+    await t.pumpAndSettle();
+    expect(find.text('Mark step complete'), findsOneWidget);
+    expect(state.procDone['loa'], isNull);
+    await t.drag(find.byType(ListView), const Offset(0, 600));
+    await t.pumpAndSettle();
+    expect(find.text('0 of 1 steps completed'), findsOneWidget);
     await t.pumpWidget(const SizedBox());
   });
 }

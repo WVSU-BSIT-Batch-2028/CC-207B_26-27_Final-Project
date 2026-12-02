@@ -103,6 +103,43 @@ export function useWide() {
 }
 /** Prototype asset paths ("assets/…") are served from /wf/. */
 export const asset = (src: string) => "/wf/" + String(src).replace(/^assets\//, "");
+
+export interface ResolvedBuildingPhoto {
+  src: string;
+  w?: number;
+  h?: number;
+  focus?: string | null;
+  credit?: { text: string; url?: string } | null;
+}
+
+const buildingPhotoCache = new WeakMap<() => Promise<Record<string, string>>, Promise<Record<string, string>>>();
+
+export function useLiveBuildingPhotos(): Record<string, string> {
+  const { demo, services } = useWF();
+  const fetcher = !demo ? services.buildingPhotos : undefined;
+  const [photos, setPhotos] = useState<Record<string, string>>({});
+  useEffect(() => {
+    if (!fetcher) return;
+    let active = true;
+    let pending = buildingPhotoCache.get(fetcher);
+    if (!pending) {
+      pending = fetcher().catch(() => ({}));
+      buildingPhotoCache.set(fetcher, pending);
+    }
+    void pending.then((map) => {
+      if (active) setPhotos(map);
+    });
+    return () => { active = false; };
+  }, [fetcher]);
+  return photos;
+}
+
+export function resolveBuildingPhoto(pl: any, livePhotos: Record<string, string>): ResolvedBuildingPhoto | null {
+  const liveUrl = pl?.dbId ? livePhotos[pl.dbId] : undefined;
+  if (liveUrl) return { src: liveUrl };
+  if (pl?.photo?.src) return { ...pl.photo, src: asset(pl.photo.src) };
+  return null;
+}
 export const ROLES: [string, string][] = [["student", "Student"], ["faculty", "Faculty"], ["staff", "Staff"]];
 export const YEARS = ["1st", "2nd", "3rd", "4th", "5th"];
 export const pfBlank = (): Profile => ({ role: "student", first: W.student.first, mi: "", last: W.student.last, id: "", college: "", program: "", year: "", section: "", campus: W.campuses[0], dept: "", office: "", position: "" });

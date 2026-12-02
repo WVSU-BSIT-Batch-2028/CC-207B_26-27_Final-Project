@@ -52,6 +52,17 @@ const SELECT = "select=*,parent:parent_id(*)";
 const places = (query: string) => get<Row[]>(`places?${SELECT}&status=eq.verified&${query}`);
 
 
+export async function liveBuildingPhotos(): Promise<Record<string, string>> {
+  const rows = await get<{ id: string; photo_url: string | null }[]>(
+    "places?select=id,photo_url&kind=eq.building&status=eq.verified&photo_url=not.is.null&limit=500",
+  );
+  const map: Record<string, string> = {};
+  for (const row of rows) {
+    if (row.photo_url) map[row.id] = row.photo_url;
+  }
+  return map;
+}
+
 export async function liveSearch(q: string): Promise<PlaceView[]> {
   const trimmed = q.trim();
   if (!trimmed) return [];

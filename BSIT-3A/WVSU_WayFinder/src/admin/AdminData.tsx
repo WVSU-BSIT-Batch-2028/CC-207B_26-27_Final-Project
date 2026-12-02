@@ -2,9 +2,13 @@ import { createContext, useContext, useEffect, useRef, useState, type PropsWithC
 import {
   AdminAccessError,
   authorizeWayfinderAdmin,
+  deleteAdminFaculty,
+  deleteAdminUser,
   fetchAdminFaculty,
   fetchAdminPlaces,
+  fetchAdminUsers,
   isAdminSupabaseConfigured,
+  uploadBuildingPhoto,
   restoreWayfinderAdminSession,
   saveAdminFaculty,
   saveAdminPlace,
@@ -23,6 +27,7 @@ import type {
   AdminPlaceInput,
   AdminPlaceKind,
   AdminSession,
+  AdminUser,
 } from "./types";
 
 export type {
@@ -35,6 +40,7 @@ export type {
   AdminPlaceInput,
   AdminPlaceKind,
   AdminPublicationStatus,
+  AdminUser,
 } from "./types";
 
 interface AdminDataValue {
@@ -44,14 +50,22 @@ interface AdminDataValue {
   authState: AdminAuthState;
   isConfigured: boolean;
   isLoading: boolean;
+  currentUserId: string;
   userEmail: string;
   error: string;
   login: (email: string, password: string) => Promise<void>;
   logout: () => Promise<void>;
   refreshPlaces: () => Promise<void>;
   refreshFaculty: () => Promise<void>;
+  /** Loads the account list on demand. The Users page owns the result, so the global refresh does not depend on it. */
+  loadUsers: () => Promise<AdminUser[]>;
+  /** Permanently deletes another user account from Supabase Auth. */
+  deleteUser: (userId: string, label?: string) => Promise<void>;
+  /** Uploads a building photo for the given place and returns its public URL. */
+  uploadPhoto: (placeId: string, file: File) => Promise<string>;
   savePlace: (place: AdminPlaceInput, expectedUpdatedAt: string | null) => Promise<void>;
   saveFaculty: (faculty: AdminFacultyInput, isEditing: boolean) => Promise<void>;
+  deleteFaculty: (facultyId: string, label?: string) => Promise<void>;
   clearError: () => void;
 }
 
@@ -284,6 +298,41 @@ export function AdminDataProvider({ children }: PropsWithChildren) {
     }
   }
 
+  async function deleteFaculty(facultyId: string, label?: string) {
+    setError("");
+    try {
+      const current = await getUsableSession();
+      await deleteAdminFaculty(current, facultyId);
+      setActivities((currentActivities) => [
+        activity("Deleted faculty", `${label || facultyId} · Removed from Supabase`),
+        ...currentActivities,
+      ].slice(0, 8));
+      await loadFaculty(current).catch((reloadError: unknown) => {
+        setError(`Faculty record deleted. Refresh failed. ${errorMessage(reloadError)}`);
+      });
+    } catch (deleteError) {
+      const message = errorMessage(deleteError);
+      setError(message);
+      throw deleteError;
+    }
+  }
+
+  async function deleteUser(userId: string, label?: string) {
+    setError("");
+    try {
+      const current = await getUsableSession();
+      await deleteAdminUser(current, userId);
+      setActivities((currentActivities) => [
+        activity("Deleted account", `${label || userId} · Removed from Supabase`),
+        ...currentActivities,
+      ].slice(0, 8));
+    } catch (deleteError) {
+      const message = errorMessage(deleteError);
+      setError(message);
+      throw deleteError;
+    }
+  }
+
   const value: AdminDataValue = {
     places,
     faculties,
@@ -291,14 +340,19 @@ export function AdminDataProvider({ children }: PropsWithChildren) {
     authState,
     isConfigured: isAdminSupabaseConfigured,
     isLoading,
+    currentUserId: session?.user.id ?? "",
     userEmail: session?.user.email ?? "Administrator",
     error,
     login,
     logout,
     refreshPlaces,
     refreshFaculty,
+    loadUsers: async () => fetchAdminUsers(await getUsableSession()),
+    deleteUser,
+    uploadPhoto: async (placeId: string, file: File) => uploadBuildingPhoto(await getUsableSession(), placeId, file),
     savePlace,
     saveFaculty,
+    deleteFaculty,
     clearError: () => setError(""),
   };
 

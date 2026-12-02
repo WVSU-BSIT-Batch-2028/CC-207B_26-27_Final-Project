@@ -45,4 +45,54 @@ void main() {
     expect(walkingInstructions(route), ['Turn right at test sign onto Test crossing', 'Yield to vehicles']);
     expect(shortestPath(paths, 'c', 'a'), isNull);
   });
+
+  test('missing evidence reports coverage gaps even when an unrelated edge is restricted', () {
+    const paths = CampusPaths([
+      Entrance('cict', 'bldg-cict', 'CICT door', 122.561, 10.713, 'a'),
+      Entrance('qh', 'bldg-qh', 'Quezon door', 122.562, 10.713, 'b'),
+    ], [
+      WalkNode('a', 122.561, 10.713),
+      WalkNode('b', 122.562, 10.713),
+      WalkNode('c', 122.563, 10.713),
+      WalkNode('d', 122.564, 10.713),
+    ], [
+      WalkEdge('a-b', 'a', 'b', 70, 'both'),
+      WalkEdge('c-d', 'c', 'd', 20, 'blocked'),
+    ], []);
+    // Unsurveyed destination: estimate fallback must be allowed.
+    expect(
+      missingRouteEvidence(paths, fromBuildingId: 'bldg-cict', toBuildingId: 'bldg-gym'),
+      MissingRouteEvidence.missingCoverage,
+    );
+    // Both covered, only link is a one-way edge against the walk direction.
+    const oneWay = CampusPaths([
+      Entrance('cict', 'bldg-cict', 'CICT door', 122.561, 10.713, 'a'),
+      Entrance('qh', 'bldg-qh', 'Quezon door', 122.562, 10.713, 'b'),
+    ], [
+      WalkNode('a', 122.561, 10.713),
+      WalkNode('b', 122.562, 10.713),
+    ], [
+      WalkEdge('a-b', 'a', 'b', 70, 'forward'),
+    ], []);
+    expect(
+      missingRouteEvidence(oneWay, fromBuildingId: 'bldg-qh', toBuildingId: 'bldg-cict'),
+      MissingRouteEvidence.restrictions,
+    );
+    // Both covered, no link at all, with an unrelated restricted edge present.
+    const disconnected = CampusPaths([
+      Entrance('cict', 'bldg-cict', 'CICT door', 122.561, 10.713, 'a'),
+      Entrance('qh', 'bldg-qh', 'Quezon door', 122.562, 10.713, 'b'),
+    ], [
+      WalkNode('a', 122.561, 10.713),
+      WalkNode('b', 122.562, 10.713),
+      WalkNode('c', 122.563, 10.713),
+      WalkNode('d', 122.564, 10.713),
+    ], [
+      WalkEdge('c-d', 'c', 'd', 20, 'blocked'),
+    ], []);
+    expect(
+      missingRouteEvidence(disconnected, fromBuildingId: 'bldg-cict', toBuildingId: 'bldg-qh'),
+      MissingRouteEvidence.disconnected,
+    );
+  });
 }

@@ -157,6 +157,12 @@ PersonalIntent? personalIntent(
   return intent(PersonalPeriod.unsupported, detail);
 }
 
+/// The meeting a follow-up such as "where is that?" refers to. Answers that
+/// name no single meeting (guest, empty, or several classes) leave no context,
+/// so the next question goes to the AI Guide.
+({String? meetingId})? personalContextAfter(PersonalAnswer answer) =>
+    answer.meetingId == null ? null : (meetingId: answer.meetingId);
+
 PersonalAnswer scheduleAnswer(
   PersonalIntent intent,
   WFState? state, {

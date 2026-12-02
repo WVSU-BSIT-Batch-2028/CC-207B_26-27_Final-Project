@@ -1,4 +1,4 @@
-import type { AdminFaculty, AdminFacultyInput, AdminPlace, AdminPlaceInput, AdminSession } from "./types";
+import type { AdminFaculty, AdminFacultyInput, AdminPlace, AdminPlaceInput, AdminSession, AdminUser } from "./types";
 import { appMode } from "../config/runtimeMode";
 
 const supabaseUrl = appMode === "live" ? import.meta.env.VITE_SUPABASE_URL?.replace(/\/$/, "") : undefined;
@@ -358,4 +358,116 @@ export async function saveAdminFaculty(
   if (typeof savedId !== "string" || !savedId || (isEditing && savedId !== faculty.id)) {
     throw new Error("The faculty save could not be confirmed. Refresh the directory before retrying.");
   }
+}
+
+export async function deleteAdminFaculty(session: AdminSession, facultyId: string): Promise<void> {
+  if (!facultyId) throw new Error("The faculty record ID is missing.");
+  let deletedId: string;
+  try {
+    deletedId = await adminRequest<string>(session, "rpc/delete_wayfinder_faculty", {
+      method: "POST",
+      body: JSON.stringify({ p_id: facultyId }),
+    });
+  } catch (error) {
+    if (error instanceof Error && /Could not find the function|PGRST202|schema cache/i.test(error.message)) {
+      throw new Error("Faculty deletion needs migration 0019 applied. Ask the database administrator to run supabase/migrations/0019_wayfinder_faculty_delete.sql and refresh the API schema cache.");
+    }
+    throw error;
+  }
+  if (deletedId !== facultyId) {
+    throw new Error("The faculty deletion could not be confirmed. Refresh the directory before retrying.");
+  }
+}
+
+interface UserRow {
+  id: string;
+  email: string;
+  created_at: string | null;
+  last_sign_in_at: string | null;
+  email_confirmed_at: string | null;
+  provider: string;
+  is_admin: boolean;
+  is_active: boolean;
+}
+
+function toAdminUser(row: UserRow): AdminUser {
+  return {
+    id: row.id,
+    email: row.email,
+    createdAt: row.created_at,
+    lastSignInAt: row.last_sign_in_at,
+    emailConfirmedAt: row.email_confirmed_at,
+    provider: row.provider,
+    isAdmin: row.is_admin,
+    isActive: row.is_active,
+  };
+}
+
+/** Read-only account list. Pages by ID through the guarded database function. */
+export async function fetchAdminUsers(session: AdminSession): Promise<AdminUser[]> {
+  const all: UserRow[] = [];
+  let after: string | null = null;
+  for (;;) {
+    let page: UserRow[];
+    try {
+      page = await adminRequest<UserRow[]>(session, "rpc/wayfinder_admin_list_users", {
+        method: "POST",
+        body: JSON.stringify({ p_search: null, p_limit: PAGE_SIZE, p_after_id: after }),
+      });
+    } catch (error) {
+      if (error instanceof Error && /Could not find the function|PGRST202|schema cache/i.test(error.message)) {
+        throw new Error("The user list needs migration 0015 applied. Ask the database administrator to run supabase/migrations/0015_wayfinder_admin_users.sql and refresh the API schema cache.");
+      }
+      throw error;
+    }
+    all.push(...page);
+    if (page.length < PAGE_SIZE) break;
+    after = page[page.length - 1].id;
+  }
+  return all.map(toAdminUser);
+}
+
+export async function deleteAdminUser(session: AdminSession, userId: string): Promise<void> {
+  if (userId === session.user.id) {
+    throw new Error("You cannot delete the administrator account you are currently signed in with.");
+  }
+  try {
+    await adminRequest<string>(session, "rpc/wayfinder_admin_delete_user", {
+      method: "POST",
+      body: JSON.stringify({ p_user_id: userId }),
+    });
+  } catch (error) {
+    if (error instanceof Error && /Could not find the function|PGRST202|schema cache/i.test(error.message)) {
+      throw new Error("Account deletion needs migration 0018 applied. Ask the database administrator to run supabase/migrations/0018_wayfinder_admin_delete_user.sql and refresh the API schema cache.");
+    }
+    throw error;
+  }
+}
+
+const BUILDING_PHOTOS = "building-photos";
+export const BUILDING_PHOTO_TYPES = ["image/png", "image/jpeg", "image/webp"];
+export const BUILDING_PHOTO_MAX_BYTES = 5 * 1024 * 1024;
+
+/**
+ * Uploads a building photo to the public bucket and returns its public URL.
+ * Each upload gets a new random name inside the place's folder, so originals are never reused or overwritten.
+ */
+export async function uploadBuildingPhoto(session: AdminSession, placeId: string, file: File): Promise<string> {
+  requireConfig();
+  if (!BUILDING_PHOTO_TYPES.includes(file.type)) throw new Error("Choose a PNG, JPG or WEBP image.");
+  if (file.size > BUILDING_PHOTO_MAX_BYTES) throw new Error("Choose an image smaller than 5 MB.");
+  const extension = file.type === "image/png" ? "png" : file.type === "image/webp" ? "webp" : "jpg";
+  const path = `${encodeURIComponent(placeId)}/${crypto.randomUUID()}.${extension}`;
+  const headers = new Headers({
+    apikey: anonKey!,
+    Authorization: `Bearer ${session.access_token}`,
+    "Content-Type": file.type,
+  });
+  const response = await fetch(`${supabaseUrl}/storage/v1/object/${BUILDING_PHOTOS}/${path}`, {
+    method: "POST",
+    headers,
+    body: file,
+  });
+  if (!response.ok) throw await responseError(response);
+  return `${supabaseUrl}/storage/v1/object/public/${BUILDING_PHOTOS}/${path}`;
 }

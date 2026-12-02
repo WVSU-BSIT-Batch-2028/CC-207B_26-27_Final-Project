@@ -8,6 +8,7 @@ import 'package:wvsu_wayfinder/wf/app.dart';
 import 'package:wvsu_wayfinder/wf/core.dart';
 import 'package:wvsu_wayfinder/wf/live/student_auth.dart';
 import 'package:wvsu_wayfinder/wf/schedule.dart';
+import 'package:wvsu_wayfinder/wf/ui.dart' show TabsBar;
 import 'account_profile_test.dart' show Account;
 import 'wf_smoke_test.dart' show loadFonts;
 
@@ -19,10 +20,6 @@ class LoginAccount extends Account {
   Stream<String?> get accountChanges => changes.stream;
   @override
   Future<List<ClassSession>> load(String owner) async => [];
-  @override
-  Future<void> signIn(String email, String password) async { owner = 'first'; }
-  @override
-  Future<bool> createAccount(String email, String password) async { owner = 'first'; return true; }
   void signInWithGoogle() { googleOpened = true; owner = 'first'; changes.add(owner); }
 }
 
@@ -32,6 +29,7 @@ class LoginAuth extends Fake implements StudentAuth {
   @override bool get pending => false;
   @override String? get error => null;
   @override void addListener(VoidCallback listener) {}
+  @override void removeListener(VoidCallback listener) {}
   @override Future<void> signIn() async => account.signInWithGoogle();
 }
 
@@ -147,6 +145,86 @@ void main() {
     await postWrite;
     expect(state.saved?.single.title, 'After write');
     expect(state.draft, same(draft));
+  });
+
+  testWidgets('guest timetable sign-in prompt uses WVSU Google instead of email/password', (t) async {
+    final data = await t.runAsync(WFData.load);
+    final account = LoginAccount();
+    addTearDown(account.changes.close);
+    final auth = LoginAuth(account);
+    final state = WFState(data!, mode: AppMode.live, timetable: account, studentAuth: auth);
+    await t.binding.setSurfaceSize(const Size(390, 844));
+    addTearDown(() => t.binding.setSurfaceSize(null));
+    await t.pumpWidget(WFApp(state: state, initial: '/manual'));
+    await t.pumpAndSettle();
+
+    await t.enterText(find.byType(TextField).at(0), 'CIT 213');
+    await t.enterText(find.byType(TextField).at(1), '7:00 AM');
+    await t.enterText(find.byType(TextField).at(2), '8:00 AM');
+    await t.enterText(find.byType(TextField).at(3), 'ICT 306');
+    await t.ensureVisible(find.text('Save class'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Save class'));
+    await t.pumpAndSettle();
+
+    expect(find.text('Sign in to My Schedule'), findsOneWidget);
+    expect(find.text('Continue with Google'), findsOneWidget);
+    expect(find.text('Create an account'), findsNothing);
+    expect(find.text('Password'), findsNothing);
+
+    await t.tap(find.descendant(of: find.byType(AlertDialog), matching: find.text('Cancel')));
+    await t.pumpAndSettle();
+    expect(account.googleOpened, isFalse);
+
+    await t.tap(find.text('Save class'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Continue with Google'));
+    await t.pumpAndSettle();
+    expect(account.googleOpened, isTrue);
+    expect(account.userId, 'first');
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('Live guests keep bottom navigation on Map and Directory, and Directory clear button updates while typing', (t) async {
+    final data = await t.runAsync(WFData.load);
+    final account = LoginAccount();
+    addTearDown(account.changes.close);
+    final state = WFState(data!, mode: AppMode.live, timetable: account, studentAuth: LoginAuth(account));
+    await t.binding.setSurfaceSize(const Size(390, 844));
+    addTearDown(() => t.binding.setSurfaceSize(null));
+
+    await t.pumpWidget(WFApp(state: state, initial: '/login'));
+    await t.pumpAndSettle();
+    await t.ensureVisible(find.text('Continue as guest'));
+    await t.tap(find.text('Continue as guest'));
+    await t.pumpAndSettle();
+    expect(state.signed, isFalse);
+    expect(find.byType(TabsBar), findsOneWidget);
+
+    await t.tap(find.descendant(of: find.byType(TabsBar), matching: find.text('Map')));
+    await t.pumpAndSettle();
+    expect(find.byType(TabsBar), findsOneWidget);
+
+    await t.tap(find.descendant(of: find.byType(TabsBar), matching: find.text('Directory')));
+    await t.pumpAndSettle();
+    expect(find.byType(TabsBar), findsOneWidget);
+    expect(find.text('Explore WVSU'), findsNothing);
+
+    // Clear (X) button appears while typing before submitting on non-process tabs too.
+    expect(find.byTooltip('Clear search'), findsNothing);
+    await t.enterText(find.byType(TextField), 'Registrar');
+    await t.pump();
+    expect(find.byTooltip('Clear search'), findsOneWidget);
+    await t.tap(find.byTooltip('Clear search'));
+    await t.pump();
+    expect(find.byTooltip('Clear search'), findsNothing);
+
+    await t.tap(find.text('Rooms'));
+    await t.pumpAndSettle();
+    await t.enterText(find.byType(TextField), 'QH');
+    await t.pump();
+    expect(find.byTooltip('Clear search'), findsOneWidget);
+    await t.pumpWidget(const SizedBox());
   });
 }
 

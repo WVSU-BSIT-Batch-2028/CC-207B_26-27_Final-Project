@@ -698,7 +698,7 @@ class LiveAccountScreen extends StatelessWidget {
         if (email == null) ...[
           const Btn('Go to sign-in', to: '/login', wide: true),
           const SizedBox(height: 20),
-          if (timetable == null) const _NotificationSettings(),
+          if (timetable == null) const NotificationSettingsCard(),
         ]
         else ...[
           Text('Signed in as $email', style: T.body),
@@ -928,7 +928,14 @@ class _ProfileState extends State<ProfileScreen> {
                       ),
                     )
                   else
-                    EmblemCrest(size: 34, radius: 10, onTap: () => context.go('/home')),
+                    EmblemCrest(
+                      size: 34,
+                      radius: 10,
+                      onTap: () {
+                        if (edit) context.wfr.profileDraft = null;
+                        context.go('/home');
+                      },
+                    ),
                 ]),
               ),
             ),
@@ -944,7 +951,7 @@ class _ProfileState extends State<ProfileScreen> {
         if (edit && step == 3) ...[
           const SizedBox(height: 24),
           const Text('NOTIFICATIONS', style: T.label), const SizedBox(height: 10),
-          const _NotificationSettings(), const SizedBox(height: 20),
+          const NotificationSettingsCard(), const SizedBox(height: 20),
           Btn('Sign out', kind: BK.danger, icon: Ic.logout, wide: true, onTap: () => context.push('/profile?step=3&edit=1&logout=1')),
         ],
       ])),
@@ -991,13 +998,13 @@ class _IdCard extends StatelessWidget {
   }
 }
 
-class _NotificationSettings extends StatefulWidget {
-  const _NotificationSettings();
+class NotificationSettingsCard extends StatefulWidget {
+  const NotificationSettingsCard({super.key});
   @override
-  State<_NotificationSettings> createState() => _NotificationSettingsState();
+  State<NotificationSettingsCard> createState() => _NotificationSettingsCardState();
 }
 
-class _NotificationSettingsState extends State<_NotificationSettings>
+class _NotificationSettingsCardState extends State<NotificationSettingsCard>
     with WidgetsBindingObserver {
   bool busy = false;
 
