@@ -16,3 +16,9 @@ Before submitting any activities, especially if it is your first time, please do
 4. Once cloned, navigate to your respective section folder, and create a new folder with your Final_Project_Name OR Final_Project_Team_Name, then push this to your GitHub repository.
 5. Make sure the you and your team members are actively committing, creating branches for fixes/features.
 6. For submission, create a Pull Request to my Main Repository.
+
+## Clinch Study Hub
+
+The Clinch Study Hub project is in [`IT 3A/Apex_Triad_Co`](IT%203A/Apex_Triad_Co/README.md).
+Its Windows demo launcher and the safety steps for local sync are documented
+there. The launcher does not deploy to Firebase Hosting.
