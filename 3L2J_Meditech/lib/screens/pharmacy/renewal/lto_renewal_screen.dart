@@ -1,6 +1,5 @@
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
@@ -254,7 +253,7 @@ class _RenewalFormState extends ConsumerState<_RenewalForm> {
       return;
     }
 
-    final ltoFull = Validators.ltoFullNumber(_ltoNumber.text.trim());
+    final ltoFull = _ltoNumber.text.trim();
     final confirmed = await showConfirmDialog(
       context,
       title: 'Send renewed LTO?',
@@ -318,12 +317,9 @@ class _RenewalFormState extends ConsumerState<_RenewalForm> {
         AppTextField(
           label: 'New FDA LTO number',
           controller: _ltoNumber,
-          prefixText: Validators.ltoPrefix,
-          hint: '13 digits',
-          keyboardType: TextInputType.number,
-          maxLength: 13,
-          inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-          validator: Validators.ltoDigits,
+          hint: 'e.g. CDRR-RVI-DS-1842394',
+          maxLength: 40,
+          validator: Validators.ltoNumber,
         ),
         const SizedBox(height: AppSpacing.md),
 

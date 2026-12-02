@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 
-import '../../../utils/validators.dart';
 import '../../../widgets/theme/app_colors.dart';
 import '../../../widgets/theme/app_spacing.dart';
 import 'registration_draft.dart';
@@ -112,7 +111,7 @@ class _StepReviewState extends State<StepReview> {
         ]),
         const SizedBox(height: AppSpacing.md),
         _section('License', 1, [
-          ('FDA LTO number', Validators.ltoFullNumber(d.ltoNumber.text.trim())),
+          ('FDA LTO number', d.ltoNumber.text.trim()),
           ('Expires', expiry),
           (
             'Documents',

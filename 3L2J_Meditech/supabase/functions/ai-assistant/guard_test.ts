@@ -9,6 +9,7 @@ import {
   refuseReason,
   wantsLiveReservationData,
 } from "./guard.ts";
+import { isCompareOffersQuery } from "./handlers.ts";
 
 Deno.test("refuses dosing", () => {
   const message = refuseReason("how many tablets should I take") ?? "";
@@ -33,12 +34,35 @@ Deno.test("allows an app how-to question", () => {
   assertEquals(refuseReason("how do I place a reservation"), null);
 });
 
+Deno.test("allows compare follow-up when history is MediTech", () => {
+  const history = [
+    { role: "user" as const, text: "where can I buy biogesic" },
+    { role: "model" as const, text: "Generika Drugstore Jaro — ₱4.25. Botica del Pueblo La Paz — ₱4.50." },
+  ];
+  assertEquals(refuseReason("compare them", history), null);
+});
+
 Deno.test("treats an unknown medicine as a lookup", () => {
   assertEquals(isMedicineLookup("Is Advil 200mg available?"), true);
 });
 
 Deno.test("does not treat nearby pharmacies as a medicine lookup", () => {
   assertEquals(isMedicineLookup("Which pharmacies are nearby?"), false);
+});
+
+Deno.test("does not treat bare price question as medicine lookup", () => {
+  assertEquals(isMedicineLookup("what is the price"), false);
+});
+
+Deno.test("does not treat compare follow-up as medicine lookup", () => {
+  assertEquals(isMedicineLookup("compare them"), false);
+});
+
+Deno.test("detects natural compare phrasing", () => {
+  assertEquals(
+    isCompareOffersQuery("compare both pharmacy which one has the better offer"),
+    true,
+  );
 });
 
 Deno.test("does not treat app help as a medicine lookup", () => {

@@ -193,8 +193,13 @@ void main() {
       expect(fakeService.lastHiddenId, 'osm-1');
       expect(fakeService.lastHiddenReason, 'Duplicate pin in Lapuz');
 
-      // Restore a hidden listing
+      // Close the "listing hidden" dialog, then confirm restore.
+      await tester.tap(find.text('Done'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Show again').first);
       await tester.tap(find.text('Show again').first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Show listing'));
       await tester.pumpAndSettle();
 
       expect(fakeService.lastShownId, isNotNull);

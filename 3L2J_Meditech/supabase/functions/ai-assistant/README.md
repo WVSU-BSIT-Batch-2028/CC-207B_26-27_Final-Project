@@ -13,7 +13,7 @@ Customer chat uses the **Gemini API**. The key is **not** in Flutter `env/prod.j
    supabase functions deploy ai-assistant
    ```
 4. Apply DB migration `20261115092729_ai_daily_limit.sql` if `consume_ai_message` is missing.
-5. Optional secret `GEMINI_MODELS` (comma-separated), e.g. `gemini-3.6-flash,gemini-3.5-flash,gemini-2.5-flash`. Older `gemini-2.0-flash` was shut down in 2026.
+5. Optional secret `GEMINI_MODELS` (comma-separated), e.g. `gemini-3.8-flash,gemini-3.5-flash-lite`. `gemini-2.5-flash` is closed to new keys, and `gemini-3.6-flash` often returns “high demand.”
 
 **"Recommend a pharmacy for …"** is answered from live inventory when possible — no Gemini call required.
 

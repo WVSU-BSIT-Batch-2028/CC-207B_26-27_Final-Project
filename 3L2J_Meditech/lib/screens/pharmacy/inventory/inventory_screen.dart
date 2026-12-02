@@ -592,7 +592,6 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
                   title: 'Filter inventory',
                   activeFilterCount: _activeFilterCount,
                   onReset: _resetFilters,
-                  onApply: () => setState(() => _showFilters = false),
                   content: _filterContent(all),
                 ),
               ),
@@ -614,8 +613,8 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
     required double maxWidth,
     required bool drawerOpen,
   }) {
-    final stacked = drawerOpen || maxWidth < 720;
-    final compactActions = drawerOpen || maxWidth < 560;
+    final stacked = drawerOpen || maxWidth < 640;
+    final compactActions = drawerOpen || maxWidth < 1100;
     final openRequests = ref.watch(pharmacyOpenMedicineRequestsCountProvider).value ?? 0;
 
     final title = Text(
@@ -762,11 +761,12 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
           ),
         ),
         const SizedBox(width: 12),
-        requestsButton,
-        const SizedBox(width: 12),
-        importButton,
-        const SizedBox(width: 12),
-        addButton,
+        Flexible(
+          child: Align(
+            alignment: Alignment.topRight,
+            child: actions,
+          ),
+        ),
       ],
     );
   }

@@ -20,7 +20,20 @@ const outsideMeditech =
 
 // Topics that ARE about MediTech — used to catch edge cases the other patterns miss
 const aboutMeditech =
-  /meditech|medicine|pharmacy|pharmacies|reserve|reservation|pickup|price|stock|available|brand|generic|find|where|offer|\bmg\b|tablet|capsule|syrup|biogesic|paracetamol|cart|search|sign ?in|sign ?up|profile|notification|assistant|account|how (do|to|can)|help|recommend|steps?|app|cancel|address|change pharmacy|confirm|confirmed|ready|reject|rejected|prescription|rx\b|upload|password|guest/i;
+  /meditech|medicine|pharmacy|pharmacies|reserve|reservation|pickup|price|stock|available|brand|generic|find|where|offer|\bmg\b|tablet|capsule|syrup|biogesic|paracetamol|cart|search|sign ?in|sign ?up|profile|notification|assistant|account|how (do|to|can)|help|recommend|steps?|app|cancel|address|change pharmacy|confirm|confirmed|ready|reject|rejected|prescription|rx\b|upload|password|guest|compare|better|explain|which one/i;
+
+// Short replies that only make sense after a MediTech turn (e.g. "compare them").
+const followUpOnly =
+  /^(compare|which (one|is better)|explain( that| them| it)?|why( that)?|what about|how about|them|those|both|the other|that one|better|difference)\b/i;
+
+export type ChatHistoryLine = { role: "user" | "model"; text: string };
+
+function historyLooksMeditech(lines: ChatHistoryLine[]): boolean {
+  if (lines.length === 0) return false;
+  const recent = lines.slice(-4).map((l) => l.text).join(" ");
+  return aboutMeditech.test(recent) ||
+    /₱|RM-\d{6}-|pickup code|partner pharmacy|MediTech|low stock|available/i.test(recent);
+}
 
 // ─── App help patterns ────────────────────────────────────────────────────────
 
@@ -76,8 +89,27 @@ export function isMedicineLookup(message: string): boolean {
   if (appHelp.test(message)) return false;
   if (/reserv|pickup|reference/i.test(message)) return false;
   if (/nearby pharmac|pharmacies (near|around)|open now/i.test(message)) return false;
-  return /find|where|available|stock|price|offer|listed|listing|brand|generic|\bmg\b|tablet|capsule|syrup|medicine/i
-    .test(message);
+  if (followUpOnly.test(message.trim())) return false;
+  const hasCatalogCue =
+    /find|where|buy|get|how about|available|stock|price|offer|listed|listing|brand|generic|\bmg\b|tablet|capsule|syrup|medicine/i
+      .test(message);
+  const namesAMedicine =
+    /\b([a-z][a-z0-9-]{3,})\b/i.test(message) &&
+    !/^(what|when|where|which|compare|explain)\s/i.test(message.trim());
+  return hasCatalogCue && (namesAMedicine || /\b(biogesic|himox|dolfenal|neozep|paracetamol|amoxicillin)\b/i.test(message));
+}
+
+/** Only say "not listed" when we actually searched for a medicine name, not for reservation/app follow-ups. */
+export function shouldSayMedicineNotListed(
+  message: string,
+  history: ChatHistoryLine[],
+  medicineCount: number,
+): boolean {
+  if (medicineCount > 0) return false;
+  if (!isMedicineLookup(message)) return false;
+  if (followUpOnly.test(message.trim()) && historyLooksMeditech(history)) return false;
+  if (/reserv|pickup|status|cancel|notification|sign ?in|password|profile/i.test(message)) return false;
+  return true;
 }
 
 export type MedicineFact = { brand_name: string; generic_name: string; strength: string };
@@ -280,7 +312,7 @@ export function appHelpAnswer(message: string): string {
 
 // ─── Refusal function ─────────────────────────────────────────────────────────
 
-export function refuseReason(message: string): string | null {
+export function refuseReason(message: string, history: ChatHistoryLine[] = []): string | null {
   if (dosingOrDiagnosis.test(message)) {
     return (
       "I am not able to provide diagnosis, dosing, or treatment advice. " +
@@ -291,8 +323,11 @@ export function refuseReason(message: string): string | null {
   if (outsideMeditech.test(message)) {
     return "I can assist only with the MediTech app: medicines, pharmacies, your reservations, and how to use the app.";
   }
-  // If nothing in the message relates to MediTech at all, refuse
+  // Short follow-ups ("compare them") rely on history; do not refuse when the thread is already MediTech.
   if (!aboutMeditech.test(message)) {
+    if (followUpOnly.test(message.trim()) && historyLooksMeditech(history)) {
+      return null;
+    }
     return "I can assist only with the MediTech app: medicines, pharmacies, your reservations, and how to use the app.";
   }
   return null;

@@ -1,5 +1,5 @@
-import type { SupabaseClient } from "npm:@supabase/supabase-js@2";
-import { appGuide, type AiFacts } from "./guard.ts";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { appGuide, type AiFacts, type ChatHistoryLine } from "./guard.ts";
 
 export type ClientLocation = {
   status?: string;
@@ -72,13 +72,35 @@ function activeReservationStatuses(): string[] {
   return ["pending", "confirmed", "ready_for_pickup"];
 }
 
+const SEARCH_STOP_WORDS = new Set([
+  "where", "find", "medicine", "pharmacy", "price", "with", "your", "have", "does", "what", "when", "near", "open",
+  "compare", "them", "those", "that", "this", "both", "better", "explain", "which", "help", "choose", "about",
+]);
+
 function extractWords(message: string): string[] {
   return message
     .toLowerCase()
     .split(/[^a-z0-9]+/)
-    .filter((word) => word.length > 3 &&
-      !["where", "find", "medicine", "pharmacy", "price", "with", "your", "have", "does", "what", "when", "near", "open"].includes(word))
+    .filter((word) => word.length > 3 && !SEARCH_STOP_WORDS.has(word))
     .slice(0, 4);
+}
+
+const BRAND_HINT =
+  /\b(biogesic|himox|dolfenal|neozep|paracetamol|amoxicillin|lifezar|alaxan|solmux|amvasc|glumet|alnix)\b/gi;
+
+/** Model replies add noise ("partner", "pharmacies"); medicine search uses what the customer typed. */
+function medicineSearchText(message: string, history: ChatHistoryLine[]): string {
+  const userLines = history.filter((line) => line.role === "user").map((line) => line.text);
+  return [message, ...userLines].join(" ");
+}
+
+function searchTokens(message: string, history: ChatHistoryLine[]): string[] {
+  const fromUser = extractWords(medicineSearchText(message, history));
+  const hints = [...medicineSearchText(message, history).matchAll(BRAND_HINT)].map((m) =>
+    m[0].toLowerCase()
+  );
+  const merged = [...new Set([...hints, ...fromUser])];
+  return merged.slice(0, 4);
 }
 
 export async function loadFacts(
@@ -86,8 +108,9 @@ export async function loadFacts(
   userId: string,
   message: string,
   location: ClientLocation,
+  history: ChatHistoryLine[] = [],
 ): Promise<LoadedFacts> {
-  const words = extractWords(message);
+  const words = searchTokens(message, history);
   let medicines: { id: string; brand_name: string; generic_name: string; strength: string }[] = [];
   if (words.length > 0) {
     const filter = words

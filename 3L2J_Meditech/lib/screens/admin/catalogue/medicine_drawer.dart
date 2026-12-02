@@ -6,7 +6,6 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../../models/catalogue_medicine.dart';
 import '../../../models/drug_registration.dart';
-import '../../../providers/admin_overview_providers.dart';
 import '../../../providers/catalogue_providers.dart';
 import '../../../providers/medicine_request_providers.dart';
 import '../../../providers/official_link_providers.dart';
@@ -168,11 +167,13 @@ class _MedicineDrawerState extends ConsumerState<MedicineDrawer> {
 
   // Reload everything that may have changed
   Future<void> _refresh(String? registrationId) async {
-    await ref.refresh(catalogueListProvider.future);
+    ref.invalidate(catalogueListProvider);
+    await ref.read(catalogueListProvider.future);
     if (registrationId != null) {
       ref.invalidate(registrationProvider(registrationId));
       ref.invalidate(registrationChecksProvider(registrationId));
-      await ref.refresh(registrationMatchProvider(registrationId).future);
+      ref.invalidate(registrationMatchProvider(registrationId));
+      await ref.read(registrationMatchProvider(registrationId).future);
     }
   }
 
@@ -236,7 +237,7 @@ class _MedicineDrawerState extends ConsumerState<MedicineDrawer> {
         'manufacturer': _manufacturer.text,
         'is_rx': _isRx,
       });
-      savedRegId = regId!;
+      savedRegId = regId;
       savedMedId = await _service.saveMedicine({
         'id': medId,
         'registration_id': savedRegId,

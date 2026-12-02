@@ -442,14 +442,16 @@ class _MoreFilters extends ConsumerWidget {
           const PopupMenuItem(value: 'clear', child: Text('Clear filters')),
         ],
       ],
-      child: OutlinedButton.icon(
-        onPressed: () {},
-        style: buttonStyle,
-        icon: const Icon(Icons.filter_list, size: 18),
-        label: Text(
-          compact
-              ? (active > 0 ? 'Filters ($active)' : 'Filters')
-              : (active > 0 ? 'More filters ($active)' : 'More filters'),
+      child: IgnorePointer(
+        child: OutlinedButton.icon(
+          onPressed: () {},
+          style: buttonStyle,
+          icon: const Icon(Icons.filter_list, size: 18),
+          label: Text(
+            compact
+                ? (active > 0 ? 'Filters ($active)' : 'Filters')
+                : (active > 0 ? 'More filters ($active)' : 'More filters'),
+          ),
         ),
       ),
     );

@@ -32,6 +32,61 @@ export function isLowestPriceQuery(message: string): boolean {
   return /cheapest|lowest price|most affordable|best price/i.test(message);
 }
 
+export function isCompareOffersQuery(message: string): boolean {
+  return /compare|which\b.*\bbetter|better offer|between (the )?two|both (pharmacy|pharmacies|of them|offer)|explain (the )?(difference|options|them|those)|difference between|versus|\bvs\b|between them|those two|help (me )?choose/i
+    .test(message);
+}
+
+export function answerCompareOffers(
+  medicines: MedicineFact[],
+  offers: OfferFact[],
+): string | null {
+  if (offers.length < 2 || medicines.length === 0) return null;
+  const med = medicines[0];
+  const sorted = [...offers].sort((a, b) => {
+    const byStock = availabilityRank(a.availability) - availabilityRank(b.availability);
+    if (byStock !== 0) return byStock;
+    return Number.parseFloat(a.price) - Number.parseFloat(b.price);
+  });
+  const best = sorted[0];
+  const lines = sorted.slice(0, 4).map(
+    (o) => `- ${o.pharmacy}: ₱${o.price} (${availabilityLabel(o.availability)})`,
+  );
+  const cheaper = sorted.reduce((a, b) =>
+    Number.parseFloat(a.price) <= Number.parseFloat(b.price) ? a : b
+  );
+  const bestStock = sorted[0];
+  let pick = "";
+  if (bestStock.pharmacy === cheaper.pharmacy) {
+    pick =
+      `${bestStock.pharmacy} has the lowest price (₱${bestStock.price}) and the best availability (${availabilityLabel(bestStock.availability)}).`;
+  } else {
+    pick =
+      `${cheaper.pharmacy} is cheapest at ₱${cheaper.price}, but ${bestStock.pharmacy} is ${availabilityLabel(bestStock.availability)} — usually a safer choice if you need stock held for pickup.`;
+  }
+  return [
+    `Comparing ${med.brand_name} (${med.generic_name}, ${med.strength}) on MediTech:`,
+    ...lines,
+    "",
+    pick,
+    "Open Search → tap the medicine → add your chosen offer to the cart.",
+  ].join("\n");
+}
+
+function availabilityRank(value: string): number {
+  const v = value.toLowerCase();
+  if (v === "available") return 0;
+  if (v === "low_stock" || v === "lowstock") return 1;
+  return 2;
+}
+
+function availabilityLabel(value: string): string {
+  const v = value.toLowerCase();
+  if (v === "available") return "Available";
+  if (v === "low_stock" || v === "lowstock") return "Low stock";
+  return value;
+}
+
 export function isReservationTrackingQuery(message: string): boolean {
   return wantsLiveReservationData(message) ||
     /pickup code|my reserv/i.test(message.toLowerCase());
@@ -43,6 +98,7 @@ export function needsLiveMeditechData(message: string): boolean {
     isCancelReservationQuery(message) ||
     isNearbyPharmacyQuery(message) ||
     isLowestPriceQuery(message) ||
+    isCompareOffersQuery(message) ||
     isDirectionsQuery(message)
   );
 }
@@ -295,6 +351,21 @@ export function tryDeterministicAnswer(
   if (isLowestPriceQuery(message)) {
     const price = answerLowestPrice(medicines, offers);
     if (price) return price;
+  }
+
+  if (isCompareOffersQuery(message)) {
+    const comparison = answerCompareOffers(medicines, offers);
+    if (comparison) return comparison;
+    if (medicines.length > 0 && offers.length === 1) {
+      const med = medicines[0];
+      const only = offers[0];
+      return [
+        `Only one partner pharmacy lists ${med.brand_name} on MediTech right now:`,
+        `${only.pharmacy} — ₱${only.price} (${availabilityLabel(only.availability)}).`,
+        "",
+        "Open Search → tap the medicine to see if more branches add stock later.",
+      ].join("\n");
+    }
   }
 
   const reservation = answerReservationQueries(facts, message);

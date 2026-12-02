@@ -104,40 +104,6 @@ class _PharmaciesScreenState extends ConsumerState<PharmaciesScreen> {
     }).toList();
   }
 
-  Future<void> _openFilters() async {
-    final picked = await showModalBottomSheet<String>(
-      context: context,
-      showDragHandle: true,
-      builder: (context) => SafeArea(
-        child: ListView(
-          shrinkWrap: true,
-          children: [
-            const Padding(
-              padding: EdgeInsets.fromLTRB(AppSpacing.lg, AppSpacing.sm, AppSpacing.lg, AppSpacing.md),
-              child: Text('Filters', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
-            ),
-            RadioGroup<String>(
-              groupValue: _activeFilter,
-              onChanged: (v) {
-                if (v != null) Navigator.pop(context, v);
-              },
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  for (final (label, value) in _filterOptions)
-                    RadioListTile<String>(
-                      value: value,
-                      title: Text(label),
-                    ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-    if (picked != null) _setFilter(picked);
-  }
 
   void _openRow(String id) {
     final useShell = widget.drawerInShell && MediaQuery.sizeOf(context).width >= 900;
@@ -213,14 +179,29 @@ class _PharmaciesScreenState extends ConsumerState<PharmaciesScreen> {
                       ),
                     ),
                     if (_view == _RegistryView.registered)
-                      OutlinedButton.icon(
-                        onPressed: _openFilters,
-                        icon: const Icon(Icons.filter_list, size: 18),
-                        label: Text(_activeFilter == 'all' ? 'Filters' : 'Filters (1)'),
-                        style: TabletControls.toolbarOutlined(
-                          border: _activeFilter == 'all' ? AppColors.border : AppColors.primary,
-                          foreground: _activeFilter == 'all' ? AppColors.text : AppColors.primary,
-                          background: _activeFilter == 'all' ? Colors.white : AppColors.primaryLight,
+                      PopupMenuButton<String>(
+                        tooltip: 'Filters',
+                        position: PopupMenuPosition.under,
+                        onSelected: _setFilter,
+                        itemBuilder: (context) => [
+                          for (final (label, value) in _filterOptions)
+                            CheckedPopupMenuItem<String>(
+                              value: value,
+                              checked: _activeFilter == value,
+                              child: Text(label),
+                            ),
+                        ],
+                        child: IgnorePointer(
+                          child: OutlinedButton.icon(
+                            onPressed: () {},
+                            icon: const Icon(Icons.filter_list, size: 18),
+                            label: Text(_activeFilter == 'all' ? 'Filters' : 'Filters (1)'),
+                            style: TabletControls.toolbarOutlined(
+                              border: _activeFilter == 'all' ? AppColors.border : AppColors.primary,
+                              foreground: _activeFilter == 'all' ? AppColors.text : AppColors.primary,
+                              background: _activeFilter == 'all' ? Colors.white : AppColors.primaryLight,
+                            ),
+                          ),
                         ),
                       ),
                     if (!widget.drawerInShell)

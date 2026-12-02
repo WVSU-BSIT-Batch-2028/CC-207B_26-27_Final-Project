@@ -1,13 +1,14 @@
 // Answer from MediTech facts only, using the free Gemini API
-import { createClient } from "npm:@supabase/supabase-js@2";
+/// <reference path="../deno-shim.d.ts" />
+import { createClient } from "@supabase/supabase-js";
 import {
-  appGuide,
   appHelpAnswer,
   hasInventedFact,
   isAppHelp,
-  isMedicineLookup,
   medicineNotListedAnswer,
   refuseReason,
+  shouldSayMedicineNotListed,
+  type ChatHistoryLine,
   type MedicineFact,
   type OfferFact,
 } from "./guard.ts";
@@ -32,8 +33,6 @@ function reply(status: number, body: unknown) {
   });
 }
 
-type HistoryLine = { role: "user" | "model"; text: string };
-
 function parseLocation(raw: unknown): ClientLocation {
   if (!raw || typeof raw !== "object") return {};
   const record = raw as Record<string, unknown>;
@@ -49,9 +48,9 @@ function parseLocation(raw: unknown): ClientLocation {
   };
 }
 
-function parseHistory(raw: unknown): HistoryLine[] {
+function parseHistory(raw: unknown): ChatHistoryLine[] {
   if (!Array.isArray(raw)) return [];
-  const lines: HistoryLine[] = [];
+  const lines: ChatHistoryLine[] = [];
   for (const entry of raw.slice(-8)) {
     if (!entry || typeof entry !== "object") continue;
     const record = entry as Record<string, unknown>;
@@ -83,6 +82,16 @@ const systemPrompt = [
   "All money is Philippine peso (PHP). Always prefix prices with ₱ (e.g. ₱12.50). Never use $ or USD.",
 ].join(" ");
 
+function geminiGenerationConfig(model: string) {
+  const config: Record<string, unknown> = { maxOutputTokens: 600 };
+  if (/lite/i.test(model)) {
+    config.temperature = 0.2;
+  } else {
+    config.thinkingConfig = { thinkingLevel: "LOW" };
+  }
+  return config;
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   if (req.method !== "POST") return reply(405, { error: "Use POST." });
@@ -95,7 +104,9 @@ Deno.serve(async (req) => {
   if (!message) return reply(400, { error: "Enter a question." });
   if (message.length > 500) return reply(400, { error: "Ask a shorter question." });
 
-  const refusal = refuseReason(message);
+  const history = parseHistory(body.history);
+
+  const refusal = refuseReason(message, history);
   if (refusal) return reply(200, { answer: polishAssistantReply(refusal) });
 
   if (!geminiKey?.trim()) {
@@ -133,18 +144,17 @@ Deno.serve(async (req) => {
   if (allowed !== true) return reply(429, { error: "You have reached today's limit of 20 questions." });
 
   const location = parseLocation(body.location);
-  const history = parseHistory(body.history);
 
   if (isAppHelp(message) && !needsLiveMeditechData(message)) {
     return reply(200, { answer: polishAssistantReply(appHelpAnswer(message)) });
   }
 
-  const facts = await loadFacts(server, userId, message, location);
+  const facts = await loadFacts(server, userId, message, location, history);
 
   const medicines = facts.forModel.medicines as MedicineFact[];
   const offers = facts.forModel.offers as OfferFact[];
 
-  if (isMedicineLookup(message) && medicines.length === 0) {
+  if (shouldSayMedicineNotListed(message, history, medicines.length)) {
     return reply(200, { answer: polishAssistantReply(medicineNotListedAnswer()) });
   }
 
@@ -154,7 +164,7 @@ Deno.serve(async (req) => {
   }
 
   const models = (Deno.env.get("GEMINI_MODELS") ??
-    "gemini-3.6-flash,gemini-3.5-flash,gemini-2.5-flash")
+    "gemini-3.8-flash,gemini-3.5-flash-lite,gemini-3.6-flash")
     .split(",")
     .map((name) => name.trim())
     .filter((name) => name.length > 0);
@@ -169,8 +179,6 @@ Deno.serve(async (req) => {
 
   let answer = "";
   let geminiOk = false;
-  let lastGeminiStatus = 0;
-  let lastGeminiBody = "";
 
   for (const model of models) {
     let gemini: Response;
@@ -187,9 +195,9 @@ Deno.serve(async (req) => {
               }],
             },
             contents,
-            generationConfig: { temperature: 0.2, maxOutputTokens: 600 },
+            generationConfig: geminiGenerationConfig(model),
           }),
-          signal: AbortSignal.timeout(20_000),
+          signal: AbortSignal.timeout(15_000),
         },
       );
     } catch (error) {
@@ -197,14 +205,19 @@ Deno.serve(async (req) => {
       continue;
     }
     if (!gemini.ok) {
-      lastGeminiStatus = gemini.status;
-      lastGeminiBody = await gemini.text().catch(() => "");
-      console.error(`[ai-assistant] Gemini ${model} HTTP ${gemini.status}: ${lastGeminiBody}`);
+      const errBody = await gemini.text().catch(() => "");
+      console.error(`[ai-assistant] Gemini ${model} HTTP ${gemini.status}: ${errBody}`);
       continue;
     }
-    const payload = await gemini.json();
-    const parts = payload?.candidates?.[0]?.content?.parts ?? [];
-    answer = parts.map((part: { text?: string }) => part.text ?? "").join("").trim();
+    const payload = await gemini.json() as {
+      candidates?: Array<{ content?: { parts?: Array<{ text?: string; thought?: boolean }> } }>;
+    };
+    const parts = payload.candidates?.[0]?.content?.parts ?? [];
+    answer = parts
+      .filter((part: { thought?: boolean }) => part.thought !== true)
+      .map((part: { text?: string }) => part.text ?? "")
+      .join("")
+      .trim();
     if (answer) {
       geminiOk = true;
       break;

@@ -636,7 +636,6 @@ class _EmployeesScreenState extends ConsumerState<EmployeesScreen> {
                         _activeFilter = null;
                         _showFilters = false;
                       }),
-                      onApply: () => setState(() => _showFilters = false),
                       content: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [

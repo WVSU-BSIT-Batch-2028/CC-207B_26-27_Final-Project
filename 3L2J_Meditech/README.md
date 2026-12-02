@@ -30,7 +30,7 @@ supabase --version
 
 ### 1. Install dependencies
 
-From this folder (`meditech/`):
+From this folder (`3L2J_Meditech/`):
 
 ```bash
 flutter pub get
@@ -59,7 +59,7 @@ Runtime settings come from a JSON file passed at build/run time (not committed).
 #### Option A — Hosted Supabase (team / demo)
 
 1. Create or use the linked Supabase project.
-2. From `meditech/`:
+2. From `3L2J_Meditech/`:
 
    ```bash
    supabase link --project-ref <your-project-ref>
@@ -72,7 +72,7 @@ CI in `.github/workflows/` can push migrations and deploy functions when reposit
 
 #### Option B — Local Supabase (with demo seed)
 
-From `meditech/`:
+From `3L2J_Meditech/`:
 
 ```bash
 supabase start
@@ -105,7 +105,7 @@ Do **not** load `seed.sql` on production.
 
 ## Run
 
-All commands assume your shell is in `meditech/`. Replace `env/prod.json` with `env/dev.json` for local Supabase.
+All commands assume your shell is in `3L2J_Meditech/`. Replace `env/prod.json` with `env/dev.json` for local Supabase.
 
 **Admin (Chrome):**
 

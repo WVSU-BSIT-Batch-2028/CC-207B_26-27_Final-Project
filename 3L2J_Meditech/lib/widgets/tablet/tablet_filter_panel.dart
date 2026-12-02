@@ -6,7 +6,6 @@ class TabletFilterPanel extends StatelessWidget {
   final String title;
   final Widget content;
   final VoidCallback onReset;
-  final VoidCallback onApply;
   final int activeFilterCount;
   final VoidCallback? onClose;
   final double width;
@@ -16,7 +15,6 @@ class TabletFilterPanel extends StatelessWidget {
     required this.title,
     required this.content,
     required this.onReset,
-    required this.onApply,
     this.activeFilterCount = 0,
     this.onClose,
     this.width = 320,
@@ -79,36 +77,11 @@ class TabletFilterPanel extends StatelessWidget {
             ),
           ),
 
-          // Body content (filter checkboxes, pills, radios)
+          // Body content (filter checkboxes, pills, radios). Choices apply immediately.
           Flexible(
             child: SingleChildScrollView(
-              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
+              padding: const EdgeInsets.fromLTRB(20, 8, 20, 18),
               child: content,
-            ),
-          ),
-
-          // Action button
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 8, 20, 18),
-            child: ElevatedButton(
-              onPressed: onApply,
-              style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFF2E6B46),
-                foregroundColor: Colors.white,
-                padding: const EdgeInsets.symmetric(vertical: 14),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                elevation: 0,
-              ),
-              child: Text(
-                'Show results',
-                style: GoogleFonts.inter(
-                  fontSize: 15,
-                  fontWeight: FontWeight.w700,
-                  color: Colors.white,
-                ),
-              ),
             ),
           ),
         ],

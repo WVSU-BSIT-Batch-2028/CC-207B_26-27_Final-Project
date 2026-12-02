@@ -498,7 +498,6 @@ class _ReservationsScreenState extends ConsumerState<ReservationsScreen> {
       title: 'Filter reservations',
       activeFilterCount: _activeFilterCount,
       onReset: _resetFilters,
-      onApply: () => setState(() => _showFilters = false),
       onClose: () => setState(() => _showFilters = false),
       content: Column(
         crossAxisAlignment: CrossAxisAlignment.start,

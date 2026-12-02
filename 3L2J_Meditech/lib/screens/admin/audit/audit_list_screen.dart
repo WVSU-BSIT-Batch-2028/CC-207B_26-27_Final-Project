@@ -64,39 +64,11 @@ class _AuditListScreenState extends ConsumerState<AuditListScreen> {
     }).toList();
   }
 
-  Future<void> _openFilters() async {
-    final picked = await showModalBottomSheet<String>(
+  Future<({DateTime? from, DateTime? to})?> _pickExportRange() {
+    return showDialog<({DateTime? from, DateTime? to})>(
       context: context,
-      showDragHandle: true,
-      builder: (context) => SafeArea(
-        child: ListView(
-          shrinkWrap: true,
-          children: [
-            const Padding(
-              padding: EdgeInsets.fromLTRB(AppSpacing.lg, AppSpacing.sm, AppSpacing.lg, AppSpacing.md),
-              child: Text('Filter by type', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
-            ),
-            RadioGroup<String>(
-              groupValue: _typeFilter,
-              onChanged: (v) {
-                if (v != null) Navigator.pop(context, v);
-              },
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  for (final (label, value) in _typeOptions)
-                    RadioListTile<String>(
-                      value: value,
-                      title: Text(label),
-                    ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
+      builder: (context) => const _ExportRangeDialog(),
     );
-    if (picked != null) setState(() => _typeFilter = picked);
   }
 
   void _openRow(String id) {
@@ -126,8 +98,14 @@ class _AuditListScreenState extends ConsumerState<AuditListScreen> {
   }
 
   Future<void> _export() async {
+    final range = await _pickExportRange();
+    if (range == null || !mounted) return;
+
     try {
-      final csv = await ref.read(auditServiceProvider).exportCsv();
+      final csv = await ref.read(auditServiceProvider).exportCsv(
+            from: range.from,
+            to: range.to,
+          );
       if (!mounted) return;
 
       final stamp = DateFormat('yyyyMMdd_HHmm').format(DateTime.now());
@@ -215,14 +193,29 @@ class _AuditListScreenState extends ConsumerState<AuditListScreen> {
                 ),
               ),
               const SizedBox(width: AppSpacing.sm),
-              OutlinedButton.icon(
-                onPressed: _openFilters,
-                icon: const Icon(Icons.filter_list, size: 18),
-                label: Text(_typeFilter == 'all' ? 'Filters' : 'Filters (1)'),
-                style: TabletControls.toolbarOutlined(
-                  border: _typeFilter == 'all' ? AppColors.border : AppColors.primary,
-                  foreground: _typeFilter == 'all' ? AppColors.text : AppColors.primary,
-                  background: _typeFilter == 'all' ? Colors.white : AppColors.primaryLight,
+              PopupMenuButton<String>(
+                tooltip: 'Filter by type',
+                position: PopupMenuPosition.under,
+                onSelected: (value) => setState(() => _typeFilter = value),
+                itemBuilder: (context) => [
+                  for (final (label, value) in _typeOptions)
+                    CheckedPopupMenuItem<String>(
+                      value: value,
+                      checked: _typeFilter == value,
+                      child: Text(label),
+                    ),
+                ],
+                child: IgnorePointer(
+                  child: OutlinedButton.icon(
+                    onPressed: () {},
+                    icon: const Icon(Icons.filter_list, size: 18),
+                    label: Text(_typeFilter == 'all' ? 'Filters' : 'Filters (1)'),
+                    style: TabletControls.toolbarOutlined(
+                      border: _typeFilter == 'all' ? AppColors.border : AppColors.primary,
+                      foreground: _typeFilter == 'all' ? AppColors.text : AppColors.primary,
+                      background: _typeFilter == 'all' ? Colors.white : AppColors.primaryLight,
+                    ),
+                  ),
                 ),
               ),
               const SizedBox(width: AppSpacing.sm),
@@ -299,6 +292,101 @@ class _AuditListScreenState extends ConsumerState<AuditListScreen> {
     if (widget.drawerInShell) return content;
 
     return Scaffold(body: content);
+  }
+}
+
+class _ExportRangeDialog extends StatefulWidget {
+  const _ExportRangeDialog();
+
+  @override
+  State<_ExportRangeDialog> createState() => _ExportRangeDialogState();
+}
+
+class _ExportRangeDialogState extends State<_ExportRangeDialog> {
+  DateTime? _from;
+  DateTime? _to;
+  String? _error;
+
+  String _label(DateTime? value, String empty) {
+    if (value == null) return empty;
+    return DateFormat('MMM d, yyyy').format(value);
+  }
+
+  Future<void> _pick({required bool start}) async {
+    final current = start ? _from : _to;
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: current ?? DateTime.now(),
+      firstDate: DateTime(2024),
+      lastDate: DateTime.now(),
+    );
+    if (picked == null) return;
+    setState(() {
+      if (start) {
+        _from = DateTime(picked.year, picked.month, picked.day);
+      } else {
+        _to = DateTime(picked.year, picked.month, picked.day, 23, 59, 59, 999);
+      }
+      _error = null;
+    });
+  }
+
+  void _submit() {
+    if (_from != null && _to != null && _from!.isAfter(_to!)) {
+      setState(() => _error = 'The start date has to be on or before the end date.');
+      return;
+    }
+    Navigator.pop(context, (from: _from, to: _to));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Export audit records'),
+      content: SizedBox(
+        width: 380,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const Text(
+              'Choose the dates to include. Leave a side empty to include every record on that side.',
+              style: TextStyle(color: AppColors.textMuted, height: 1.4),
+            ),
+            const SizedBox(height: AppSpacing.md),
+            OutlinedButton(
+              onPressed: () => _pick(start: true),
+              child: Text('From: ${_label(_from, 'Any date')}'),
+            ),
+            const SizedBox(height: AppSpacing.sm),
+            OutlinedButton(
+              onPressed: () => _pick(start: false),
+              child: Text('To: ${_label(_to, 'Any date')}'),
+            ),
+            if (_from != null || _to != null)
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton(
+                  onPressed: () => setState(() {
+                    _from = null;
+                    _to = null;
+                    _error = null;
+                  }),
+                  child: const Text('Clear dates'),
+                ),
+              ),
+            if (_error != null) ...[
+              const SizedBox(height: AppSpacing.sm),
+              Text(_error!, style: const TextStyle(color: AppColors.danger)),
+            ],
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+        FilledButton(onPressed: _submit, child: const Text('Export')),
+      ],
+    );
   }
 }
 

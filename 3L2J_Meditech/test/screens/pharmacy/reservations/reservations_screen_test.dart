@@ -136,11 +136,7 @@ void main() {
     await tester.tap(pendingCheckbox);
     await tester.pumpAndSettle();
 
-    // Tap 'Show results'
-    final showResultsBtn = find.textContaining('Show results');
-    await tester.tap(showResultsBtn);
-    await tester.pumpAndSettle();
-
+    // The status filter applies as soon as the checkbox is tapped.
     // Now only pending reservations (3 in demo data) should be visible
     expect(find.text('3 of 10 reservations'), findsWidgets);
     expect(find.textContaining('Grace Villanueva'), findsOneWidget);

@@ -26,7 +26,7 @@ void main() {
 
 class _FakeAuditService implements AuditService {
   @override
-  Future<String> exportCsv() async => 'display_id\nAUD-000001';
+  Future<String> exportCsv({DateTime? from, DateTime? to}) async => 'display_id\nAUD-000001';
 
   @override
   Future<List<AuditRecord>> loadAll() async {

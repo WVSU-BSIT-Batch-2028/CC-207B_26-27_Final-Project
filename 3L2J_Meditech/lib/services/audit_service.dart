@@ -7,7 +7,7 @@ import '../utils/app_failure.dart';
 abstract class AuditService {
   Future<List<AuditRecord>> loadAll();
   Future<AuditRecord?> loadOne(String id);
-  Future<String> exportCsv();
+  Future<String> exportCsv({DateTime? from, DateTime? to});
 }
 
 class SupabaseAuditService implements AuditService {
@@ -39,26 +39,29 @@ class SupabaseAuditService implements AuditService {
   }
 
   // The CSV comes from the Edge Function so the export is recorded
-    @override
-    Future<String> exportCsv() async {
+  @override
+  Future<String> exportCsv({DateTime? from, DateTime? to}) async {
     try {
-        final response = await _client.functions.invoke(
+      final response = await _client.functions.invoke(
         'audit-export',
-        body: {},
-        );
-        final data = response.data;
-        if (data is Map && data['csv'] is String && (data['csv'] as String).isNotEmpty) {
+        body: {
+          if (from != null) 'from': from.toUtc().toIso8601String(),
+          if (to != null) 'to': to.toUtc().toIso8601String(),
+        },
+      );
+      final data = response.data;
+      if (data is Map && data['csv'] is String && (data['csv'] as String).isNotEmpty) {
         return data['csv'] as String;
-        }
-        throw const AppFailure('Could not export the audit records.');
+      }
+      throw const AppFailure('Could not export the audit records.');
     } on FunctionException catch (error) {
-        final details = error.details;
-        if (details is Map) {
+      final details = error.details;
+      if (details is Map) {
         final message = details['error'];
         if (message is String && message.isNotEmpty) throw AppFailure(message);
-        }
-        if (error.status == 0) throw const AppFailure('Could not reach Supabase.');
-        throw const AppFailure('Could not export the audit records.');
+      }
+      if (error.status == 0) throw const AppFailure('Could not reach Supabase.');
+      throw const AppFailure('Could not export the audit records.');
     }
-    }
+  }
 }
