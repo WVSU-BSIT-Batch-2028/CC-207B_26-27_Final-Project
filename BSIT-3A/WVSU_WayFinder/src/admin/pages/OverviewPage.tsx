@@ -98,7 +98,7 @@ export default function OverviewPage() {
           </div>
         </div>
         <div className="admin-quick-actions">
-          {(["building", "room", "office"] as AdminPlaceKind[]).map((kind) => (
+          {(["office", "room", "building"] as AdminPlaceKind[]).map((kind) => (
             <button type="button" className="admin-quick-action" key={kind} onClick={() => setDrawerKind(kind)}>
               <AdminIcon name={kind === "building" ? "building" : kind === "room" ? "rooms" : "office"} size={21} />
               <span>Add {kind}</span>

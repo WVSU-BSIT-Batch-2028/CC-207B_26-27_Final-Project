@@ -1,3 +1,4 @@
+import { ADMIN_PLACE_KINDS } from "../types";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import type { AdminPlace, AdminPlaceInput, AdminPlaceKind, AdminPublicationStatus } from "../AdminData";
 import { useAdminData, kindLabels, statusLabels } from "../AdminData";
@@ -58,7 +59,7 @@ function changedNumber(value: string, previous: string): number | null | undefin
   return typeof change === "string" ? Number(change) : change;
 }
 
-const kinds: AdminPlaceKind[] = ["building", "room", "office", "college", "unit", "landmark"];
+const kinds = ADMIN_PLACE_KINDS;
 const statuses: AdminPublicationStatus[] = ["unverified", "verified", "archived"];
 
 export default function PlaceFormDrawer({ onClose, initialKind = "building", place }: Props) {
@@ -189,7 +190,7 @@ export default function PlaceFormDrawer({ onClose, initialKind = "building", pla
                     if (kind === form.kind) return;
                     update("kind", kind);
                     if (form.kind === "room") update("roomCode", "");
-                    if (kind === "building" || kind === "landmark") update("parentId", "");
+                    if (kind === "building") update("parentId", "");
                   }}>
                     {kindLabels[kind]}
                   </button>

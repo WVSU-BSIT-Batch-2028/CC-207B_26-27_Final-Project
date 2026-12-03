@@ -1,3 +1,4 @@
+import { useRefreshOnFocus } from "../live/Places";
 import { useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import type { DataResult, Faculty } from "../../lib/types";
@@ -19,6 +20,7 @@ export function FacultyList({ query }: { query: string }) {
 
 function FacultyResults({ query, search }: { query: string; search: (query: string) => Promise<DataResult<Faculty[]>> }) {
   const result = useAsync(query, () => search(query));
+  useRefreshOnFocus(result.reload);
   if (result.state === "error") return <FacultyLoadError retry={result.reload} />;
   if (result.state !== "done") return <p role="status">Loading faculty…</p>;
   const { data, mode } = result.result;

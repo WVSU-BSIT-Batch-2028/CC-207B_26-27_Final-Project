@@ -53,18 +53,18 @@ describe("administrator routes in the redesigned app", () => {
 
     await signIn();
     const menu = within(await screen.findByRole("navigation", { name: "Admin navigation" }));
-    const processes = menu.getByRole("link", { name: "Processes" });
+    const processes = menu.getByRole("link", { name: /^Processes/ });
     expect(processes).toHaveAttribute("href", "/admin/processes");
     await userEvent.click(processes);
     expect(processes).toHaveAttribute("aria-current", "page");
-    expect(await screen.findByRole("heading", { name: "Processes" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: /^Processes/ })).toBeInTheDocument();
     expect(await screen.findByRole("alert")).toHaveTextContent(/migration 0020/);
 
     installed = true;
     await userEvent.click(screen.getByRole("button", { name: "Refresh" }));
     expect(await screen.findByText("Enrollment draft")).toBeVisible();
-    expect(screen.getByText("Hidden from students")).toBeVisible();
-    expect(screen.getByText("Visible to students")).toBeVisible();
+    expect(screen.getByText("Hidden from students", { selector: "small" })).toBeVisible();
+    expect(screen.getByText("Visible to students", { selector: "small" })).toBeVisible();
     await userEvent.click(screen.getByText("Transcript request"));
     expect(screen.getByText("Check your student number.")).toBeVisible();
     expect(screen.getByText("Student ID")).toBeVisible();

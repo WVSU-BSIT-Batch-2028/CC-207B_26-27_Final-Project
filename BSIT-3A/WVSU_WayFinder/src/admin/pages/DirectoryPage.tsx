@@ -24,7 +24,7 @@ export default function DirectoryPage() {
     const needle = query.trim().toLowerCase();
     return places.filter((place) => {
       const matchesQuery = !needle || [
-        place.name, place.shortName, place.roomCode, place.description, place.id,
+        place.name, place.shortName, place.roomCode, place.description, place.id, places.find(parent => parent.id === place.parentId)?.name,
       ].some((value) => value?.toLowerCase().includes(needle));
       return matchesQuery
         && (status === "all" || place.status === status)

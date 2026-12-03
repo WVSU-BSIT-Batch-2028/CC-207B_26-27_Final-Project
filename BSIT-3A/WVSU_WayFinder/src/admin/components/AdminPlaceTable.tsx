@@ -27,7 +27,7 @@ export default function AdminPlaceTable({
 
   return (
     <div className="admin-table-wrap">
-      <table className="admin-table">
+      <table className="admin-table admin-place-table">
         <thead>
           <tr>
             <th>Name</th>
@@ -46,11 +46,11 @@ export default function AdminPlaceTable({
                   <span className="admin-record-icon">
                     {place.photoUrl
                       ? <img className="admin-record-thumb" src={place.photoUrl} alt="" />
-                      : <AdminIcon name={place.kind === "building" ? "building" : place.kind === "room" ? "rooms" : place.kind === "office" ? "office" : place.kind === "college" ? "college" : place.kind === "unit" ? "building" : "landmark"} size={19} />}
+                      : <AdminIcon name={place.kind === "building" ? "building" : place.kind === "room" ? "rooms" : place.kind === "office" ? "office" : place.kind === "college" ? "college" : place.kind === "unit" ? "building" : "building"} size={19} />}
                   </span>
                   <span>
                     <strong>{place.name}</strong>
-                    <small>{place.roomCode || place.shortName || place.id}</small>
+                    <small title={place.roomCode || place.shortName || place.id}>{place.roomCode || place.shortName || place.id}</small>
                   </span>
                 </div>
               </td>

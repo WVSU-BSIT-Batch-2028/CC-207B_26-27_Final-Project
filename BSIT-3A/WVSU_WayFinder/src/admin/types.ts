@@ -1,12 +1,7 @@
 import type { ProcessGuide } from "../lib/types";
 
-export type AdminPlaceKind =
-  | "building"
-  | "room"
-  | "office"
-  | "college"
-  | "unit"
-  | "landmark";
+export const ADMIN_PLACE_KINDS = ["office", "room", "building", "college", "unit"] as const;
+export type AdminPlaceKind = typeof ADMIN_PLACE_KINDS[number];
 
 export type AdminDataStatus = "demo" | "unverified" | "verified" | "archived";
 export type AdminPublicationStatus = Exclude<AdminDataStatus, "demo">;
@@ -80,6 +75,7 @@ export interface AdminFacultyInput {
 }
 
 export interface AdminProcess extends Omit<ProcessGuide, "isDemo"> {
+  revision?: number; archived?: boolean; updatedBy?: string; updatedAt?: string; verifiedBy?: string; verifiedAt?: string; publishedOnce?: boolean;
   status: Exclude<AdminDataStatus, "archived">;
   isPublished: boolean;
 }

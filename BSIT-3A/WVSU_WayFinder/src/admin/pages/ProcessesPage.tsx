@@ -1,3 +1,4 @@
+import ProcessEditor from "../components/ProcessEditor";
 import { useEffect, useEffectEvent, useState } from "react";
 import { useAdminData } from "../AdminData";
 import AdminIcon from "../components/AdminIcon";
@@ -17,8 +18,11 @@ type ProcessList =
 export default function ProcessesPage() {
   const { loadProcesses, places } = useAdminData();
   const load = useEffectEvent(() => loadProcesses());
+  const [editing, setEditing] = useState<AdminProcess | null | undefined>(undefined);
+  const [notice,setNotice] = useState("");
   const [list, setList] = useState<ProcessList>({ state: "loading" });
   const [refreshCount, setRefreshCount] = useState(0);
+  const [visibility, setVisibility] = useState("all");
   const [query, setQuery] = useState("");
 
   useEffect(() => {
@@ -31,7 +35,7 @@ export default function ProcessesPage() {
         message: error instanceof Error ? error.message : "The process guides could not be loaded.",
       });
     });
-    return () => { active = false; };
+  return () => { active = false; };
   }, [refreshCount]);
 
   function refresh() {
@@ -41,26 +45,31 @@ export default function ProcessesPage() {
 
   const needle = query.trim().toLowerCase();
   const guides = list.state === "ready" ? list.guides : [];
-  const filtered = guides.filter((guide) => [guide.name, guide.id, guide.summary].some((text) => text?.toLowerCase().includes(needle)));
+  const filtered = guides.filter((guide) => (visibility === "all" || (visibility === "visible") === (guide.isPublished && guide.status === "verified")) && [guide.name, guide.id, guide.summary].some((text) => text?.toLowerCase().includes(needle)));
   const placeNames = new Map(places.map(({ id, name }) => [id, name]));
+
+    if (editing !== undefined) return <ProcessEditor guide={editing} onClose={() => setEditing(undefined)} onSaved={() => {setEditing(undefined); setNotice("Process saved successfully."); refresh();}} />;
 
   return (
     <>
+      {notice && <p role="status" className="admin-success-notice">{notice}</p>}
       <div className="admin-page-heading">
         <div>
           <h1>Processes</h1>
           <p>Review university process guides and check which ones are visible to students.</p>
         </div>
+        <button className="admin-button admin-button-primary" onClick={() => setEditing(null)}>Add process</button>
         <button type="button" className="admin-button admin-button-outline" onClick={refresh} disabled={list.state === "loading"}>
           <AdminIcon name="refresh" size={17} /> Refresh
         </button>
       </div>
 
-      {guides.length > 0 && <div className="admin-directory-controls">
+      {guides.length > 0 && <div className="admin-category-toolbar">
         <label className="admin-directory-search">
           <AdminIcon name="search" size={19} />
           <input type="search" aria-label="Search processes" placeholder="Search processes" value={query} onChange={(event) => setQuery(event.target.value)} />
         </label>
+        <label>Visibility<select value={visibility} onChange={e => setVisibility(e.target.value)}><option value="all">All guides</option><option value="visible">Visible to students</option><option value="hidden">Hidden from students</option></select></label>
         <span className="admin-result-count">{filtered.length} of {guides.length} guides</span>
       </div>}
 
@@ -79,12 +88,15 @@ export default function ProcessesPage() {
               <span className="admin-record-icon"><AdminIcon name="processes" /></span>
               <span className="admin-process-name"><strong>{guide.name}</strong><small>{guide.id}</small></span>
               <span className="admin-process-state">
-                <span className={`admin-status admin-status-${guide.status}`}>{verificationLabels[guide.status]}</span>
+                <span className={`admin-status admin-status-${guide.status}`}>{guide.archived ? "Archived" : verificationLabels[guide.status]}</span>
                 <small>{guide.isPublished && guide.status === "verified" ? "Visible to students" : "Hidden from students"}</small>
               </span>
               <AdminIcon name="chevron" size={18} />
             </summary>
             <div className="admin-process-details">
+              <button className="admin-button admin-button-outline" onClick={() => setEditing(guide)}>Edit process</button>
+              <p className="admin-help-text">Last updated: {guide.updatedAt ? new Date(guide.updatedAt).toLocaleString() : "Not recorded"} · By: {guide.updatedBy || "Not recorded"}</p>
+              <p className="admin-help-text">Verified: {guide.verifiedAt ? new Date(guide.verifiedAt).toLocaleString() : "Not verified"} · By: {guide.verifiedBy || "Not recorded"}</p>
               {guide.summary && <p>{guide.summary}</p>}
               {guide.beforeYouStart && <section>
                 <h2>Before you start</h2>

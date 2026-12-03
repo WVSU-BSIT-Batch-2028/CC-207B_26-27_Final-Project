@@ -1,3 +1,4 @@
+import PeoplePage from "./pages/PeoplePage";
 import { Navigate, Route, Routes } from "react-router-dom";
 import AdminLayout from "./components/AdminLayout";
 import CampusMapPage from "./pages/CampusMapPage";
@@ -23,7 +24,7 @@ export default function AdminRoutes() {
       <Route path="faculty" element={<FacultyPage />} />
       <Route path="processes" element={<ProcessesPage />} />
       <Route path="users" element={<UsersPage />} />
-      <Route path="landmarks" element={<CategoryPage kind="landmark" description="Manage campus landmarks." />} />
+      <Route path="people" element={<PeoplePage />} />
       <Route path="campus-map" element={<CampusMapPage />} />
       <Route path="settings" element={<SettingsPage />} />
       <Route path="*" element={<Navigate to="/admin" replace />} />

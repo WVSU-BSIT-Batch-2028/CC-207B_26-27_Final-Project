@@ -1,3 +1,4 @@
+import { ADMIN_PLACE_KINDS } from "./types";
 import type { AdminFaculty, AdminFacultyInput, AdminPlace, AdminPlaceInput, AdminProcess, AdminSession, AdminUser } from "./types";
 import { appMode } from "../config/runtimeMode";
 
@@ -232,12 +233,12 @@ export async function fetchAdminPlaces(session: AdminSession): Promise<AdminPlac
   for (let offset = 0; ; offset += PAGE_SIZE) {
     const page = await adminRequest<PlaceRow[]>(
       session,
-      `${ADMIN_PLACES}?select=id,kind,name,short_name,room_code,floor,parent_id,lng,lat,status,source,description,photo_url,updated_at,verified_at&order=name.asc,id.asc&limit=${PAGE_SIZE}&offset=${offset}`,
+      `${ADMIN_PLACES}?select=id,kind,name,short_name,room_code,floor,parent_id,lng,lat,status,source,description,photo_url,updated_at,verified_at&kind=in.(${ADMIN_PLACE_KINDS.join(",")})&order=name.asc,id.asc&limit=${PAGE_SIZE}&offset=${offset}`,
     );
     all.push(...page);
     if (page.length < PAGE_SIZE) break;
   }
-  return all.map(toAdminPlace);
+  return all.filter(row => (ADMIN_PLACE_KINDS as readonly string[]).includes(row.kind)).map(toAdminPlace);
 }
 
 export async function saveAdminPlace(
@@ -245,6 +246,7 @@ export async function saveAdminPlace(
   place: AdminPlaceInput,
   expectedUpdatedAt: string | null,
 ): Promise<void> {
+  if (!(ADMIN_PLACE_KINDS as readonly string[]).includes(place.kind)) throw new Error("This location type is not supported in the admin directory.");
   const savedId = await adminRequest<string>(session, SAVE_ADMIN_PLACE, {
     method: "POST",
     body: JSON.stringify({
@@ -380,6 +382,7 @@ export async function deleteAdminFaculty(session: AdminSession, facultyId: strin
 }
 
 interface AdminProcessRow {
+  revision?: number; archived?: boolean; updated_by?: string; updated_at?: string; verified_by?: string; verified_at?: string; published_once?: boolean;
   id: string;
   name: string;
   summary: string | null;
@@ -417,6 +420,7 @@ export async function fetchAdminProcesses(session: AdminSession): Promise<AdminP
         source: row.source ?? undefined,
         status: row.status,
         isPublished: row.is_published,
+        revision: row.revision, archived: row.archived, updatedBy: row.updated_by, updatedAt: row.updated_at, verifiedBy: row.verified_by, verifiedAt: row.verified_at, publishedOnce: row.published_once,
         requirements: row.requirements,
         steps: row.steps.map(({ office_place_id, ...step }) => ({ ...step, officePlaceId: office_place_id ?? undefined })),
       });
@@ -517,4 +521,13 @@ export async function uploadBuildingPhoto(session: AdminSession, placeId: string
   });
   if (!response.ok) throw await responseError(response);
   return `${supabaseUrl}/storage/v1/object/public/${BUILDING_PHOTOS}/${path}`;
+}
+
+export async function saveAdminProcess(session: AdminSession, guide: AdminProcess, mode: "draft" | "publish" | "archive") {
+ try {
+  await adminRequest(session, "rpc/wayfinder_admin_save_process", { method:"POST", body:JSON.stringify({p_id:guide.id,p_revision:guide.revision ?? null,p_mode:mode,p_values:guide}) });
+ } catch (error) {
+  if (error instanceof Error && /PGRST202|schema cache|Could not find the function/i.test(error.message)) throw new Error("Process editing requires database migration 0021_wayfinder_process_editor.sql.");
+  throw error;
+ }
 }
