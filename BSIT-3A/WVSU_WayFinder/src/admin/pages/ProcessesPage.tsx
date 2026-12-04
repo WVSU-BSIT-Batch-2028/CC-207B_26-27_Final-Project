@@ -1,3 +1,4 @@
+import DataTable from "../components/DataTable";
 import ProcessEditor from "../components/ProcessEditor";
 import { useEffect, useEffectEvent, useState } from "react";
 import { useAdminData } from "../AdminData";
@@ -82,7 +83,7 @@ export default function ProcessesPage() {
         {list.state === "ready" && filtered.length === 0 && <div className="admin-empty admin-empty-compact">
           <strong>{guides.length ? "No matching guides" : "No process guides in Supabase"}</strong>
         </div>}
-        {filtered.map((guide) => (
+        {list.state === "ready" && <DataTable rows={filtered} filename="processes.csv" exportRow={g=>({...g})} columns={[{key:"name",label:"Process guide",value:g=>g.name,render:(guide) => (
           <details className="admin-process-record" key={guide.id}>
             <summary>
               <span className="admin-record-icon"><AdminIcon name="processes" /></span>
@@ -127,7 +128,7 @@ export default function ProcessesPage() {
               </section>}
             </div>
           </details>
-        ))}
+        )},{key:"status",label:"Status",value:g=>g.archived?"Archived":verificationLabels[g.status]},{key:"updated",label:"Updated",value:g=>g.updatedAt||""}]} />}
       </section>
     </>
   );

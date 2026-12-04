@@ -24,20 +24,21 @@ const manageLinks: { to: string; label: string; icon: AdminIconName; kind?: stri
 ];
 
 function AdminShell() {
-  const { pathname } = useLocation();
+  const { pathname, search:locationSearch } = useLocation();
   const navigate = useNavigate();
   const { places, faculties, processCount, loadProcesses, userEmail, logout, refreshPlaces, refreshFaculty, isLoading, error, clearError } = useAdminData();
   const fetchProcessCount = useEffectEvent(() => { void loadProcesses().catch(() => undefined); });
   useEffect(() => { fetchProcessCount(); }, []);
   const [navOpen, setNavOpen] = useState(true);
   const [search, setSearch] = useState("");
+  useEffect(()=>setSearch(new URLSearchParams(locationSearch).get("q") ?? ""),[pathname,locationSearch]);
   const pageLinks = [...mainLinks, ...manageLinks, {to:"/admin/audit-log",label:"Audit log",icon:"clock" as const}, { to: "/admin/settings", label: "Settings", icon: "settings" as const }];
   const page = pageLinks.find((item) => item.to === pathname || (item.to !== "/admin" && pathname.startsWith(`${item.to}/`)));
   const pageTitle = page?.label ?? "Overview";
 
   function submitSearch(event: FormEvent) {
     event.preventDefault();
-    navigate(`/admin/directory?q=${encodeURIComponent(search.trim())}`);
+    navigate(search.trim() ? `/admin/directory?q=${encodeURIComponent(search.trim())}` : "/admin/directory");
   }
 
   function countFor(kind?: string) {
@@ -111,10 +112,11 @@ function AdminShell() {
             <AdminIcon name="search" size={19} />
             <input
               value={search}
-              onChange={(event) => setSearch(event.target.value)}
+              onChange={(event) => { const value=event.target.value;setSearch(value);if(pathname==="/admin/directory"){const p=new URLSearchParams(locationSearch);value?p.set("q",value):p.delete("q");navigate({pathname,search:p.toString()},{replace:true});} }}
               placeholder="Search all locations — press Enter"
               aria-label="Search admin directory"
             />
+            {search && <button className="admin-close-button" type="button" aria-label="Clear global search" onClick={()=>{setSearch("");if(pathname==="/admin/directory"){const p=new URLSearchParams(locationSearch);p.delete("q");navigate({pathname,search:p.toString()},{replace:true});}}}>×</button>}
           </form>
         </header>
 

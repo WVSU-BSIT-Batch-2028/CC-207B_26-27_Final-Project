@@ -1,0 +1,15 @@
+import { useState } from "react";
+import { CAMPUS } from "../../wf/data/campus";
+import { campusPoint, geographicPoint } from "../../wf/data/mapCatalog";
+type Coordinate=[number,number];
+export default function MapPicker({point,polygon=[],onPick,markers=[]}:{point?:Coordinate;polygon?:Coordinate[];onPick:(point:Coordinate)=>void;markers?:{id:string;lng:number;lat:number}[]}){
+ const [zoom,setZoom]=useState(1);const [cursor,setCursor]=useState([200,280]);
+ function pick(x:number,y:number){setCursor([x,y]);const p=geographicPoint([x,y]);onPick([p.lng,p.lat]);}
+ const pin=point?campusPoint(point):null;
+ return <div className="admin-map-picker"><div className="admin-map-picker-toolbar"><strong>Choose a location</strong><label>Zoom <input type="range" min="1" max="3" step="0.25" value={zoom} onChange={e=>setZoom(Number(e.target.value))}/><output>{Math.round(zoom*100)}%</output></label><button type="button" className="admin-text-action" onClick={()=>setZoom(1)}>Reset zoom</button></div><p>Click the map to place a point.</p><div style={{overflow:"auto",maxHeight:420}}><svg viewBox="0 140 400 280" style={{width:`${zoom*100}%`,minWidth:320,display:"block",background:"#edf3ea"}} tabIndex={0} role="application" aria-label="Campus coordinate picker" onKeyDown={e=>{const d=e.shiftKey?10:2;if(e.key==="Enter"){pick(cursor[0],cursor[1]);e.preventDefault();}else if(["ArrowLeft","ArrowRight","ArrowUp","ArrowDown"].includes(e.key)){e.preventDefault();setCursor(([x,y])=>[Math.max(0,Math.min(400,x+(e.key==="ArrowRight"?d:e.key==="ArrowLeft"?-d:0))),Math.max(140,Math.min(420,y+(e.key==="ArrowDown"?d:e.key==="ArrowUp"?-d:0)))]);}}} onClick={e=>{const svg=e.currentTarget,p=svg.createSVGPoint();p.x=e.clientX;p.y=e.clientY;const transformed=p.matrixTransform(svg.getScreenCTM()!.inverse());pick(transformed.x,transformed.y);}}>
+ {CAMPUS.shapes.map((shape:{d:string;line:boolean;name:string},i:number)=><path key={i} d={shape.d} fill={shape.line?"none":"#d0dced"} stroke="#7e8da4" strokeWidth="0.6"><title>{shape.name}</title></path>)}
+ {markers.map(m=>{const [x,y]=campusPoint([m.lng,m.lat]);return <circle key={m.id} cx={x} cy={y} r="2" fill="#687f96"><title>{m.id}</title></circle>;})}
+ {polygon.length>0&&<polygon points={polygon.map(p=>campusPoint(p).join(",")).join(" ")} fill="#ffc34255" stroke="#ab6700" strokeWidth="1.5"/>}
+ {pin&&<circle cx={pin[0]} cy={pin[1]} r="4" fill="#183a8b" stroke="white" strokeWidth="1.5"/>}<path d={`M${cursor[0]-4} ${cursor[1]}h8 M${cursor[0]} ${cursor[1]-4}v8`} stroke="#9f204a" strokeWidth="1"/>
+ </svg></div><div className="admin-map-picker-legend"><span><i/> Selected location</span><span><i/> Walking node</span></div><details className="admin-map-picker-help"><summary>Keyboard controls and map accuracy</summary><p>Focus the map, use arrow keys to move the crosshair, then press Enter to place a point. Hold Shift for larger steps. You can also enter coordinates in the form.</p><p>This is a campus reference drawing. Verify positions against a surveyed location before publishing.</p></details></div>;
+}

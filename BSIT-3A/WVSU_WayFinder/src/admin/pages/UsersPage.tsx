@@ -1,3 +1,4 @@
+import DataTable from "../components/DataTable";
 import { useEffect, useMemo, useState } from "react";
 import { useAdminData } from "../AdminData";
 import type { AdminUser } from "../AdminData";
@@ -22,7 +23,10 @@ function roleLabel(user: AdminUser) {
 }
 
 export default function UsersPage() {
-  const { loadUsers, deleteUser, currentUserId } = useAdminData();
+  const { loadUsers, deleteUser, setUserRole, currentUserId } = useAdminData();
+  const [role,setRole]=useState("all"),[confirmation,setConfirmation]=useState("all");
+  const [roleTarget,setRoleTarget]=useState<AdminUser|null>(null),[roleBusy,setRoleBusy]=useState(false),[roleError,setRoleError]=useState("");
+  async function changeRole(){if(!roleTarget)return;setRoleBusy(true);setRoleError("");try{await setUserRole(roleTarget.id,!(roleTarget.isAdmin&&roleTarget.isActive));setRoleTarget(null);await load();setNotice("Administrator access updated.");}catch(e){setRoleError(e instanceof Error?e.message:"Access could not be updated.");}finally{setRoleBusy(false);}}
   const [users, setUsers] = useState<AdminUser[]>([]);
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
   const [error, setError] = useState("");
@@ -68,8 +72,8 @@ export default function UsersPage() {
 
   const filtered = useMemo(() => {
     const needle = query.trim().toLowerCase();
-    return users.filter((user) => !needle || user.email.toLowerCase().includes(needle));
-  }, [users, query]);
+    return users.filter((user) => (!needle || user.email.toLowerCase().includes(needle) || user.id.includes(needle)) && (role === "all" || (role === "admin" ? user.isAdmin && user.isActive : role === "former" ? user.isAdmin && !user.isActive : !user.isAdmin)) && (confirmation === "all" || Boolean(user.emailConfirmedAt) === (confirmation === "confirmed")));
+  }, [users, query, role, confirmation]);
 
   const adminCount = users.filter((user) => user.isAdmin && user.isActive).length;
 
@@ -134,11 +138,13 @@ export default function UsersPage() {
           <AdminIcon name="search" size={19} />
           <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search by email" aria-label="Search users" />
         </label>
+        <label>Role <select value={role} onChange={e=>setRole(e.target.value)}><option value="all">All roles</option><option value="admin">Administrator</option><option value="former">Former administrator</option><option value="account">Account</option></select></label>
+        <label>Email confirmation <select value={confirmation} onChange={e=>setConfirmation(e.target.value)}><option value="all">All accounts</option><option value="confirmed">Confirmed</option><option value="unconfirmed">Unconfirmed</option></select></label>
       </section>
 
       <div className="admin-category-toolbar">
         <span className="admin-result-count"><strong>{filtered.length}</strong> of {users.length} accounts</span>
-        <span className="admin-help-text">Administrator changes are made in Supabase, not here.</span>
+        <span className="admin-help-text">Role changes take effect on the next admin request.</span>
       </div>
 
       {notice && (
@@ -167,53 +173,17 @@ export default function UsersPage() {
           </div>
         )}
         {status === "ready" && filtered.length > 0 && (
-          <div className="admin-table-wrap">
-            <table className="admin-table">
-              <thead>
-                <tr>
-                  <th>Email</th>
-                  <th>Role</th>
-                  <th>Sign-in method</th>
-                  <th>Signed up</th>
-                  <th>Last sign-in</th>
-                  <th>Email confirmed</th>
-                  <th>Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {filtered.map((user) => {
-                  const isSelf = Boolean(currentUserId && user.id === currentUserId);
-                  return (
-                    <tr key={user.id}>
-                      <td><strong>{user.email || user.id}</strong></td>
-                      <td><span className={`admin-status ${user.isAdmin && user.isActive ? "admin-status-verified" : ""}`}>{roleLabel(user)}</span></td>
-                      <td>{user.provider}</td>
-                      <td>{formatDate(user.createdAt) ?? "—"}</td>
-                      <td>{formatDate(user.lastSignInAt, true) ?? "Never"}</td>
-                      <td>{formatDate(user.emailConfirmedAt) ?? "Not confirmed"}</td>
-                      <td>
-                        {isSelf ? (
-                          <span className="admin-help-text">Current session</span>
-                        ) : (
-                          <button
-                            type="button"
-                            className="admin-text-action admin-text-action-danger"
-                            onClick={() => openConfirm(user)}
-                            aria-label={`Delete ${user.email || user.id}`}
-                          >
-                            Delete
-                          </button>
-                        )}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+          <DataTable rows={filtered} filename="users.csv" exportRow={u=>({...u})} columns={[
+            {key:"email",label:"Email",value:u=>u.email || u.id}, {key:"role",label:"Role",value:roleLabel},
+            {key:"provider",label:"Sign-in method",value:u=>u.provider},
+            {key:"created",label:"Signed up",value:u=>u.createdAt || "",render:u=>formatDate(u.createdAt)},
+            {key:"last",label:"Last sign-in",value:u=>u.lastSignInAt || "",render:u=>formatDate(u.lastSignInAt,true) || "Never"},
+            {key:"confirmed",label:"Email confirmed",value:u=>u.emailConfirmedAt || "",render:u=>formatDate(u.emailConfirmedAt) || "Not confirmed"},
+          ]} actions={u=>u.id===currentUserId?<span>Current session</span>:<><button className="admin-text-action" onClick={()=>{setRoleTarget(u);setRoleError("");}}>{u.isAdmin&&u.isActive?"Revoke admin":"Make admin"}</button><button className="admin-text-action admin-text-action-danger" onClick={()=>openConfirm(u)} aria-label={`Delete ${u.email||u.id}`}>Delete</button></>} />
         )}
       </section>
 
+      {roleTarget && <AdminConfirmDialog titleId="role-title" title={roleTarget.isAdmin&&roleTarget.isActive?"Revoke administrator access?":"Grant administrator access?"} confirmLabel="Confirm role change" busyLabel="Updating…" busy={roleBusy} error={roleError} onCancel={()=>{if(!roleBusy)setRoleTarget(null);}} onConfirm={()=>void changeRole()}><strong>{roleTarget.email || roleTarget.id}</strong> {roleTarget.isAdmin&&roleTarget.isActive?"will lose access to the admin portal. Their account remains available.":"will be able to manage campus records and other accounts."}</AdminConfirmDialog>}
       {pendingDelete && (
         <AdminConfirmDialog
           titleId="admin-delete-user-title"

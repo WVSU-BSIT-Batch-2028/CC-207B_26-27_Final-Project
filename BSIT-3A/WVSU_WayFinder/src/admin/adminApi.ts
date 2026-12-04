@@ -14,15 +14,6 @@ export const isAdminSupabaseConfigured = Boolean(supabaseUrl && anonKey);
 
 export class AdminAccessError extends Error {}
 
-interface AuthResponse {
-  access_token: string;
-  refresh_token: string;
-  expires_in?: number;
-  expires_at?: number;
-  token_type?: string;
-  user: { id: string; email?: string };
-}
-
 interface PlaceRow {
   id: string;
   kind: AdminPlace["kind"];
@@ -47,17 +38,6 @@ function requireConfig() {
   }
 }
 
-function toSession(response: AuthResponse): AdminSession {
-  const expiresAt = response.expires_at ?? Math.floor(Date.now() / 1000) + (response.expires_in ?? 3600);
-  return {
-    access_token: response.access_token,
-    refresh_token: response.refresh_token,
-    expires_at: expiresAt,
-    token_type: response.token_type,
-    user: response.user,
-  };
-}
-
 async function responseError(response: Response, guardedPlace = false): Promise<Error> {
   let message = `Supabase request failed (${response.status}).`;
   let code: string | undefined;
@@ -75,138 +55,22 @@ async function responseError(response: Response, guardedPlace = false): Promise<
   if (guardedPlace && code === "55P03") {
     return new Error("The place directory is busy. Try saving again.");
   }
-  return response.status === 401 ? new AdminAccessError(message) : new Error(message);
+  return (response.status === 401 || response.status === 403) ? new AdminAccessError(message) : new Error(message);
 }
 
-async function authPost(path: string, body: Record<string, string>): Promise<AuthResponse> {
-  requireConfig();
-  const response = await fetch(`${supabaseUrl}/auth/v1/${path}`, {
-    method: "POST",
-    headers: {
-      apikey: anonKey!,
-      "Content-Type": "application/json",
-      Accept: "application/json",
-    },
-    body: JSON.stringify(body),
-  });
-  if (!response.ok) throw await responseError(response);
-  return await response.json() as AuthResponse;
+async function proxyRequest<T>(path:string,init:RequestInit={}):Promise<T>{
+ requireConfig();const headers=new Headers(init.headers);headers.set("X-Wayfinder-Admin","1");if(init.body && !(init.body instanceof File))headers.set("Content-Type","application/json");
+ const response=await fetch(`/api/admin/${path}`,{...init,credentials:"same-origin",headers});
+ if(!response.ok)throw await responseError(response,path.startsWith(`rest/${ADMIN_PLACES}?`) || path===`rest/${SAVE_ADMIN_PLACE}`);const text=await response.text();return (text?JSON.parse(text):undefined) as T;
 }
-
-export function readStoredAdminSession(): AdminSession | null {
-  if (appMode === "demo") return null;
-  try {
-    const raw = window.localStorage.getItem(SESSION_KEY);
-    if (!raw) return null;
-    const value = JSON.parse(raw) as AdminSession;
-    if (!value.access_token || !value.refresh_token || !value.user?.id) return null;
-    return value;
-  } catch {
-    return null;
-  }
-}
-
-export function storeAdminSession(session: AdminSession | null) {
-  if (appMode === "demo") return;
-  try {
-    if (session) window.localStorage.setItem(SESSION_KEY, JSON.stringify(session));
-    else window.localStorage.removeItem(SESSION_KEY);
-  } catch {
-    // The session remains available in memory for this tab.
-  }
-}
-
-const refreshing = new Map<string, Promise<AdminSession>>();
-
-function ensureFreshAdminSession(session: AdminSession): Promise<AdminSession> {
-  if (session.expires_at > Math.floor(Date.now() / 1000) + 90) return Promise.resolve(session);
-  const token = session.refresh_token;
-  const pending = refreshing.get(token);
-  if (pending) return pending;
-  const refresh = authPost("token?grant_type=refresh_token", { refresh_token: token })
-    .then(toSession).catch((error: unknown) => {
-      throw new AdminAccessError(error instanceof Error ? error.message : "Sign in again to continue.");
-    }).finally(() => refreshing.delete(token));
-  refreshing.set(token, refresh);
-  return refresh;
-}
-
-async function checkAdminMembership(session: AdminSession): Promise<boolean> {
-  requireConfig();
-  const response = await fetch(`${supabaseUrl}/rest/v1/rpc/is_wayfinder_admin`, {
-    headers: {
-      apikey: anonKey!,
-      Authorization: `Bearer ${session.access_token}`,
-      Accept: "application/json",
-    },
-  });
-  if (!response.ok) throw await responseError(response);
-  return (await response.json()) === true;
-}
-
-export async function authorizeWayfinderAdmin(session: AdminSession): Promise<AdminSession> {
-  const fresh = await ensureFreshAdminSession(session);
-  if (!(await checkAdminMembership(fresh))) throw new AdminAccessError("This account does not have active WayFinder administrator access.");
-  return fresh;
-}
-
-export async function signInWayfinderAdmin(email: string, password: string): Promise<AdminSession> {
-  const session = toSession(await authPost("token?grant_type=password", { email, password }));
-  const allowed = await checkAdminMembership(session);
-  if (!allowed) {
-    storeAdminSession(null);
-    try {
-      await fetch(`${supabaseUrl}/auth/v1/logout`, {
-        method: "POST",
-        headers: { apikey: anonKey!, Authorization: `Bearer ${session.access_token}` },
-      });
-    } catch {
-      // Local credentials are still discarded if remote sign-out is unavailable.
-    }
-    throw new Error("This account can sign in, but it is not registered as a WayFinder administrator. Add its Auth user ID to public.wayfinder_admins first.");
-  }
-  storeAdminSession(session);
-  return session;
-}
-
-export async function restoreWayfinderAdminSession(): Promise<AdminSession | null> {
-  const stored = readStoredAdminSession();
-  if (!stored) return null;
-  try {
-    return await authorizeWayfinderAdmin(stored);
-  } catch {
-    storeAdminSession(null);
-    return null;
-  }
-}
-
-export async function signOutWayfinderAdmin(session: AdminSession | null) {
-  storeAdminSession(null);
-  if (!session || !supabaseUrl || !anonKey) return;
-  try {
-    await fetch(`${supabaseUrl}/auth/v1/logout`, {
-      method: "POST",
-      headers: { apikey: anonKey, Authorization: `Bearer ${session.access_token}` },
-    });
-  } catch {
-    // Clearing the local session is sufficient for this browser.
-  }
-}
-
-async function adminRequest<T>(session: AdminSession, path: string, init: RequestInit = {}): Promise<T> {
-  requireConfig();
-  const headers = new Headers(init.headers);
-  headers.set("apikey", anonKey!);
-  headers.set("Authorization", `Bearer ${session.access_token}`);
-  headers.set("Accept", "application/json");
-  if (init.body != null) headers.set("Content-Type", "application/json");
-
-  const response = await fetch(`${supabaseUrl}/rest/v1/${path}`, { ...init, headers });
-  if (!response.ok) throw await responseError(response, path.startsWith(`${ADMIN_PLACES}?`) || path === SAVE_ADMIN_PLACE);
-  if (response.status === 204) return undefined as T;
-  const text = await response.text();
-  return (text ? JSON.parse(text) : undefined) as T;
-}
+/** Discard credentials left behind by versions that used browser storage. */
+export function storeAdminSession(_session:AdminSession|null){try{window.localStorage.removeItem(SESSION_KEY);}catch{/* Storage may be disabled. */}}
+export function readStoredAdminSession():null {storeAdminSession(null);return null;}
+export async function authorizeWayfinderAdmin(_session:AdminSession):Promise<AdminSession>{return proxyRequest("session");}
+export async function signInWayfinderAdmin(email:string,password:string):Promise<AdminSession>{storeAdminSession(null);return proxyRequest("login",{method:"POST",body:JSON.stringify({email,password})});}
+export async function restoreWayfinderAdminSession():Promise<AdminSession|null>{storeAdminSession(null);if(appMode==="demo")return null;try{return await proxyRequest("session");}catch(error){if(error instanceof AdminAccessError)return null;throw error;}}
+export async function signOutWayfinderAdmin(_session:AdminSession|null){storeAdminSession(null);await proxyRequest("logout",{method:"POST"});}
+async function adminRequest<T>(_session:AdminSession,path:string,init:RequestInit={}):Promise<T>{return proxyRequest(`rest/${path}`,init);}
 
 function toAdminPlace(row: PlaceRow): AdminPlace {
   const date = row.updated_at ?? row.verified_at;
@@ -498,29 +362,19 @@ export async function deleteAdminUser(session: AdminSession, userId: string): Pr
 
 const BUILDING_PHOTOS = "building-photos";
 export const BUILDING_PHOTO_TYPES = ["image/png", "image/jpeg", "image/webp"];
-export const BUILDING_PHOTO_MAX_BYTES = 5 * 1024 * 1024;
+export const BUILDING_PHOTO_MAX_BYTES = 4 * 1024 * 1024;
 
 /**
  * Uploads a building photo to the public bucket and returns its public URL.
  * Each upload gets a new random name inside the place's folder, so originals are never reused or overwritten.
  */
-export async function uploadBuildingPhoto(session: AdminSession, placeId: string, file: File): Promise<string> {
+export async function uploadBuildingPhoto(_session: AdminSession, placeId: string, file: File): Promise<string> {
   requireConfig();
   if (!BUILDING_PHOTO_TYPES.includes(file.type)) throw new Error("Choose a PNG, JPG or WEBP image.");
-  if (file.size > BUILDING_PHOTO_MAX_BYTES) throw new Error("Choose an image smaller than 5 MB.");
+  if (file.size > BUILDING_PHOTO_MAX_BYTES) throw new Error("Choose an image smaller than 4 MB.");
   const extension = file.type === "image/png" ? "png" : file.type === "image/webp" ? "webp" : "jpg";
   const path = `${encodeURIComponent(placeId)}/${crypto.randomUUID()}.${extension}`;
-  const headers = new Headers({
-    apikey: anonKey!,
-    Authorization: `Bearer ${session.access_token}`,
-    "Content-Type": file.type,
-  });
-  const response = await fetch(`${supabaseUrl}/storage/v1/object/${BUILDING_PHOTOS}/${path}`, {
-    method: "POST",
-    headers,
-    body: file,
-  });
-  if (!response.ok) throw await responseError(response);
+  await proxyRequest(`storage/${BUILDING_PHOTOS}/${path}`, {method:"POST",headers:{"Content-Type":file.type},body:file});
   return `${supabaseUrl}/storage/v1/object/public/${BUILDING_PHOTOS}/${path}`;
 }
 
@@ -539,4 +393,18 @@ export async function fetchAdminAudit(session: AdminSession, filter: AuditFilter
   if (error instanceof Error && /PGRST202|schema cache|Could not find the function/i.test(error.message)) throw new Error("Audit history requires database migration 0022_wayfinder_audit_log.sql. History starts when that migration is applied.");
   throw error;
  }
+}
+
+export async function deleteAdminPlace(session: AdminSession, place: AdminPlace) {
+ await adminRequest(session,"rpc/wayfinder_admin_delete_place",{method:"POST",body:JSON.stringify({p_id:place.id,p_updated_at:place.updatedAtToken})});
+}
+export async function setAdminRole(session: AdminSession, id:string, active:boolean) {
+ await adminRequest(session,"rpc/wayfinder_admin_set_role",{method:"POST",body:JSON.stringify({p_user_id:id,p_active:active})});
+}
+export async function fetchMapRecords(session:AdminSession,table:string):Promise<Record<string,any>[]> {
+ const all:Record<string,any>[]=[]; let after:string|null=null;
+ for (;;) { const rows:Record<string,any>[]=await adminRequest<Record<string,any>[]>(session,"rpc/wayfinder_admin_map_list",{method:"POST",body:JSON.stringify({p_table:table,p_after:after})}); all.push(...rows); if(rows.length<500)return all; const row:Record<string,any>=rows.at(-1)!;after=String(row.id ?? row.feature_id ?? row.prefix); }
+}
+export async function saveMapRecord(session:AdminSession,table:string,key:string,before:Record<string,any>|null,values:Record<string,any>,remove=false) {
+ await adminRequest(session,"rpc/wayfinder_admin_map_save",{method:"POST",body:JSON.stringify({p_table:table,p_key:key,p_before:before,p_values:values,p_delete:remove})});
 }

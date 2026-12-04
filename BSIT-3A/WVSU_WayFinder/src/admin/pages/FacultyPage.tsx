@@ -1,3 +1,4 @@
+import DataTable from "../components/DataTable";
 import { useMemo, useState } from "react";
 import { useAdminData, facultyStatusLabels } from "../AdminData";
 import type { AdminFaculty } from "../AdminData";
@@ -128,11 +129,11 @@ export default function FacultyPage() {
           <AdminIcon name="search" size={19} />
           <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search name, college, office or email" aria-label="Search faculty" />
         </label>
-        <div className="admin-filter-pills" aria-label="Filter faculty by status">
-          <button type="button" className={status === "all" ? "active" : ""} onClick={() => setStatus("all")}>All <span>{counts.all}</span></button>
-          <button type="button" className={status === "verified" ? "active" : ""} onClick={() => setStatus("verified")}>Published <span>{counts.verified}</span></button>
-          <button type="button" className={status === "unverified" ? "active" : ""} onClick={() => setStatus("unverified")}>Needs review <span>{counts.unverified}</span></button>
-          {counts.demo > 0 && <button type="button" className={status === "demo" ? "active" : ""} onClick={() => setStatus("demo")}>Sample <span>{counts.demo}</span></button>}
+        <div className="admin-filter-pills" role="group" aria-label="Filter faculty by status">
+          <button type="button" aria-pressed={status === "all"} className={status === "all" ? "active" : ""} onClick={() => setStatus("all")}>All <span>{counts.all}</span></button>
+          <button type="button" aria-pressed={status === "verified"} className={status === "verified" ? "active" : ""} onClick={() => setStatus("verified")}>Published <span>{counts.verified}</span></button>
+          <button type="button" aria-pressed={status === "unverified"} className={status === "unverified" ? "active" : ""} onClick={() => setStatus("unverified")}>Needs review <span>{counts.unverified}</span></button>
+          {counts.demo > 0 && <button type="button" aria-pressed={status === "demo"} className={status === "demo" ? "active" : ""} onClick={() => setStatus("demo")}>Sample <span>{counts.demo}</span></button>}
         </div>
       </section>
 
@@ -162,62 +163,14 @@ export default function FacultyPage() {
             <p>{faculties.length ? "Try another search or status filter." : "Add a faculty profile to begin building the university directory."}</p>
           </div>
         ) : (
-          <div className="admin-table-wrap">
-            <table className="admin-table admin-faculty-table">
-              <thead>
-                <tr>
-                  <th>Faculty member</th>
-                  <th>College / Unit</th>
-                  <th>Office</th>
-                  <th>Position</th>
-                  <th>Status</th>
-                  <th>Verified</th>
-                  <th><span className="admin-visually-hidden">Actions</span></th>
-                </tr>
-              </thead>
-              <tbody>
-                {filtered.map((faculty) => (
-                  <tr key={faculty.id}>
-                    <td>
-                      <div className="admin-record-name admin-faculty-record-name">
-                        <span className="admin-record-icon"><AdminIcon name="faculty" size={19} /></span>
-                        <span>
-                          <strong>{faculty.fullName}</strong>
-                          <small>{faculty.officialEmail || faculty.id}</small>
-                        </span>
-                      </div>
-                    </td>
-                    <td>
-                      <span>{faculty.collegeShortName || faculty.collegeName || "—"}</span>
-                      {faculty.collegeShortName && faculty.collegeName && <small className="admin-table-secondary">{faculty.collegeName}</small>}
-                    </td>
-                    <td>
-                      <span>{faculty.officeName || "Not assigned"}</span>
-                      {faculty.officeBuildingName && <small className="admin-table-secondary">{faculty.officeBuildingName}{faculty.officeFloor != null ? ` · Floor ${faculty.officeFloor}` : ""}</small>}
-                    </td>
-                    <td>{faculty.positionTitle || "—"}</td>
-                    <td><span className={`admin-status admin-status-${faculty.status}`}>{facultyStatusLabels[faculty.status]}</span></td>
-                    <td>{formatDate(faculty.verifiedAt)}</td>
-                    <td>
-                      <div className="admin-table-actions">
-                        <button type="button" className="admin-text-action" onClick={() => setEditing(faculty)}>
-                          <AdminIcon name="edit" size={16} /> Edit
-                        </button>
-                        <button
-                          type="button"
-                          className="admin-text-action admin-text-action-danger"
-                          onClick={() => openDelete(faculty)}
-                          aria-label={`Delete ${faculty.fullName}`}
-                        >
-                          Delete
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <DataTable rows={filtered} filename="faculty.csv" exportRow={f=>({...f})} columns={[
+            {key:"name",label:"Faculty member",value:f=>f.fullName,render:f=><><strong>{f.fullName}</strong><small className="admin-table-secondary">{f.officialEmail}</small></>},
+            {key:"college",label:"College / Unit",value:f=>f.collegeName || ""},
+            {key:"office",label:"Office",value:f=>f.officeName || "Not assigned"},
+            {key:"position",label:"Position",value:f=>f.positionTitle || ""},
+            {key:"status",label:"Status",value:f=>facultyStatusLabels[f.status]},
+            {key:"verified",label:"Verified",value:f=>f.verifiedAt || "",render:f=>formatDate(f.verifiedAt)},
+          ]} actions={f=><><button className="admin-text-action" onClick={()=>setEditing(f)}>Edit</button><button className="admin-text-action admin-text-action-danger" onClick={()=>openDelete(f)} aria-label={`Delete ${f.fullName}`}>Delete</button></>} />
         )}
       </section>
 

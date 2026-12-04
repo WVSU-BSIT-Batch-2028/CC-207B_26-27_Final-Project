@@ -1,3 +1,4 @@
+import DataTable from "../components/DataTable";
 import { useState } from "react";
 import { WF } from "../../wf/data/data";
 import AdminIcon from "../components/AdminIcon";
@@ -18,6 +19,6 @@ export default function PeoplePage() {
       <span className="admin-result-count">{rows.length} of {people.length} contacts</span>
     </div>
     <p className="admin-help-text">These contacts come from the shared student directory file. Editing them in the portal is not yet supported.</p>
-    <section className="admin-panel admin-table-panel">{rows.length ? <div className="admin-table-wrap"><table className="admin-table"><thead><tr><th>Name</th><th>Role</th><th>Unit</th><th>Phone</th></tr></thead><tbody>{rows.map((person, index) => <tr key={`${person.name}-${index}`}><td><strong>{person.name}</strong>{person.cred && <small className="admin-table-secondary">{person.cred}</small>}</td><td>{person.role}</td><td>{person.unit}</td><td>{person.phone || "Not listed"}</td></tr>)}</tbody></table></div> : <div className="admin-empty"><strong>No matching people</strong><p>Try another name or clear the unit filter.</p></div>}</section>
+    <section className="admin-panel admin-table-panel"><DataTable rows={rows.map(p=>({...p,id:p.name+"-"+p.unit}))} filename="people.csv" columns={[{key:"name",label:"Name",value:p=>p.name},{key:"role",label:"Role",value:p=>p.role},{key:"unit",label:"Unit",value:p=>p.unit},{key:"phone",label:"Phone",value:p=>p.phone||"Not listed"}]} /></section>
   </>;
 }

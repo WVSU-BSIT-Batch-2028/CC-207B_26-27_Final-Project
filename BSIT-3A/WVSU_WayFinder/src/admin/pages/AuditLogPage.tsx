@@ -1,7 +1,7 @@
 import { useEffect, useEffectEvent, useState } from "react";
 import { useAdminData } from "../AdminData";
 import type { AuditEntry } from "../types";
-const entities: Record<string,string> = {places:"Locations",faculty_directory:"Faculty",processes:"Processes",process_steps:"Process steps",process_requirements:"Requirements",wayfinder_admins:"Administrator access",users:"Accounts"};
+const entities: Record<string,string> = {floor_plans:"Floor plans",floor_plan_rooms:"Room positions",building_features:"Building polygons",walk_nodes:"Walking nodes",walk_edges:"Walking paths",entrances:"Entrances",room_code_prefixes:"Room prefixes",places:"Locations",faculty_directory:"Faculty",processes:"Processes",process_steps:"Process steps",process_requirements:"Requirements",wayfinder_admins:"Administrator access",users:"Accounts"};
 const show = (value: unknown) => value == null ? "—" : typeof value === "object" ? JSON.stringify(value) : String(value);
 export default function AuditLogPage() {
  const {loadAudit} = useAdminData();

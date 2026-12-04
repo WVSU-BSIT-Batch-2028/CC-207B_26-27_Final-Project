@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useAdminData, kindLabels } from "../AdminData";
 import type { AdminPlace, AdminPlaceKind } from "../AdminData";
@@ -12,7 +12,8 @@ type KindFilter = "all" | AdminPlaceKind;
 export default function DirectoryPage() {
   const { places } = useAdminData();
   const [params, setParams] = useSearchParams();
-  const [query, setQuery] = useState(params.get("q") ?? "");
+  const query = params.get("q") ?? "";
+  function setQuery(value:string) { const next=new URLSearchParams(params);value?next.set("q",value):next.delete("q");setParams(next,{replace:true}); }
   const requestedStatus = params.get("status");
   const status: StatusFilter = ["verified", "unverified", "archived", "demo"].includes(requestedStatus ?? "") ? requestedStatus as StatusFilter : "all";
   function setStatus(next: StatusFilter) {
@@ -25,7 +26,7 @@ export default function DirectoryPage() {
   const [editing, setEditing] = useState<AdminPlace | null>(null);
   const [adding, setAdding] = useState(false);
 
-  useEffect(() => setQuery(params.get("q") ?? ""), [params]);
+
 
   const filtered = useMemo(() => {
     const needle = query.trim().toLowerCase();
@@ -63,6 +64,7 @@ export default function DirectoryPage() {
         <label className="admin-directory-search">
           <AdminIcon name="search" size={19} />
           <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search directory" aria-label="Search directory" />
+          {query && <button type="button" className="admin-close-button" aria-label="Clear directory search" onClick={()=>setQuery("")}>×</button>}
         </label>
         <div className="admin-filter-pills" aria-label="Filter by publication status">
           <button className={status === "all" ? "active" : ""} onClick={() => setStatus("all")}>All <span>{counts.all}</span></button>
