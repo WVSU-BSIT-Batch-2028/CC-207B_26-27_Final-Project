@@ -1,3 +1,4 @@
+import AuditLogPage from "./pages/AuditLogPage";
 import PeoplePage from "./pages/PeoplePage";
 import { Navigate, Route, Routes } from "react-router-dom";
 import AdminLayout from "./components/AdminLayout";
@@ -26,6 +27,7 @@ export default function AdminRoutes() {
       <Route path="users" element={<UsersPage />} />
       <Route path="people" element={<PeoplePage />} />
       <Route path="campus-map" element={<CampusMapPage />} />
+      <Route path="audit-log" element={<AuditLogPage />} />
       <Route path="settings" element={<SettingsPage />} />
       <Route path="*" element={<Navigate to="/admin" replace />} />
     </Route>

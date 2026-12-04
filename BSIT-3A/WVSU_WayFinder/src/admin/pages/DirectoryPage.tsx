@@ -11,9 +11,16 @@ type KindFilter = "all" | AdminPlaceKind;
 
 export default function DirectoryPage() {
   const { places } = useAdminData();
-  const [params] = useSearchParams();
+  const [params, setParams] = useSearchParams();
   const [query, setQuery] = useState(params.get("q") ?? "");
-  const [status, setStatus] = useState<StatusFilter>("all");
+  const requestedStatus = params.get("status");
+  const status: StatusFilter = ["verified", "unverified", "archived", "demo"].includes(requestedStatus ?? "") ? requestedStatus as StatusFilter : "all";
+  function setStatus(next: StatusFilter) {
+    const updated = new URLSearchParams(params);
+    if (next === "all") updated.delete("status"); else updated.set("status", next);
+    if (query.trim()) updated.set("q", query); else updated.delete("q");
+    setParams(updated);
+  }
   const [kind, setKind] = useState<KindFilter>("all");
   const [editing, setEditing] = useState<AdminPlace | null>(null);
   const [adding, setAdding] = useState(false);

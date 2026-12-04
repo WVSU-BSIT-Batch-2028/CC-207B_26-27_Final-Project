@@ -113,3 +113,10 @@ export interface AdminUser {
   isAdmin: boolean;
   isActive: boolean;
 }
+
+export interface AuditEntry {
+ id: string; occurred_at: string; actor_id: string | null; actor_label: string;
+ entity: string; record_id: string; record_label: string; action: string;
+ before_data: Record<string, unknown> | null; after_data: Record<string, unknown> | null; transaction_id: string;
+}
+export interface AuditFilter { before?: string; query?: string; entity?: string; action?: string }

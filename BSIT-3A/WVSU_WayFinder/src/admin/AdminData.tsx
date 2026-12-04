@@ -1,3 +1,4 @@
+import type { AuditEntry, AuditFilter } from "./types";
 import { createContext, useContext, useEffect, useRef, useState, type PropsWithChildren } from "react";
 import {
   AdminAccessError,
@@ -5,6 +6,7 @@ import {
   deleteAdminFaculty,
   deleteAdminUser,
   fetchAdminFaculty,
+  fetchAdminAudit,
   fetchAdminPlaces,
   fetchAdminProcesses,
   fetchAdminUsers,
@@ -47,6 +49,7 @@ export type {
 } from "./types";
 
 interface AdminDataValue {
+  loadAudit: (filter: AuditFilter) => Promise<AuditEntry[]>;
   places: AdminPlace[];
   faculties: AdminFaculty[];
   activities: AdminActivity[];
@@ -342,6 +345,7 @@ export function AdminDataProvider({ children }: PropsWithChildren) {
   }
 
   const value: AdminDataValue = {
+    loadAudit: async filter => fetchAdminAudit(await getUsableSession(), filter),
     places,
     faculties,
     activities,

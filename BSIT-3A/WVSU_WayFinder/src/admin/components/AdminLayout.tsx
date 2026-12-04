@@ -31,7 +31,7 @@ function AdminShell() {
   useEffect(() => { fetchProcessCount(); }, []);
   const [navOpen, setNavOpen] = useState(true);
   const [search, setSearch] = useState("");
-  const pageLinks = [...mainLinks, ...manageLinks, { to: "/admin/settings", label: "Settings", icon: "settings" as const }];
+  const pageLinks = [...mainLinks, ...manageLinks, {to:"/admin/audit-log",label:"Audit log",icon:"clock" as const}, { to: "/admin/settings", label: "Settings", icon: "settings" as const }];
   const page = pageLinks.find((item) => item.to === pathname || (item.to !== "/admin" && pathname.startsWith(`${item.to}/`)));
   const pageTitle = page?.label ?? "Overview";
 
@@ -79,6 +79,7 @@ function AdminShell() {
           </div>
 
           <div className="admin-nav-label">System</div>
+          <NavLink to="/admin/audit-log" className={({isActive}) => `admin-nav-link${isActive ? " active" : ""}`}><AdminIcon name="clock" /><span>Audit log</span></NavLink>
           <NavLink to="/admin/settings" className={({ isActive }) => `admin-nav-link${isActive ? " active" : ""}`}>
             <AdminIcon name="settings" />
             <span>Settings</span>

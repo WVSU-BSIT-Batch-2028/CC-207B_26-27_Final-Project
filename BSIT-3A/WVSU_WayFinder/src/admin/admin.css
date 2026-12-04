@@ -561,3 +561,15 @@
 .admin-process-edit-row { display:grid; gap:12px; padding:16px; border:1px solid var(--ad-line); border-radius:16px; }
 .admin-process-edit-actions { display:flex; flex-wrap:wrap; gap:10px; margin-top:16px; }
 .admin-process-preview { padding:24px 0; white-space:pre-wrap; overflow-wrap:anywhere; }
+
+.admin-review-heading-actions { display:flex; align-items:center; gap:12px; }
+.admin-review-heading-actions a { text-decoration:none; }
+.admin-review-row { flex-wrap:wrap; }
+.admin-review-row > button { flex:none; }
+
+.admin-audit-entry { padding:16px 20px; border-bottom:1px solid var(--ad-line); }
+.admin-audit-entry summary { cursor:pointer; display:flex; flex-wrap:wrap; gap:8px 20px; align-items:center; }
+.admin-audit-entry summary strong { flex:1 1 240px; }
+.admin-audit-entry summary span,.admin-audit-entry time { font-size:.85rem; overflow-wrap:anywhere; }
+.admin-audit-entry[open] summary { margin-bottom:16px; }
+.admin-audit-entry td { white-space:pre-wrap !important; overflow-wrap:anywhere !important; max-width:360px; }

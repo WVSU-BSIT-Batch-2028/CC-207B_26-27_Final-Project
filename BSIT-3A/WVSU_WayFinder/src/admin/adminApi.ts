@@ -1,3 +1,4 @@
+import type { AuditEntry, AuditFilter } from "./types";
 import { ADMIN_PLACE_KINDS } from "./types";
 import type { AdminFaculty, AdminFacultyInput, AdminPlace, AdminPlaceInput, AdminProcess, AdminSession, AdminUser } from "./types";
 import { appMode } from "../config/runtimeMode";
@@ -528,6 +529,14 @@ export async function saveAdminProcess(session: AdminSession, guide: AdminProces
   await adminRequest(session, "rpc/wayfinder_admin_save_process", { method:"POST", body:JSON.stringify({p_id:guide.id,p_revision:guide.revision ?? null,p_mode:mode,p_values:guide}) });
  } catch (error) {
   if (error instanceof Error && /PGRST202|schema cache|Could not find the function/i.test(error.message)) throw new Error("Process editing requires database migration 0021_wayfinder_process_editor.sql.");
+  throw error;
+ }
+}
+
+export async function fetchAdminAudit(session: AdminSession, filter: AuditFilter): Promise<AuditEntry[]> {
+ try { return await adminRequest<AuditEntry[]>(session,"rpc/wayfinder_admin_audit",{method:"POST",body:JSON.stringify({p_before:filter.before ?? null,p_query:filter.query ?? "",p_entity:filter.entity ?? "",p_action:filter.action ?? ""})}); }
+ catch(error) {
+  if (error instanceof Error && /PGRST202|schema cache|Could not find the function/i.test(error.message)) throw new Error("Audit history requires database migration 0022_wayfinder_audit_log.sql. History starts when that migration is applied.");
   throw error;
  }
 }
