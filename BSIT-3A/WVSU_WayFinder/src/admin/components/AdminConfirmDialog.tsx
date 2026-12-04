@@ -1,5 +1,6 @@
-import { useEffect, type ReactNode } from "react";
+import { useRef, type ReactNode } from "react";
 import AdminIcon from "./AdminIcon";
+import { useDialogAccessibility } from "./useDialogAccessibility";
 
 interface AdminConfirmDialogProps {
   titleId: string;
@@ -26,19 +27,13 @@ export default function AdminConfirmDialog({
   onConfirm,
   children,
 }: AdminConfirmDialogProps) {
-  useEffect(() => {
-    function onKeyDown(event: KeyboardEvent) {
-      if (event.key === "Escape" && !busy) {
-        onCancel();
-      }
-    }
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [busy, onCancel]);
+  const dialogRef = useRef<HTMLElement>(null);
+  useDialogAccessibility(dialogRef, { onClose: onCancel, disabled: busy, autoFocusFirst: true });
 
   return (
     <div className="admin-modal-backdrop" role="presentation" onClick={busy ? undefined : onCancel}>
       <section
+        ref={dialogRef}
         className="admin-modal"
         role="dialog"
         aria-modal="true"
@@ -57,7 +52,7 @@ export default function AdminConfirmDialog({
             <AdminIcon name="close" size={18} />
           </button>
         </div>
-        <p className="admin-modal-copy">{children}</p>
+        <div className="admin-modal-copy">{children}</div>
         {warning && (
           <div className="admin-map-warning" style={{ marginBottom: 0 }}>
             <AdminIcon name="alert" size={18} />

@@ -3,7 +3,10 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import type { AdminPlace, AdminPlaceInput, AdminPlaceKind, AdminPublicationStatus } from "../AdminData";
 import { useAdminData, kindLabels, statusLabels } from "../AdminData";
 import { normalizeRoomCode } from "../../lib/search";
+import { sanitizeHttpsUrl } from "../../lib/url";
+import { bundledPhotoForDbId } from "../../wf/core";
 import AdminIcon from "./AdminIcon";
+import { useDialogAccessibility } from "./useDialogAccessibility";
 
 interface Props {
   onClose: () => void;
@@ -56,19 +59,38 @@ function changedText(value: string, previous: string): string | null | undefined
 
 function changedNumber(value: string, previous: string): number | null | undefined {
   const change = changedText(value, previous);
-  return typeof change === "string" ? Number(change) : change;
+  if (typeof change !== "string") return change;
+  const parsed = Number(change);
+  if (!Number.isFinite(parsed)) throw new Error("Enter a valid number.");
+  return parsed;
 }
 
 const kinds = ADMIN_PLACE_KINDS;
 const statuses: AdminPublicationStatus[] = ["unverified", "verified", "archived"];
 
 export default function PlaceFormDrawer({ onClose, initialKind = "building", place }: Props) {
-  const { places, savePlace, uploadPhoto: uploadPhotoFile } = useAdminData();
+  const { places, savePlace, uploadPhoto: uploadPhotoFile, deletePhoto } = useAdminData();
   const [form, setForm] = useState<FormState>(() => place ? fromPlace(place) : emptyForm(initialKind));
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState(false);
   const newPlaceId = useRef<string | null>(null);
+  const uploadedUrls = useRef<string[]>([]);
+  const drawerRef = useRef<HTMLElement>(null);
+
+  function cleanupUnsavedPhotos(keepUrl?: string) {
+    const stale = uploadedUrls.current.filter((url) => url !== keepUrl);
+    uploadedUrls.current = keepUrl && uploadedUrls.current.includes(keepUrl) ? [keepUrl] : [];
+    for (const url of stale) void deletePhoto(url).catch(() => undefined);
+  }
+
+  function handleClose() {
+    if (saving || uploading) return;
+    cleanupUnsavedPhotos();
+    onClose();
+  }
+
+  useDialogAccessibility(drawerRef, { onClose: handleClose, disabled: saving || uploading });
 
   // Photos go into the place's own folder. A new place reuses the ID it will be saved with.
   async function uploadPhoto(file: File) {
@@ -76,7 +98,10 @@ export default function PlaceFormDrawer({ onClose, initialKind = "building", pla
     setUploading(true);
     setError("");
     try {
-      update("photoUrl", await uploadPhotoFile(placeId, file));
+      const nextUrl = await uploadPhotoFile(placeId, file);
+      uploadedUrls.current.push(nextUrl);
+      update("photoUrl", nextUrl);
+      cleanupUnsavedPhotos(nextUrl);
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : "The photo could not be uploaded.");
     } finally {
@@ -85,6 +110,8 @@ export default function PlaceFormDrawer({ onClose, initialKind = "building", pla
   }
 
   useEffect(() => {
+    newPlaceId.current = null;
+    uploadedUrls.current = [];
     setForm(place ? fromPlace(place) : emptyForm(initialKind));
     setError("");
   }, [place, initialKind]);
@@ -134,6 +161,44 @@ export default function PlaceFormDrawer({ onClose, initialKind = "building", pla
       }
     }
 
+    const photoRaw = form.photoUrl.trim();
+    const safePreviewUrl = sanitizeHttpsUrl(photoRaw);
+    if (photoRaw && !safePreviewUrl) {
+      setError("Card photo URL must begin with https://.");
+      return;
+    }
+
+    const lngText = form.lng.trim();
+    const latText = form.lat.trim();
+    if ((lngText === "") !== (latText === "")) {
+      setError("Enter both longitude and latitude, or leave both blank.");
+      return;
+    }
+
+    let floor: number | null | undefined;
+    let lng: number | null | undefined;
+    let lat: number | null | undefined;
+    try {
+      floor = changedNumber(form.floor, previous.floor);
+      if (typeof floor === "number" && (!Number.isSafeInteger(floor) || floor < 0)) {
+        setError("Floor must be a whole number (0 or higher).");
+        return;
+      }
+      lng = changedNumber(form.lng, previous.lng);
+      if (typeof lng === "number" && (lng < -180 || lng > 180)) {
+        setError("Longitude must be between -180 and 180.");
+        return;
+      }
+      lat = changedNumber(form.lat, previous.lat);
+      if (typeof lat === "number" && (lat < -90 || lat > 90)) {
+        setError("Latitude must be between -90 and 90.");
+        return;
+      }
+    } catch {
+      setError("Enter valid numbers for floor and map coordinates.");
+      return;
+    }
+
     const nextPlace: AdminPlaceInput = {
       id: place?.id ?? (newPlaceId.current ??= `wf-${form.kind}-${crypto.randomUUID()}`),
       kind: form.kind,
@@ -141,11 +206,11 @@ export default function PlaceFormDrawer({ onClose, initialKind = "building", pla
       shortName: changedText(form.shortName, previous.shortName),
       roomCode,
       parentId: changedText(form.parentId, previous.parentId),
-      floor: changedNumber(form.floor, previous.floor),
+      floor,
       description: changedText(form.description, previous.description),
       photoUrl: changedText(form.photoUrl, previous.photoUrl),
-      lng: changedNumber(form.lng, previous.lng),
-      lat: changedNumber(form.lat, previous.lat),
+      lng,
+      lat,
       source: changedText(form.source, previous.source),
       status: form.status,
     };
@@ -153,6 +218,8 @@ export default function PlaceFormDrawer({ onClose, initialKind = "building", pla
     setError("");
     try {
       await savePlace(nextPlace, place?.updatedAtToken ?? null);
+      cleanupUnsavedPhotos(safePreviewUrl);
+      uploadedUrls.current = [];
       onClose();
     } catch (saveError) {
       setError(saveError instanceof Error ? saveError.message : "Unable to save this location to Supabase.");
@@ -164,18 +231,19 @@ export default function PlaceFormDrawer({ onClose, initialKind = "building", pla
   const previewTitle = form.name.trim() || "Untitled location";
   const previewKind = kindLabels[form.kind].toUpperCase();
   const previewWhere = parent?.name ?? (form.kind === "building" ? "Campus location" : "Building not selected");
+  const safePreviewPhotoUrl = sanitizeHttpsUrl(form.photoUrl);
 
   return (
     <div className="admin-drawer-backdrop" role="presentation" onMouseDown={(event) => {
-      if (event.target === event.currentTarget) onClose();
+      if (event.target === event.currentTarget) handleClose();
     }}>
-      <section className="admin-drawer" role="dialog" aria-modal="true" aria-labelledby="admin-drawer-title">
+      <section ref={drawerRef} className="admin-drawer" role="dialog" aria-modal="true" aria-labelledby="admin-drawer-title">
         <header className="admin-drawer-header">
           <div>
             <h2 id="admin-drawer-title">{isEditing ? `Edit ${kindLabels[form.kind].toLowerCase()}` : `Add ${kindLabels[form.kind].toLowerCase()}`}</h2>
             <p>{isEditing ? "Update this directory record" : "New directory record"}</p>
           </div>
-          <button type="button" className="admin-icon-button" onClick={onClose} aria-label="Close form">
+          <button type="button" className="admin-icon-button" onClick={handleClose} disabled={saving || uploading} aria-label="Close form">
             <AdminIcon name="close" size={22} />
           </button>
         </header>
@@ -184,13 +252,15 @@ export default function PlaceFormDrawer({ onClose, initialKind = "building", pla
           <form id="admin-place-form" className="admin-place-form" onSubmit={submit}>
             <div className="admin-field">
               <span className="admin-field-label">Type</span>
-              <div className="admin-kind-tabs">
+              <div className="admin-kind-tabs" role="group" aria-label="Location type">
                 {kinds.map((kind) => (
-                  <button key={kind} type="button" className={form.kind === kind ? "selected" : ""} onClick={() => {
+                  <button key={kind} type="button" aria-pressed={form.kind === kind} className={form.kind === kind ? "selected" : ""} onClick={() => {
                     if (kind === form.kind) return;
                     update("kind", kind);
-                    if (form.kind === "room") update("roomCode", "");
+                    if (kind !== "room") update("roomCode", "");
+                    if (kind !== "room" && kind !== "office") update("floor", "");
                     if (kind === "building") update("parentId", "");
+                    if (kind !== "building" && kind !== "office") cleanupUnsavedPhotos(form.photoUrl);
                   }}>
                     {kindLabels[kind]}
                   </button>
@@ -240,7 +310,7 @@ export default function PlaceFormDrawer({ onClose, initialKind = "building", pla
               <textarea rows={3} value={form.description} onChange={(event) => update("description", event.target.value)} placeholder="One line that helps students recognize this location" />
             </label>
 
-            {form.kind === "building" && (
+            {(form.kind === "building" || form.kind === "office") && (
               <label className="admin-field">
                 <span className="admin-field-label">Upload card photo <em>{uploading ? "Uploading…" : "PNG, JPG or WEBP, up to 5 MB"}</em></span>
                 <input type="file" accept="image/png,image/jpeg,image/webp" disabled={uploading || saving} onChange={(event) => {
@@ -265,7 +335,10 @@ export default function PlaceFormDrawer({ onClose, initialKind = "building", pla
                   <button
                     type="button"
                     className="admin-button admin-button-outline"
-                    onClick={() => update("photoUrl", "")}
+                    onClick={() => {
+                      update("photoUrl", "");
+                      cleanupUnsavedPhotos();
+                    }}
                     disabled={saving || uploading}
                   >
                     Remove
@@ -295,9 +368,9 @@ export default function PlaceFormDrawer({ onClose, initialKind = "building", pla
 
             <div className="admin-field">
               <span className="admin-field-label">Publication status</span>
-              <div className="admin-status-tabs">
+              <div className="admin-status-tabs" role="group" aria-label="Publication status">
                 {statuses.map((status) => (
-                  <button key={status} type="button" className={form.status === status ? `selected status-${status}` : ""} onClick={() => update("status", status)}>
+                  <button key={status} type="button" aria-pressed={form.status === status} className={form.status === status ? `selected status-${status}` : ""} onClick={() => update("status", status)}>
                     {statusLabels[status]}
                   </button>
                 ))}
@@ -317,11 +390,14 @@ export default function PlaceFormDrawer({ onClose, initialKind = "building", pla
             </div>
             <div className="admin-phone">
               <div className="admin-phone-screen">
-                {form.photoUrl ? (
-                  <img key={form.photoUrl} className="admin-phone-photo" src={form.photoUrl} alt="" onError={(event) => { event.currentTarget.style.display = "none"; }} />
-                ) : (
-                  <div className="admin-phone-photo admin-phone-photo-empty">No photo yet</div>
-                )}
+                {(() => {
+                  const previewPhoto = safePreviewPhotoUrl ?? (place && form.kind === "building" ? bundledPhotoForDbId(place.id)?.src : undefined);
+                  return previewPhoto ? (
+                    <img key={previewPhoto} className="admin-phone-photo" src={previewPhoto} alt="" onError={(event) => { event.currentTarget.style.display = "none"; }} />
+                  ) : (
+                    <div className="admin-phone-photo admin-phone-photo-empty">No photo yet</div>
+                  );
+                })()}
                 <span className="admin-phone-kind">{previewKind}</span>
                 <h3>{previewTitle}</h3>
                 <p>{form.description.trim() || previewWhere}</p>
@@ -339,11 +415,10 @@ export default function PlaceFormDrawer({ onClose, initialKind = "building", pla
 
         <footer className="admin-drawer-footer">
           <span>Changes are saved directly to Supabase.</span>
-          <button type="button" className="admin-button admin-button-outline" onClick={onClose}>Cancel</button>
-          <button type="button" className="admin-button admin-button-primary" disabled={saving || uploading} onClick={() => {
-            const formElement = document.querySelector<HTMLFormElement>("#admin-place-form");
-            formElement?.requestSubmit();
-          }}><AdminIcon name="check" size={17} /> {saving ? "Saving…" : "Save"}</button>
+          <button type="button" className="admin-button admin-button-outline" onClick={handleClose} disabled={saving || uploading}>Cancel</button>
+          <button type="submit" form="admin-place-form" className="admin-button admin-button-primary" disabled={saving || uploading}>
+            <AdminIcon name="check" size={17} /> {saving ? "Saving…" : "Save"}
+          </button>
         </footer>
       </section>
     </div>

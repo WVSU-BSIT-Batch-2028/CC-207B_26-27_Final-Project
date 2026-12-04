@@ -110,7 +110,7 @@ export function missingRouteEvidence(paths: CampusPaths, from: { buildingId?: st
   const bothCovered = paths.edges.length > 0 &&
     (from.nodeId && nodes.has(from.nodeId) || covered(from.buildingId)) && covered(toBuildingId);
   if (paths.edges.some(({ access }) => access && access !== "both")) {
-    if (!bothCovered || routeBetween({ ...paths, edges: paths.edges.map((edge) => ({ ...edge, access: "both" })) }, from, toBuildingId!)) {
+    if (bothCovered && routeBetween({ ...paths, edges: paths.edges.map((edge) => ({ ...edge, access: "both" })) }, from, toBuildingId!)) {
       return "restricted";
     }
   }

@@ -1,7 +1,8 @@
 // LIVE data from Supabase REST (PostgREST) with the publishable key. RLS limits every table to
 // published/verified rows; queries also filter explicitly and name their columns.
 import { looksLikeRoomCode, normalizeRoomCode } from "../search";
-import type { BuildingDetails, BuildingRef, CampusPaths, Faculty, FloorPlan, Place, PlaceView, ProcessGuide, RoomSpot } from "../types";
+import type { BuildingDetails, BuildingRef, CampusPaths, Faculty, FloorPlan, Place, PlaceView, ProcessDocument, ProcessGuide, RoomSpot } from "../types";
+import { processDocumentUrl } from "../processDocuments";
 import { assembleBuilding } from "./building";
 import { appMode } from "../../config/runtimeMode";
 
@@ -54,7 +55,7 @@ const places = (query: string) => get<Row[]>(`places?${SELECT}&status=eq.verifie
 
 export async function liveBuildingPhotos(): Promise<Record<string, string>> {
   const rows = await get<{ id: string; photo_url: string | null }[]>(
-    "places?select=id,photo_url&kind=eq.building&status=eq.verified&photo_url=not.is.null&limit=500",
+    "places?select=id,photo_url&kind=in.(building,landmark)&status=eq.verified&photo_url=not.is.null&limit=500",
   );
   const map: Record<string, string> = {};
   for (const row of rows) {
@@ -109,6 +110,21 @@ export async function liveList(): Promise<PlaceView[]> {
     if (page.length < pageSize) break;
   }
 
+  return allRows.map(toView);
+}
+
+/**
+ * Published offices only, with the building each one sits in. The Offices tab used to download every published
+ * place (rooms included) and filter in the browser; this asks the database for offices alone.
+ */
+export async function liveOffices(): Promise<PlaceView[]> {
+  const pageSize = 500;
+  const allRows: Row[] = [];
+  for (let offset = 0; ; offset += pageSize) {
+    const page = await places(`kind=eq.office&order=name.asc,id.asc&limit=${pageSize}&offset=${offset}`);
+    allRows.push(...page);
+    if (page.length < pageSize) break;
+  }
   return allRows.map(toView);
 }
 
@@ -192,11 +208,61 @@ const PROCESS_SELECT =
 const toProcess = (r: ProcessRow): ProcessGuide => ({
   id: r.id, name: r.name, summary: r.summary ?? undefined, beforeYouStart: r.before_you_start ?? undefined,
   source: r.source ?? undefined,
-  requirements: [...(r.process_requirements ?? [])].sort((a, b) => a.position - b.position),
+  requirements: [...(r.process_requirements ?? [])].sort((a, b) => a.position - b.position)
+    .map((q) => ({ position: q.position, kind: q.kind, text: q.text })),
   steps: [...(r.process_steps ?? [])].sort((a, b) => a.position - b.position)
     .map((s) => ({ position: s.position, officePlaceId: s.office_place_id ?? undefined, title: s.title, action: s.action })),
   isDemo: false,
 });
+
+// Sample and template documents (0024_process_documents.sql). Fail soft: until that migration is applied, or if the
+// request fails, the guide still loads without its documents.
+interface ProcessDocumentRow {
+  id: string; process_id: string; label: string; file_name: string; mime_type: string; size_bytes: number; storage_path: string;
+}
+const DOCUMENT_SELECT = "select=id,process_id,label,file_name,mime_type,size_bytes,storage_path&order=position.asc";
+
+async function liveProcessDocuments(filter: string): Promise<Map<string, ProcessDocument[]>> {
+  const byProcess = new Map<string, ProcessDocument[]>();
+  try {
+    const rows = await get<ProcessDocumentRow[]>(`process_documents?${DOCUMENT_SELECT}${filter}`);
+    for (const row of rows) {
+      const list = byProcess.get(row.process_id) ?? [];
+      list.push({
+        id: row.id, label: row.label, fileName: row.file_name, mimeType: row.mime_type, sizeBytes: row.size_bytes,
+        storagePath: row.storage_path, url: processDocumentUrl(url!, row.storage_path, row.file_name),
+      });
+      byProcess.set(row.process_id, list);
+    }
+  } catch {
+    // Documents are supplementary. The guide itself must still load.
+  }
+  return byProcess;
+}
+
+// Requirement-to-document links (0025_process_requirement_documents.sql). Read separately and fail soft, so the guide
+// list still loads before that migration is applied. Without it, the requirement simply has no attached file.
+async function liveRequirementLinks(filter: string): Promise<Map<string, Map<number, string>>> {
+  const links = new Map<string, Map<number, string>>();
+  try {
+    const rows = await get<{ process_id: string; position: number; document_id: string }[]>(
+      `process_requirements?select=process_id,position,document_id&document_id=not.is.null${filter}`,
+    );
+    for (const row of rows) {
+      const byPosition = links.get(row.process_id) ?? new Map<number, string>();
+      byPosition.set(row.position, row.document_id);
+      links.set(row.process_id, byPosition);
+    }
+  } catch {
+    // Attachments are supplementary. The guide itself must still load.
+  }
+  return links;
+}
+
+function attachLinks(guide: ProcessGuide, links: Map<number, string> | undefined) {
+  if (!links) return;
+  guide.requirements = guide.requirements.map((r) => (links.has(r.position) ? { ...r, documentId: links.get(r.position) } : r));
+}
 
 export async function liveProcesses(q: string): Promise<ProcessGuide[]> {
   const query = q.trim().toLowerCase();
@@ -209,13 +275,23 @@ export async function liveProcesses(q: string): Promise<ProcessGuide[]> {
         ...guide.requirements.map(r => r.text), ...guide.steps.flatMap(step => [step.title, step.action])];
       if (!query || text.join(" ").toLowerCase().includes(query)) guides.push(guide);
     }
-    if (rows.length < 500) return guides;
+    if (rows.length < 500) break;
   }
+  if (guides.length === 0) return guides;
+  const documents = await liveProcessDocuments("&limit=1000");
+  for (const guide of guides) guide.documents = documents.get(guide.id) ?? [];
+  const links = await liveRequirementLinks("&limit=5000");
+  for (const guide of guides) attachLinks(guide, links.get(guide.id));
+  return guides;
 }
 
 export async function liveProcess(id: string): Promise<ProcessGuide | null> {
   const rows = await get<ProcessRow[]>(`processes?${PROCESS_SELECT}&is_published=eq.true&status=eq.verified&id=eq.${encodeURIComponent(id)}`);
-  return rows[0] ? toProcess(rows[0]) : null;
+  if (!rows[0]) return null;
+  const guide = toProcess(rows[0]);
+  guide.documents = (await liveProcessDocuments(`&process_id=eq.${encodeURIComponent(id)}`)).get(id) ?? [];
+  attachLinks(guide, (await liveRequirementLinks(`&process_id=eq.${encodeURIComponent(id)}`)).get(id));
+  return guide;
 }
 
 // ---- Campus paths (0005_campus_paths.sql) ------------------------------------------------

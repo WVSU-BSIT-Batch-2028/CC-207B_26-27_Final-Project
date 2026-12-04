@@ -1,21 +1,29 @@
 import type { AuditEntry, AuditFilter } from "./types";
 import { createContext, useContext, useEffect, useRef, useState, type PropsWithChildren } from "react";
 import {
+  ADMIN_SESSION_STORAGE_KEY,
   AdminAccessError,
   authorizeWayfinderAdmin,
   deleteAdminFaculty,
+  deleteAdminPlace,
+  deleteAdminProcess,
   deleteAdminUser,
+  deleteBuildingPhoto,
+  deleteProcessDocument,
   fetchAdminFaculty,
   fetchAdminAudit,
   fetchAdminPlaces,
   fetchAdminProcesses,
   fetchAdminUsers,
   isAdminSupabaseConfigured,
+  readStoredAdminSession,
   uploadBuildingPhoto,
+  uploadProcessDocument,
   restoreWayfinderAdminSession,
   saveAdminFaculty,
   saveAdminProcess,
   saveAdminPlace,
+  setAdminUserRole,
   signInWayfinderAdmin,
   signOutWayfinderAdmin,
   storeAdminSession,
@@ -34,6 +42,7 @@ import type {
   AdminSession,
   AdminUser,
 } from "./types";
+import type { ProcessDocument } from "../lib/types";
 
 export type {
   AdminActivity,
@@ -64,15 +73,23 @@ interface AdminDataValue {
   refreshPlaces: () => Promise<void>;
   refreshFaculty: () => Promise<void>;
   saveProcess: (guide: AdminProcess, mode: "draft" | "publish" | "archive") => Promise<void>;
+  deleteProcess: (processId: string, label?: string, documentPaths?: string[]) => Promise<void>;
+  uploadProcessDocument: (processId: string, file: File, label?: string) => Promise<ProcessDocument>;
+  deleteProcessDocument: (document: ProcessDocument) => Promise<void>;
   processCount: number | null;
   loadProcesses: () => Promise<AdminProcess[]>;
   /** Loads the account list on demand. The Users page owns the result, so the global refresh does not depend on it. */
   loadUsers: () => Promise<AdminUser[]>;
+  /** Grants or revokes administrator access for another user account. */
+  setUserAdminRole: (userId: string, isAdmin: boolean, label?: string) => Promise<boolean>;
   /** Permanently deletes another user account from Supabase Auth. */
   deleteUser: (userId: string, label?: string) => Promise<void>;
   /** Uploads a building photo for the given place and returns its public URL. */
   uploadPhoto: (placeId: string, file: File) => Promise<string>;
+  /** Deletes an unsaved building photo upload if created during this editing session. */
+  deletePhoto: (publicUrl: string) => Promise<void>;
   savePlace: (place: AdminPlaceInput, expectedUpdatedAt: string | null) => Promise<void>;
+  deletePlace: (placeId: string, label?: string, photoUrl?: string) => Promise<void>;
   saveFaculty: (faculty: AdminFacultyInput, isEditing: boolean) => Promise<void>;
   deleteFaculty: (facultyId: string, label?: string) => Promise<void>;
   clearError: () => void;
@@ -124,15 +141,27 @@ export function AdminDataProvider({ children }: PropsWithChildren) {
     }
   }
 
+  async function withSession<T>(run: (current: AdminSession) => Promise<T>): Promise<T> {
+    const current = await getUsableSession();
+    try {
+      return await run(current);
+    } catch (callError) {
+      if (callError instanceof AdminAccessError && sessionRef.current?.user.id === current.user.id) {
+        void logout();
+      }
+      throw callError;
+    }
+  }
+
   async function loadPlaces(activeSession: AdminSession) {
     const rows = await fetchAdminPlaces(activeSession);
-    if (sessionRef.current) setPlaces(rows);
+    if (sessionRef.current?.user.id === activeSession.user.id) setPlaces(rows);
     return rows;
   }
 
   async function loadFaculty(activeSession: AdminSession) {
     const rows = await fetchAdminFaculty(activeSession);
-    if (sessionRef.current) setFaculties(rows);
+    if (sessionRef.current?.user.id === activeSession.user.id) setFaculties(rows);
     return rows;
   }
 
@@ -187,6 +216,11 @@ export function AdminDataProvider({ children }: PropsWithChildren) {
           ]);
           if (!active) return;
           const errors: string[] = [];
+          const denied = [placeResult, facultyResult].some((r) => r.status === "rejected" && r.reason instanceof AdminAccessError);
+          if (denied) {
+            void logout();
+            return;
+          }
           if (placeResult.status === "fulfilled") setPlaces(placeResult.value);
           else errors.push(`Directory: ${errorMessage(placeResult.reason)}`);
           if (facultyResult.status === "fulfilled") setFaculties(facultyResult.value);
@@ -208,7 +242,27 @@ export function AdminDataProvider({ children }: PropsWithChildren) {
     }
 
     void initialize();
-    return () => { active = false; };
+    function onStorage(event: StorageEvent) {
+      if (event.key !== ADMIN_SESSION_STORAGE_KEY) return;
+      const synced = readStoredAdminSession();
+      if (!synced) {
+        sessionRef.current = null;
+        setSession(null);
+        setPlaces([]);
+        setProcessCount(null);
+        setFaculties([]);
+        setActivities([]);
+        setAuthState("signed-out");
+      } else if (synced.access_token !== sessionRef.current?.access_token) {
+        sessionRef.current = synced;
+        setSession(synced);
+      }
+    }
+    window.addEventListener("storage", onStorage);
+    return () => {
+      active = false;
+      window.removeEventListener("storage", onStorage);
+    };
     // This is a one-time session restore on provider mount.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -242,9 +296,8 @@ export function AdminDataProvider({ children }: PropsWithChildren) {
   async function refreshPlaces() {
     setError("");
     try {
-      const current = await getUsableSession();
       setIsLoading(true);
-      const rows = await loadPlaces(current);
+      const rows = await withSession((current) => loadPlaces(current));
       setActivities((currentActivities) => [activity("Directory refreshed", `${rows.length} locations loaded from Supabase`), ...currentActivities].slice(0, 8));
     } catch (refreshError) {
       const message = errorMessage(refreshError);
@@ -258,9 +311,8 @@ export function AdminDataProvider({ children }: PropsWithChildren) {
   async function refreshFaculty() {
     setError("");
     try {
-      const current = await getUsableSession();
       setIsLoading(true);
-      const rows = await loadFaculty(current);
+      const rows = await withSession((current) => loadFaculty(current));
       setActivities((currentActivities) => [activity("Faculty refreshed", `${rows.length} faculty records loaded from Supabase`), ...currentActivities].slice(0, 8));
     } catch (refreshError) {
       const message = errorMessage(refreshError);
@@ -274,14 +326,15 @@ export function AdminDataProvider({ children }: PropsWithChildren) {
   async function savePlace(place: AdminPlaceInput, expectedUpdatedAt: string | null) {
     setError("");
     try {
-      const current = await getUsableSession();
-      await saveAdminPlace(current, place, expectedUpdatedAt);
-      setActivities((currentActivities) => [
-        activity(`${expectedUpdatedAt === null ? "Added" : "Updated"} ${place.name}`, `${place.kind} · ${place.status} · Saved to Supabase`),
-        ...currentActivities,
-      ].slice(0, 8));
-      await loadPlaces(current).catch((reloadError: unknown) => {
-        setError(`Place saved. Refresh failed. ${errorMessage(reloadError)}`);
+      await withSession(async (current) => {
+        await saveAdminPlace(current, place, expectedUpdatedAt);
+        setActivities((currentActivities) => [
+          activity(`${expectedUpdatedAt === null ? "Added" : "Updated"} ${place.name}`, `${place.kind} · ${place.status} · Saved to Supabase`),
+          ...currentActivities,
+        ].slice(0, 8));
+        await loadPlaces(current).catch((reloadError: unknown) => {
+          setError(`Place saved. Refresh failed. ${errorMessage(reloadError)}`);
+        });
       });
     } catch (saveError) {
       const message = errorMessage(saveError);
@@ -293,14 +346,15 @@ export function AdminDataProvider({ children }: PropsWithChildren) {
   async function saveFaculty(faculty: AdminFacultyInput, isEditing: boolean) {
     setError("");
     try {
-      const current = await getUsableSession();
-      await saveAdminFaculty(current, faculty, isEditing);
-      setActivities((currentActivities) => [
-        activity(`${isEditing ? "Updated" : "Added"} ${faculty.fullName}`, `Faculty · ${faculty.status} · Saved to Supabase`),
-        ...currentActivities,
-      ].slice(0, 8));
-      await loadFaculty(current).catch((reloadError: unknown) => {
-        setError(`Faculty record saved. Refresh failed. ${errorMessage(reloadError)}`);
+      await withSession(async (current) => {
+        await saveAdminFaculty(current, faculty, isEditing);
+        setActivities((currentActivities) => [
+          activity(`${isEditing ? "Updated" : "Added"} ${faculty.fullName}`, `Faculty · ${faculty.status} · Saved to Supabase`),
+          ...currentActivities,
+        ].slice(0, 8));
+        await loadFaculty(current).catch((reloadError: unknown) => {
+          setError(`Faculty record saved. Refresh failed. ${errorMessage(reloadError)}`);
+        });
       });
     } catch (saveError) {
       const message = errorMessage(saveError);
@@ -312,14 +366,15 @@ export function AdminDataProvider({ children }: PropsWithChildren) {
   async function deleteFaculty(facultyId: string, label?: string) {
     setError("");
     try {
-      const current = await getUsableSession();
-      await deleteAdminFaculty(current, facultyId);
-      setActivities((currentActivities) => [
-        activity("Deleted faculty", `${label || facultyId} · Removed from Supabase`),
-        ...currentActivities,
-      ].slice(0, 8));
-      await loadFaculty(current).catch((reloadError: unknown) => {
-        setError(`Faculty record deleted. Refresh failed. ${errorMessage(reloadError)}`);
+      await withSession(async (current) => {
+        await deleteAdminFaculty(current, facultyId);
+        setActivities((currentActivities) => [
+          activity("Deleted faculty", `${label || facultyId} · Removed from Supabase`),
+          ...currentActivities,
+        ].slice(0, 8));
+        await loadFaculty(current).catch((reloadError: unknown) => {
+          setError(`Faculty record deleted. Refresh failed. ${errorMessage(reloadError)}`);
+        });
       });
     } catch (deleteError) {
       const message = errorMessage(deleteError);
@@ -331,12 +386,13 @@ export function AdminDataProvider({ children }: PropsWithChildren) {
   async function deleteUser(userId: string, label?: string) {
     setError("");
     try {
-      const current = await getUsableSession();
-      await deleteAdminUser(current, userId);
-      setActivities((currentActivities) => [
-        activity("Deleted account", `${label || userId} · Removed from Supabase`),
-        ...currentActivities,
-      ].slice(0, 8));
+      await withSession(async (current) => {
+        await deleteAdminUser(current, userId);
+        setActivities((currentActivities) => [
+          activity("Deleted account", `${label || userId} · Removed from Supabase`),
+          ...currentActivities,
+        ].slice(0, 8));
+      });
     } catch (deleteError) {
       const message = errorMessage(deleteError);
       setError(message);
@@ -344,8 +400,65 @@ export function AdminDataProvider({ children }: PropsWithChildren) {
     }
   }
 
+  async function deletePlace(placeId: string, label?: string, photoUrl?: string) {
+    setError("");
+    try {
+      await withSession(async (current) => {
+        await deleteAdminPlace(current, placeId);
+        if (photoUrl) await deleteBuildingPhoto(current, photoUrl);
+        setActivities((currentActivities) => [
+          activity("Deleted location", `${label || placeId} · Removed from Supabase`),
+          ...currentActivities,
+        ].slice(0, 8));
+        await loadPlaces(current).catch((reloadError: unknown) => {
+          setError(`Location deleted. Refresh failed. ${errorMessage(reloadError)}`);
+        });
+      });
+    } catch (deleteError) {
+      const message = errorMessage(deleteError);
+      setError(message);
+      throw deleteError;
+    }
+  }
+
+  async function deleteProcess(processId: string, label?: string, documentPaths: string[] = []) {
+    setError("");
+    try {
+      await withSession(async (current) => {
+        await deleteAdminProcess(current, processId, documentPaths);
+        setProcessCount((count) => (count != null && count > 0 ? count - 1 : count));
+        setActivities((currentActivities) => [
+          activity("Deleted draft guide", `${label || processId} · Removed from Supabase`),
+          ...currentActivities,
+        ].slice(0, 8));
+      });
+    } catch (deleteError) {
+      const message = errorMessage(deleteError);
+      setError(message);
+      throw deleteError;
+    }
+  }
+
+  async function setUserAdminRole(userId: string, isAdmin: boolean, label?: string) {
+    setError("");
+    try {
+      return await withSession(async (current) => {
+        const result = await setAdminUserRole(current, userId, isAdmin);
+        setActivities((currentActivities) => [
+          activity(result ? "Granted admin access" : "Revoked admin access", `${label || userId} · Updated in Supabase`),
+          ...currentActivities,
+        ].slice(0, 8));
+        return result;
+      });
+    } catch (roleError) {
+      const message = errorMessage(roleError);
+      setError(message);
+      throw roleError;
+    }
+  }
+
   const value: AdminDataValue = {
-    loadAudit: async filter => fetchAdminAudit(await getUsableSession(), filter),
+    loadAudit: async filter => withSession((current) => fetchAdminAudit(current, filter)),
     places,
     faculties,
     activities,
@@ -359,17 +472,23 @@ export function AdminDataProvider({ children }: PropsWithChildren) {
     logout,
     refreshPlaces,
     refreshFaculty,
-    saveProcess: async (guide, mode) => { await saveAdminProcess(await getUsableSession(), guide, mode); },
+    saveProcess: async (guide, mode) => withSession((current) => saveAdminProcess(current, guide, mode)),
+    deleteProcess,
     processCount,
-    loadProcesses: async () => {
-      const rows = await fetchAdminProcesses(await getUsableSession());
-      if (sessionRef.current) setProcessCount(rows.length);
+    loadProcesses: async () => withSession(async (current) => {
+      const rows = await fetchAdminProcesses(current);
+      if (sessionRef.current?.user.id === current.user.id) setProcessCount(rows.length);
       return rows;
-    },
-    loadUsers: async () => fetchAdminUsers(await getUsableSession()),
+    }),
+    loadUsers: async () => withSession((current) => fetchAdminUsers(current)),
+    setUserAdminRole,
     deleteUser,
-    uploadPhoto: async (placeId: string, file: File) => uploadBuildingPhoto(await getUsableSession(), placeId, file),
+    uploadPhoto: async (placeId: string, file: File) => withSession((current) => uploadBuildingPhoto(current, placeId, file)),
+    deletePhoto: async (publicUrl: string) => withSession((current) => deleteBuildingPhoto(current, publicUrl)),
+    uploadProcessDocument: async (processId: string, file: File, label?: string) => withSession((current) => uploadProcessDocument(current, processId, file, label)),
+    deleteProcessDocument: async (document: ProcessDocument) => withSession((current) => deleteProcessDocument(current, document)),
     savePlace,
+    deletePlace,
     saveFaculty,
     deleteFaculty,
     clearError: () => setError(""),

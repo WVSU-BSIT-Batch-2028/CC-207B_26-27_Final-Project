@@ -11,6 +11,7 @@ import ProcessesPage from "./pages/ProcessesPage";
 import SettingsPage from "./pages/SettingsPage";
 import UsersPage from "./pages/UsersPage";
 import "./admin.css";
+import "./theme.css";
 
 export default function AdminRoutes() {
   return <Routes>

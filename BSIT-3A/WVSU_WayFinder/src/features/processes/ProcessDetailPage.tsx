@@ -4,6 +4,7 @@ import LoadError from "../../components/LoadError";
 import Notice from "../../components/Notice";
 import { DataBadge } from "../../components/PlaceCard";
 import { getProcess } from "../../lib/data";
+import { formatFileSize, processDocumentKind } from "../../lib/processDocuments";
 import { progressStore, useProgress } from "../../lib/progress";
 import { useAsync } from "../../lib/usePlaces";
 
@@ -54,8 +55,37 @@ export default function ProcessDetailPage({ id, load = getProcess, back = "/proc
             {p.beforeYouStart && <p>{p.beforeYouStart}</p>}
             {notes.map((n) => <p key={n.position}>{n.text}</p>)}
             <h3 className="sub-label">{p.isDemo ? "Required documents" : "Document checklist"}</h3>
-            {docs.length ? <ul className="dots">{docs.map((d) => <li key={d.position}>{d.text}</li>)}</ul> : <p className="muted small">No documents listed.</p>}
+            {docs.length ? <ul className="dots">{docs.map((d) => {
+              const attached = d.documentId ? p.documents?.find((doc) => doc.id === d.documentId) : undefined;
+              return (
+                <li key={d.position}>
+                  {d.text}
+                  {attached && <> · <a className="link" href={attached.url} target="_blank" rel="noopener noreferrer">Download {attached.label} <span className="small">({attached.fileName})</span></a></>}
+                </li>
+              );
+            })}</ul> : <p className="muted small">No documents listed.</p>}
           </article>
+          {p.documents && p.documents.length > 0 && (
+            <article className="card process-templates" aria-label="Templates and sample documents">
+              <div className="card-head">
+                <span className="kind"><DocIcon /> Templates and samples</span>
+                <span className="badge">{p.documents.length}</span>
+              </div>
+              <p className="small muted">Download the form, fill it in, and bring it to the office listed in the steps.</p>
+              <ul className="template-list">
+                {p.documents.map((d) => (
+                  <li key={d.id} className="template-item">
+                    <span className="template-kind">{processDocumentKind(d.mimeType)}</span>
+                    <span className="template-meta">
+                      <strong>{d.label}</strong>
+                      <small>{d.fileName} · {formatFileSize(d.sizeBytes)}</small>
+                    </span>
+                    <a className="btn ghost" href={d.url} download={d.fileName}>Download</a>
+                  </li>
+                ))}
+              </ul>
+            </article>
+          )}
         </div>
         <div>
           <div className="card progress-card" aria-label="Progress">

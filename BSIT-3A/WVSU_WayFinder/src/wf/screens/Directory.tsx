@@ -10,27 +10,16 @@ import { answerFor, Q1 } from "../demo/ask";
 import { FacultyList } from "./Faculty";
 import { Unavailable } from "../ui/Unavailable";
 import ProcessDetailPage from "../../features/processes/ProcessDetailPage";
-import LoadError from "../../components/LoadError";
-import { useAsync } from "../../lib/usePlaces";
 import { isCampusId } from "../../../supabase/functions/ai-guide/logic";
 import { navigationLinks } from "../live/navigationActions";
+import { LiveProcessesTab, ProgressBar, procStops } from "./ProcessesTab";
 
 /* ---------- process helpers ---------- */
-/** The buildings a process sends you to, in walking order (consecutive steps in one building share a stop). */
-export function procStops(pr: any) {
-  const out: { place: string; steps: number[]; offices: string[] }[] = [];
-  pr.steps.forEach((st: any, i: number) => { if (!st.place) return; const last = out[out.length - 1];
-    if (last && last.place === st.place) last.steps.push(i + 1); else out.push({ place: st.place, steps: [i + 1], offices: [] });
-    if (st.office) out[out.length - 1].offices.push(st.office); });
-  return out;
-}
+export { procStops, ProgressBar };
 export const procDone = (S: State, id: string) => S.procDone[id] || [];
 export const nextOf = (pr: any, done: number[]) => [...Array(pr.steps.length).keys()].map((i) => i + 1).find((k) => !done.includes(k)) || null;
 export const stopState = (stp: { steps: number[] }, done: number[], nextStep: number | null) => stp.steps.every((k) => done.includes(k)) ? "done" : stp.steps.includes(nextStep as number) ? "now" : "todo";
 export const shortOf = (oid: string) => W.offices[oid].short || W.offices[oid].name;
-export const ProgressBar = ({ done, total, label }: { done: number; total: number; label: string }) => (
-  <div className="pbar" role="progressbar" aria-valuemin={0} aria-valuemax={total} aria-valuenow={done} aria-label={label}><span style={{ width: `${(done / total * 100).toFixed(1)}%` }} /></div>
-);
 function Ext({ href, label, cls = "link" }: { href: string; label: string; cls?: string }) {
   const { demo } = useWF();
   return demo
@@ -48,21 +37,6 @@ function ProcCard({ id, pr }: { id: string; pr: any }) {
 }
 const officeMatch = (o: any, q: string) => !q || [o.name, W.places[o.place].name, ...(W.places[o.place].aka || []), ...(o.keywords || [])].join(" ").toLowerCase().includes(q);
 const processTab = "/directory?tab=processes";
-function LiveProcessList({ query, hasLocalResults = false }: { query: string; hasLocalResults?: boolean }) {
-  const { services: { processes } } = useWF();
-  const list = useAsync(query, () => processes!.search(query), !!processes);
-  if (!processes) return <p className="small">Connect to Live Mode to browse verified processes.</p>;
-  if (list.state === "loading") return <p role="status">Loading process guides…</p>;
-  if (list.state === "error") return <LoadError what="process guides" onRetry={list.reload} />;
-  const guides = list.result.data.filter(guide => !guide.isDemo && isCampusId(guide.id));
-  if (!guides.length) return hasLocalResults ? null : <p className="small">No verified process guides found.</p>;
-  return <div className="stack gap-12">{guides.map((guide) =>
-    <Link key={guide.id} className="proc-card" to={`/directory/process/${enc(guide.id)}?verified=1`}>
-      <span className="proc-ic"><I n="list" /></span>
-      <span className="grow"><span className="h3">{guide.name}</span><span className="small">{guide.steps.length} steps</span></span>
-      <I n="chev" cls="ico chev" />
-    </Link>)}</div>;
-}
 
 export function DirectoryProcess() {
   const { id = "" } = useParams();
@@ -110,16 +84,32 @@ function BuildingsTab({ query, none }: { query: string; none: () => ReactNode })
     <p className="small">{rows.filter((row) => row.photo).length} with photos · {rows.filter((row) => (row.pl.blueprints || []).length).length} with floor plans · the rest show their map outline</p>
     <div className="bgrid">{rows.map(({ id, pl, photo }) => (
       <Link key={id} className={`bcard${photo ? " has-photo" : ""}`} to={`/map/place/${id}`}>
-        {photo ? <span className="bc-img"><img src={photo.src} alt="" loading="lazy" style={photo.focus ? { objectPosition: photo.focus } : undefined} /></span> : <span className="bc-img empty"><Silhouette shape={pl.shape} size={46} /><span>No photo yet</span></span>}
+        {photo ? <span className="bc-img"><img src={photo.src} alt="" loading="lazy" style={photo.focus ? { objectPosition: photo.focus } : undefined} onError={(e) => { if (photo.fallbackSrc && e.currentTarget.src !== new URL(photo.fallbackSrc, window.location.origin).href) e.currentTarget.src = photo.fallbackSrc; }} /></span> : <span className="bc-img empty"><Silhouette shape={pl.shape} size={46} /><span>No photo yet</span></span>}
         <span className="bc-body"><span className="h3">{pl.name}</span><span className="bc-tags">{(pl.blueprints || []).length || pl.plans ? <span className="tag">Floor plan</span> : pl.shape ? <span className="tag off">Outline only</span> : <span className="tag off">No floor plan</span>}{!pl.shape && <span className="tag off">Not on map</span>}</span></span></Link>))}</div>
   </>;
 }
 
 export function Directory() {
   const { S, demo } = useWF(), [p] = useSearchParams(), nav = useNavigate(), loc = useLocation();
-  const tab = p.get("tab") || "offices", raw = p.get("q") || "", q = raw.trim().toLowerCase(), signed = S.signed;
+  const tabParam = p.get("tab") || "offices", tab = tabParam === "officials" ? "people" : tabParam, raw = p.get("q") || "", q = raw.trim().toLowerCase(), signed = S.signed;
   const processes = Object.entries(W.processes).filter(([id]) => processForMode(id, demo)) as [string, any][];
-  const chips: [string, string][] = [["offices", "Offices"], ["rooms", "Rooms"], ["processes", "Processes"], ["buildings", "Buildings"], ["faculty", "Faculty"], ["people", "People"]];
+  const chips: [string, string, "bldg" | "door" | "list" | "map" | "user" | "school" | "bank"][] = [
+    ["offices", "Offices", "bldg"], ["rooms", "Rooms", "door"], ["processes", "Processes", "list"],
+    ["buildings", "Buildings", "bldg"], ["faculty", "Faculty", "school"], ["people", "WVSU Officials", "bank"],
+  ];
+  const tabMeta: Record<string, [badge: string, desc: string]> = {
+    rooms: ["Classrooms & rooms", "Browse mapped rooms and indoor floor highlights across campus."],
+    processes: ["Step-by-step guides", "Requirements, official WVSU forms, and building stops in order."],
+    buildings: [`${Object.keys(W.places).length} places`, "Campus buildings with photos, floor plans, and map outlines."],
+    faculty: ["Academic directory", "Search professors, instructors, departments, and office hours."],
+    people: [`${(W.people as any[]).length} officials`, "University leadership and administrative office heads."],
+    offices: [`${Object.keys(W.offices).length} offices`, "Campus offices, building floors, and the services each office offers."],
+  };
+  const [tabBadge, tabDesc] = tabMeta[tab] ?? tabMeta.offices;
+  const placeholder = tab === "faculty" ? "Search by name, title or email"
+    : tab === "people" ? "Search official name, role or office"
+    : tab === "processes" && !demo ? "Search guides, documents or requirements"
+    : "Try “Registrar” or “Activity Design”";
   const noResults = (kind: string) => {
     const other = kind === "office" ? "buildings" : "offices";
     return (
@@ -145,7 +135,7 @@ export function Directory() {
   if (tab === "rooms") content = <RoomsTab rooms={BUNDLED_ROOMS} q={raw.trim()} none={() => noResults("room")} />;
   if (tab === "processes") { const list = processes.filter(([, pr]) => !q || [pr.title, ...pr.keywords].join(" ").toLowerCase().includes(q));
     content = demo ? <div className="stack gap-12">{list.length ? list.map(([id, pr]) => <ProcCard key={id} id={id} pr={pr} />) : noResults("process")}</div>
-      : <div className="stack gap-12">{list.map(([id, pr]) => <ProcCard key={id} id={id} pr={pr} />)}<LiveProcessList key={q} query={q} hasLocalResults={list.length > 0} /></div>; }
+      : <LiveProcessesTab key={q} query={raw} onShowAll={() => nav(processTab, { replace: true })} />; }
   if (tab === "buildings") {
     content = <BuildingsTab query={q} none={() => noResults("building")} />;
   }
@@ -162,14 +152,23 @@ export function Directory() {
   }
   const submit = (e: FormEvent<HTMLFormElement>) => { e.preventDefault(); nav(`/directory?tab=${tab}&q=${enc(String(new FormData(e.currentTarget).get("q") || ""))}`, { replace: true }); };
   return (
-    <section className={`view${signed ? " has-tabs" : ""} dir2`}>{signed ? <LockupBar /> : <Bar title="Directory" back="/login" backLabel="Welcome" />}
+    <section className={`view${signed ? " has-tabs" : ""} dir2`}>{signed ? <LockupBar /> : <Bar title="Explore WVSU" back="/login" backLabel="Welcome" />}
       <div className="scroll" style={{ top: 60 }}><div className="pad stack gap-16" style={{ paddingBottom: 28 }}>
-        <h1 className="h1">Directory</h1>
-        <form className="field" role="search" onSubmit={submit}><I n="search" /><input name="q" key={raw} defaultValue={raw}
-          placeholder={tab === "faculty" ? "Search by name, title or email" : tab === "rooms" ? "Try “NAB 201”, “ICT 302” or “Dean’s Office”" : tab === "processes" && !demo ? "Search guides, documents or requirements" : "Try “Registrar” or “transcript”"}
-          aria-label={tab === "faculty" ? "Search faculty" : "Search offices, processes and buildings"} /></form>
-        <div className="chips" role="tablist" aria-label="Directory sections">{chips.map(([k, l]) => <button key={k} role="tab" className="chip" aria-selected={k === tab} onClick={() => nav(`/directory?tab=${k}${q ? `&q=${enc(q)}` : ""}`, { replace: true })}>{l}</button>)}</div>
-        {!demo && ["buildings", "offices", "rooms"].includes(tab) ? <LivePlaces kind={tab === "buildings" ? "building" : tab === "offices" ? "office" : "room"} query={raw} /> : content}
+        <div className="dir-hero">
+          <p className="dir-eyebrow"><span className="dir-dot" aria-hidden="true" />CAMPUS DIRECTORY</p>
+          <div className="dir-title"><h1 className="h1">Directory</h1><span className="dir-badge">{tabBadge}</span></div>
+          <p className="dir-desc">{tabDesc}</p>
+          <form className="dir-search" role="search" onSubmit={submit}><I n="search" /><input name="q" key={raw} defaultValue={raw}
+            placeholder={placeholder}
+            aria-label={tab === "faculty" ? "Search faculty" : "Search offices, processes and buildings"} />
+            {raw.trim() && <button type="button" className="dir-clear" aria-label="Clear search" onClick={() => nav(`/directory?tab=${tab}`, { replace: true })}><I n="close" /></button>}
+          </form>
+          <div className="chips dir-chips" role="tablist" aria-label="Directory sections">{chips.map(([k, l, icon]) => (
+            <button key={k} role="tab" className="chip" aria-selected={k === tab} onClick={() => nav(`/directory?tab=${k}${q ? `&q=${enc(q)}` : ""}`, { replace: true })}>
+              <I n={icon} cls="ico" />{l}
+            </button>))}</div>
+        </div>
+        {!demo && ["buildings", "offices"].includes(tab) ? <LivePlaces kind={tab === "buildings" ? "building" : tab === "offices" ? "office" : "room"} query={raw} /> : content}
       </div></div>{signed && <Tabs on="Directory" />}<Toast /></section>
   );
 }
@@ -189,8 +188,8 @@ function RoomsTab({ rooms, q, none }: { rooms: RoomEntry[]; q: string; none: () 
   const list = [...groups.values()].sort((a, b) => a[0].building.localeCompare(b[0].building));
   return <>
     <p className="small">{hits.length} {hits.length === 1 ? "place" : "places"} in {list.length} {list.length === 1 ? "building" : "buildings"}{q ? "" : ", from the campus blueprints"}</p>
-    {list.map((rs) => { const r0 = rs[0], pl = r0.app ? W.places[r0.app] : null, floors = [...new Set(rs.map((r) => r.floor).filter(Boolean))].sort();
-      const head = <header className="dg-head">{pl && pl.shape ? <Silhouette shape={pl.shape} /> : <span className="proc-ic"><I n="pin" /></span>}<div className="grow"><h2 className="h3">{r0.building}</h2><p className="small">{rs.length} room{rs.length > 1 ? "s" : ""}{floors.length ? `, floor${floors.length > 1 ? "s" : ""} ${floors.join(", ")}` : ""}</p></div></header>;
+    {list.map((rs) => { const r0 = rs[0], pl = r0.app ? W.places[r0.app] : null;
+      const head = <header className="dg-head">{pl && pl.shape ? <Silhouette shape={pl.shape} /> : <span className="proc-ic"><I n="pin" /></span>}<div className="grow"><h2 className="h3">{r0.building}</h2><p className="small">{rs.length} room record{rs.length > 1 ? "s" : ""}</p></div>{!q && <I n="caret" cls="ico caret" />}</header>;
       const items = <div className="dg-list">{[...rs].sort(byFloorThenName).map((r) => <RoomRow key={r.id} r={r} />)}</div>;
       return q ? <section key={r0.b} className="dgroup">{head}{items}</section>
         : <details key={r0.b} className="dgroup"><summary style={{ listStyle: "none", cursor: "pointer" }}>{head}</summary>{items}</details>;

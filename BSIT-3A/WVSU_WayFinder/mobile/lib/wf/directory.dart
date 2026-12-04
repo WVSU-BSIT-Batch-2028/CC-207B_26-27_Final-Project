@@ -166,11 +166,11 @@ List<_OfficeService> _officeServicesFor(WFState s, String officeId, List<Process
       if (guide.isDemo || seen.contains(guide.id)) continue;
       final touches = guide.steps.any(
         (step) => processDestinations(d, step).any((dest) => dest.id == roomId),
-      );
+      );matchingLive
       if (touches) matchingLive.add(guide);
     }
     matchingLive.sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
-    for (final guide in matchingLive) {
+    for (final guide in ) {
       if (!seen.add(guide.id)) continue;
       result.add((
         id: guide.id,

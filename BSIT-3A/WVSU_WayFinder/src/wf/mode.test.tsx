@@ -178,7 +178,7 @@ describe("redesigned mode isolation", () => {
     for (const [path, message] of paths) {
       const page = await open(path);
       expect(screen.getByText("Demo Mode")).toBeInTheDocument();
-      expect(await within(page.container).findByText(message)).toBeInTheDocument();
+    expect(await within(page.container).findByText(message)).toBeInTheDocument();
       page.unmount();
     }
     const { liveWalkGraph } = await import("../lib/data/live");
@@ -186,5 +186,24 @@ describe("redesigned mode isolation", () => {
     await expect(liveWalkGraph()).rejects.toThrow("Live Supabase access is unavailable.");
     await expect(campusDatasetOnce()).resolves.toBeNull();
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("validates manual schedule input in Demo mode (including Sunday) and opens the sample activity guide in Live", async () => {
+    const page = await open("/manual", "demo");
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "Save class" }));
+    expect(screen.getByRole("alert")).toHaveTextContent("Enter a subject and room");
+    expect(screen.getByRole("button", { name: "Sun" })).toBeInTheDocument();
+    page.unmount();
+
+    await open("/directory/process/activity", "live");
+    expect(await screen.findByText("Get an Activity Design approved")).toBeInTheDocument();
+  });
+
+  it("features the Activity Design guide at the top of the Live Processes tab", async () => {
+    await open("/directory?tab=processes", "live");
+    const card = await screen.findByRole("link", { name: /Get an Activity Design approved, step-by-step campus route/ });
+    expect(card).toHaveAttribute("href", "/directory/process/activity");
+    expect(card).toHaveTextContent("6 steps");
   });
 });

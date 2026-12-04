@@ -3,6 +3,7 @@ import { useAdminData, kindLabels } from "../AdminData";
 import type { AdminPlaceKind } from "../AdminData";
 import type { AdminPlace } from "../AdminData";
 import PlaceFormDrawer from "../components/PlaceFormDrawer";
+import AdminPlaceDeleteDialog from "../components/AdminPlaceDeleteDialog";
 import AdminPlaceTable from "../components/AdminPlaceTable";
 import AdminIcon from "../components/AdminIcon";
 
@@ -22,6 +23,8 @@ export default function CategoryPage({
   const [query, setQuery] = useState("");
   const [editing, setEditing] = useState<AdminPlace | null>(null);
   const [adding, setAdding] = useState(false);
+  const [pendingDelete, setPendingDelete] = useState<AdminPlace | null>(null);
+  const [notice, setNotice] = useState("");
   const categoryPlaces = places.filter(place => place.kind === kind);
   function buildingFor(place: AdminPlace): string | undefined {
     const seen = new Set<string>();
@@ -39,7 +42,7 @@ export default function CategoryPage({
     const needle = query.trim().toLowerCase();
     return places.filter((place) => place.kind === kind && (!parent || (parent === "unassigned" ? !buildingFor(place) : buildingFor(place) === parent)) && (!floor || (floor === "missing" ? place.floor == null : String(place.floor) === floor)) && (status === "all" || place.status === status) && (!needle || [
       place.name, place.shortName, place.roomCode, place.description, place.id, places.find(parent => parent.id === place.parentId)?.name,
-    ].some((value) => value?.toLowerCase().includes(needle)))).sort((a,b) => sort === "updated" ? b.updatedAt.localeCompare(a.updatedAt) : (sort === "za" ? -1 : 1) * a.name.localeCompare(b.name));
+    ].some((value) => value?.toLowerCase().includes(needle)))).sort((a,b) => sort === "updated" ? (b.updatedAtToken || "").localeCompare(a.updatedAtToken || "") : (sort === "za" ? -1 : 1) * a.name.localeCompare(b.name));
   }, [places, kind, query, status, parent, floor, sort]);
 
   return (
@@ -63,16 +66,37 @@ export default function CategoryPage({
         {kind !== "building" && <label>Building<select value={parent} onChange={e => { setParent(e.target.value); setFloor(""); }}><option value="">All buildings</option><option value="unassigned">No building assigned</option>{buildings.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}</select></label>}
         {(kind === "room" || kind === "office") && <label>Floor<select value={floor} onChange={e => setFloor(e.target.value)}><option value="">All floors</option><option value="missing">Not recorded</option>{floors.map(value => <option key={value} value={value}>Floor {value}</option>)}</select></label>}
         <label>Sort<select value={sort} onChange={e => setSort(e.target.value)}><option value="az">Name A–Z</option><option value="za">Name Z–A</option><option value="updated">Recently updated</option></select></label>
-        <button className="admin-button admin-button-outline" onClick={() => { setQuery(""); setStatus("all"); setParent(""); setFloor(""); setSort("az"); }}>Clear filters</button>
+        <button type="button" className="admin-button admin-button-outline" onClick={() => { setQuery(""); setStatus("all"); setParent(""); setFloor(""); setSort("az"); }}>Clear filters</button>
         <span className="admin-result-count" role="status"><strong>{records.length}</strong> of {categoryPlaces.length} records</span>
       </div>
 
+      {notice && (
+        <div className="admin-success-notice" role="status">
+          <span><AdminIcon name="check" size={17} /> {notice}</span>
+          <button type="button" className="admin-close-button" onClick={() => setNotice("")} aria-label="Dismiss notification">
+            <AdminIcon name="close" size={16} />
+          </button>
+        </div>
+      )}
+
       <section className="admin-panel admin-table-panel">
-        <AdminPlaceTable places={records} allPlaces={places} onEdit={setEditing} />
+        <AdminPlaceTable places={records} allPlaces={places} onEdit={setEditing} onDelete={setPendingDelete} />
       </section>
 
       {(adding || editing) && (
         <PlaceFormDrawer initialKind={kind} place={editing} onClose={() => { setAdding(false); setEditing(null); }} />
+      )}
+
+      {pendingDelete && (
+        <AdminPlaceDeleteDialog
+          place={pendingDelete}
+          onClose={() => setPendingDelete(null)}
+          onDeleted={(deleted) => {
+            if (editing?.id === deleted.id) setEditing(null);
+            setPendingDelete(null);
+            setNotice(`Removed ${deleted.name} from the directory.`);
+          }}
+        />
       )}
     </>
   );

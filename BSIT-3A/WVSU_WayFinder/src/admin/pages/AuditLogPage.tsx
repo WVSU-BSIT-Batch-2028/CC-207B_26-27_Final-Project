@@ -17,7 +17,7 @@ export default function AuditLogPage() {
   return () => {active=false;};
  },[search,entity,action,before,refresh]);
  return <>
-  <div className="admin-page-heading"><div><h1>Audit log</h1><p>Permanent change history, visible only to active administrators.</p></div><button className="admin-button admin-button-outline" disabled={busy} onClick={() => {setBefore(undefined);setRefresh(n=>n+1);}}>Refresh</button></div>
+  <div className="admin-page-heading"><div><h1>Audit log</h1><p>Permanent change history, visible only to active administrators.</p></div><button type="button" className="admin-button admin-button-outline" disabled={busy} onClick={() => {setBefore(undefined);setRefresh(n=>n+1);}}>Refresh</button></div>
   <form className="admin-category-toolbar" onSubmit={e=>{e.preventDefault();setBefore(undefined);setSearch(query.trim());setRefresh(n=>n+1);}}>
    <label className="admin-directory-search"><input type="search" aria-label="Search audit history" placeholder="Search record, ID or administrator" value={query} onChange={e=>setQuery(e.target.value)} /></label>
    <label>Record type<select value={entity} onChange={e=>{setEntity(e.target.value);setBefore(undefined);}}><option value="">All types</option>{Object.entries(entities).map(([key,label])=><option key={key} value={key}>{label}</option>)}</select></label>
@@ -26,7 +26,7 @@ export default function AuditLogPage() {
    <button className="admin-button admin-button-outline" type="button" onClick={()=>{setQuery("");setSearch("");setEntity("");setAction("");setBefore(undefined);}}>Clear filters</button>
   </form>
   <p className="admin-help-text">History starts when audit logging is enabled. A single save may have several entries; matching transaction IDs identify related changes. Times are shown in Asia/Manila.</p>
-  {error && <div role="alert" className="admin-connection-error">{error}<button onClick={()=>setRefresh(n=>n+1)}>Retry</button></div>}
+  {error && <div role="alert" className="admin-connection-error">{error}<button type="button" onClick={()=>setRefresh(n=>n+1)}>Retry</button></div>}
   {busy && <p role="status">Loading audit history…</p>}
   {!busy && !error && !rows.length && <div className="admin-empty">No audit entries match these filters.</div>}
   <section className="admin-panel" aria-label="Audit history">

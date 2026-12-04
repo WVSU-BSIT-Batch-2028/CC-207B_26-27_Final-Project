@@ -1,8 +1,11 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useAdminData } from "../AdminData";
 import type { AdminUser } from "../AdminData";
 import AdminConfirmDialog from "../components/AdminConfirmDialog";
 import AdminIcon from "../components/AdminIcon";
+import AdminPagination from "../components/AdminPagination";
+
+const USERS_PAGE_SIZE = 25;
 
 function formatDate(value: string | null, withTime = false) {
   if (!value) return null;
@@ -22,45 +25,57 @@ function roleLabel(user: AdminUser) {
 }
 
 export default function UsersPage() {
-  const { loadUsers, deleteUser, currentUserId } = useAdminData();
+  const { loadUsers, deleteUser, setUserAdminRole, currentUserId } = useAdminData();
   const [users, setUsers] = useState<AdminUser[]>([]);
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
   const [error, setError] = useState("");
   const [query, setQuery] = useState("");
+  const [roleFilter, setRoleFilter] = useState("all");
+  const [emailFilter, setEmailFilter] = useState("all");
+  const [page, setPage] = useState(1);
   const [pendingDelete, setPendingDelete] = useState<AdminUser | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState("");
+  const [pendingRole, setPendingRole] = useState<{ user: AdminUser; nextAdmin: boolean } | null>(null);
+  const [isUpdatingRole, setIsUpdatingRole] = useState(false);
+  const [roleError, setRoleError] = useState("");
   const [notice, setNotice] = useState("");
+  const mounted = useRef(true);
+  const requestSeq = useRef(0);
 
   function load() {
+    const seq = ++requestSeq.current;
     setStatus("loading");
     setError("");
     return loadUsers()
       .then((rows) => {
+        if (!mounted.current || seq !== requestSeq.current) return;
         setUsers(rows);
         setStatus("ready");
       })
       .catch((failure: unknown) => {
+        if (!mounted.current || seq !== requestSeq.current) return;
         setError(failure instanceof Error ? failure.message : "The user list could not be loaded.");
         setStatus("error");
       });
   }
 
   useEffect(() => {
-    let active = true;
+    mounted.current = true;
+    const seq = ++requestSeq.current;
     loadUsers()
       .then((rows) => {
-        if (!active) return;
+        if (!mounted.current || seq !== requestSeq.current) return;
         setUsers(rows);
         setStatus("ready");
       })
       .catch((failure: unknown) => {
-        if (!active) return;
+        if (!mounted.current || seq !== requestSeq.current) return;
         setError(failure instanceof Error ? failure.message : "The user list could not be loaded.");
         setStatus("error");
       });
     return () => {
-      active = false;
+      mounted.current = false;
     };
     // Load once when the page opens; the Refresh button reloads explicitly.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -68,10 +83,52 @@ export default function UsersPage() {
 
   const filtered = useMemo(() => {
     const needle = query.trim().toLowerCase();
-    return users.filter((user) => !needle || user.email.toLowerCase().includes(needle));
-  }, [users, query]);
+    return users.filter((user) => {
+      const matchesQuery = !needle || (user.email ?? "").toLowerCase().includes(needle) || user.id.toLowerCase().includes(needle);
+      const isActiveAdmin = user.isAdmin && user.isActive;
+      const matchesRole = roleFilter === "all" || (roleFilter === "admin" ? isActiveAdmin : !isActiveAdmin);
+      const matchesEmail = emailFilter === "all" || (emailFilter === "confirmed" ? Boolean(user.emailConfirmedAt) : !user.emailConfirmedAt);
+      return matchesQuery && matchesRole && matchesEmail;
+    });
+  }, [users, query, roleFilter, emailFilter]);
+
+  const totalPages = Math.max(1, Math.ceil(filtered.length / USERS_PAGE_SIZE));
+  const currentPage = Math.min(page, totalPages);
+  useEffect(() => {
+    setPage((current) => (current > totalPages ? totalPages : current));
+  }, [totalPages]);
+  const pagedUsers = filtered.slice((currentPage - 1) * USERS_PAGE_SIZE, currentPage * USERS_PAGE_SIZE);
 
   const adminCount = users.filter((user) => user.isAdmin && user.isActive).length;
+
+  function openRoleConfirm(user: AdminUser, nextAdmin: boolean) {
+    setRoleError("");
+    setPendingRole({ user, nextAdmin });
+  }
+
+  function closeRoleConfirm() {
+    if (isUpdatingRole) return;
+    setRoleError("");
+    setPendingRole(null);
+  }
+
+  async function confirmRoleChange() {
+    if (!pendingRole || isUpdatingRole) return;
+    const { user, nextAdmin } = pendingRole;
+    setIsUpdatingRole(true);
+    setRoleError("");
+    try {
+      const label = user.email || user.id;
+      const confirmed = await setUserAdminRole(user.id, nextAdmin, label);
+      setUsers((current) => current.map((item) => (item.id === user.id ? { ...item, isAdmin: true, isActive: confirmed } : item)));
+      setPendingRole(null);
+      setNotice(confirmed ? `Granted administrator access to ${label}.` : `Revoked administrator access from ${label}.`);
+    } catch (failure: unknown) {
+      setRoleError(failure instanceof Error ? failure.message : "The user role could not be updated.");
+    } finally {
+      setIsUpdatingRole(false);
+    }
+  }
 
   function openConfirm(user: AdminUser) {
     setDeleteError("");
@@ -132,13 +189,32 @@ export default function UsersPage() {
       <section className="admin-directory-controls">
         <label className="admin-directory-search">
           <AdminIcon name="search" size={19} />
-          <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search by email" aria-label="Search users" />
+          <input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search by email" aria-label="Search users" />
         </label>
       </section>
 
       <div className="admin-category-toolbar">
+        <label>
+          Role
+          <select value={roleFilter} onChange={(event) => setRoleFilter(event.target.value)}>
+            <option value="all">All roles</option>
+            <option value="admin">Administrators</option>
+            <option value="account">Accounts</option>
+          </select>
+        </label>
+        <label>
+          Email status
+          <select value={emailFilter} onChange={(event) => setEmailFilter(event.target.value)}>
+            <option value="all">All</option>
+            <option value="confirmed">Confirmed</option>
+            <option value="unconfirmed">Not confirmed</option>
+          </select>
+        </label>
+        <button type="button" className="admin-button admin-button-outline" onClick={() => { setQuery(""); setRoleFilter("all"); setEmailFilter("all"); }}>
+          Clear filters
+        </button>
         <span className="admin-result-count"><strong>{filtered.length}</strong> of {users.length} accounts</span>
-        <span className="admin-help-text">Administrator changes are made in Supabase, not here.</span>
+        <span className="admin-help-text">Grant or revoke administrator membership or delete accounts below.</span>
       </div>
 
       {notice && (
@@ -167,52 +243,87 @@ export default function UsersPage() {
           </div>
         )}
         {status === "ready" && filtered.length > 0 && (
-          <div className="admin-table-wrap">
-            <table className="admin-table">
-              <thead>
-                <tr>
-                  <th>Email</th>
-                  <th>Role</th>
-                  <th>Sign-in method</th>
-                  <th>Signed up</th>
-                  <th>Last sign-in</th>
-                  <th>Email confirmed</th>
-                  <th>Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {filtered.map((user) => {
-                  const isSelf = Boolean(currentUserId && user.id === currentUserId);
-                  return (
-                    <tr key={user.id}>
-                      <td><strong>{user.email || user.id}</strong></td>
-                      <td><span className={`admin-status ${user.isAdmin && user.isActive ? "admin-status-verified" : ""}`}>{roleLabel(user)}</span></td>
-                      <td>{user.provider}</td>
-                      <td>{formatDate(user.createdAt) ?? "—"}</td>
-                      <td>{formatDate(user.lastSignInAt, true) ?? "Never"}</td>
-                      <td>{formatDate(user.emailConfirmedAt) ?? "Not confirmed"}</td>
-                      <td>
-                        {isSelf ? (
-                          <span className="admin-help-text">Current session</span>
-                        ) : (
-                          <button
-                            type="button"
-                            className="admin-text-action admin-text-action-danger"
-                            onClick={() => openConfirm(user)}
-                            aria-label={`Delete ${user.email || user.id}`}
-                          >
-                            Delete
-                          </button>
-                        )}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+          <>
+            <div className="admin-table-wrap">
+              <table className="admin-table">
+                <thead>
+                  <tr>
+                    <th>Email</th>
+                    <th>Role</th>
+                    <th>Sign-in method</th>
+                    <th>Signed up</th>
+                    <th>Last sign-in</th>
+                    <th>Email confirmed</th>
+                    <th>Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {pagedUsers.map((user) => {
+                    const isSelf = Boolean(currentUserId && user.id === currentUserId);
+                    const isActiveAdmin = user.isAdmin && user.isActive;
+                    const label = user.email || user.id;
+                    return (
+                      <tr key={user.id}>
+                        <td><strong>{label}</strong></td>
+                        <td><span className={`admin-status ${isActiveAdmin ? "admin-status-verified" : ""}`}>{roleLabel(user)}</span></td>
+                        <td>{user.provider}</td>
+                        <td>{formatDate(user.createdAt) ?? "—"}</td>
+                        <td>{formatDate(user.lastSignInAt, true) ?? "Never"}</td>
+                        <td>{formatDate(user.emailConfirmedAt) ?? "Not confirmed"}</td>
+                        <td>
+                          {isSelf ? (
+                            <span className="admin-help-text">Current session</span>
+                          ) : (
+                            <div className="admin-table-actions">
+                              <button
+                                type="button"
+                                className="admin-text-action"
+                                onClick={() => openRoleConfirm(user, !isActiveAdmin)}
+                                aria-label={isActiveAdmin ? `Revoke admin for ${label}` : `Make ${label} admin`}
+                              >
+                                {isActiveAdmin ? "Revoke admin" : "Make admin"}
+                              </button>
+                              <button
+                                type="button"
+                                className="admin-text-action admin-text-action-danger"
+                                onClick={() => openConfirm(user)}
+                                aria-label={`Delete ${label}`}
+                              >
+                                Delete
+                              </button>
+                            </div>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+            <AdminPagination page={currentPage} pageSize={USERS_PAGE_SIZE} totalItems={filtered.length} onPageChange={setPage} />
+          </>
         )}
       </section>
+
+      {pendingRole && (
+        <AdminConfirmDialog
+          titleId="admin-role-user-title"
+          title={pendingRole.nextAdmin ? "Grant administrator access?" : "Revoke administrator access?"}
+          confirmLabel={pendingRole.nextAdmin ? "Make admin" : "Revoke admin"}
+          busyLabel="Updating…"
+          busy={isUpdatingRole}
+          error={roleError}
+          warning={pendingRole.nextAdmin ? {
+            title: "Full directory permissions",
+            detail: "Administrators can publish, edit, and delete directory records, faculty profiles, processes, and accounts.",
+          } : null}
+          onCancel={closeRoleConfirm}
+          onConfirm={() => void confirmRoleChange()}
+        >
+          Are you sure you want to {pendingRole.nextAdmin ? "grant administrator access to" : "revoke administrator access from"}{" "}
+          <strong>{pendingRole.user.email || pendingRole.user.id}</strong>?
+        </AdminConfirmDialog>
+      )}
 
       {pendingDelete && (
         <AdminConfirmDialog

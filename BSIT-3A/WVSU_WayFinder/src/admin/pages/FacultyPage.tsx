@@ -1,9 +1,12 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useAdminData, facultyStatusLabels } from "../AdminData";
 import type { AdminFaculty } from "../AdminData";
 import AdminConfirmDialog from "../components/AdminConfirmDialog";
 import AdminIcon from "../components/AdminIcon";
+import AdminPagination from "../components/AdminPagination";
 import FacultyFormDrawer from "../components/FacultyFormDrawer";
+
+const FACULTY_PAGE_SIZE = 25;
 
 type StatusFilter = "all" | "verified" | "unverified" | "demo";
 
@@ -28,6 +31,7 @@ export default function FacultyPage() {
   const [isDeleting, setIsDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState("");
   const [notice, setNotice] = useState("");
+  const [page, setPage] = useState(1);
 
   function openDelete(faculty: AdminFaculty) {
     setDeleteError("");
@@ -73,6 +77,15 @@ export default function FacultyPage() {
       return matchesQuery && (!department || faculty.collegeId === department) && (!title || faculty.positionTitle === title) && (!office || faculty.officeId === office) && (status === "all" || faculty.status === status);
     }).sort((a, b) => a.fullName.localeCompare(b.fullName));
   }, [faculties, query, status, department, title, office]);
+
+  const totalPages = Math.max(1, Math.ceil(filtered.length / FACULTY_PAGE_SIZE));
+  const currentPage = Math.min(page, totalPages);
+
+  useEffect(() => {
+    setPage((current) => (current > totalPages ? totalPages : current));
+  }, [totalPages]);
+
+  const paged = filtered.slice((currentPage - 1) * FACULTY_PAGE_SIZE, currentPage * FACULTY_PAGE_SIZE);
 
   const counts = {
     all: faculties.length,
@@ -126,13 +139,13 @@ export default function FacultyPage() {
       <section className="admin-directory-controls admin-faculty-controls">
         <label className="admin-directory-search">
           <AdminIcon name="search" size={19} />
-          <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search name, college, office or email" aria-label="Search faculty" />
+          <input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search name, college, office or email" aria-label="Search faculty" />
         </label>
-        <div className="admin-filter-pills" aria-label="Filter faculty by status">
-          <button type="button" className={status === "all" ? "active" : ""} onClick={() => setStatus("all")}>All <span>{counts.all}</span></button>
-          <button type="button" className={status === "verified" ? "active" : ""} onClick={() => setStatus("verified")}>Published <span>{counts.verified}</span></button>
-          <button type="button" className={status === "unverified" ? "active" : ""} onClick={() => setStatus("unverified")}>Needs review <span>{counts.unverified}</span></button>
-          {counts.demo > 0 && <button type="button" className={status === "demo" ? "active" : ""} onClick={() => setStatus("demo")}>Sample <span>{counts.demo}</span></button>}
+        <div className="admin-filter-pills" role="group" aria-label="Filter faculty by status">
+          <button type="button" aria-pressed={status === "all"} className={status === "all" ? "active" : ""} onClick={() => setStatus("all")}>All <span>{counts.all}</span></button>
+          <button type="button" aria-pressed={status === "verified"} className={status === "verified" ? "active" : ""} onClick={() => setStatus("verified")}>Published <span>{counts.verified}</span></button>
+          <button type="button" aria-pressed={status === "unverified"} className={status === "unverified" ? "active" : ""} onClick={() => setStatus("unverified")}>Needs review <span>{counts.unverified}</span></button>
+          {counts.demo > 0 && <button type="button" aria-pressed={status === "demo"} className={status === "demo" ? "active" : ""} onClick={() => setStatus("demo")}>Sample <span>{counts.demo}</span></button>}
         </div>
       </section>
 
@@ -140,7 +153,7 @@ export default function FacultyPage() {
         <label>Department / Unit <select value={department} onChange={e => setDepartment(e.target.value)}><option value="">All departments</option>{Array.from(new Map(faculties.filter(f => f.collegeId).map(f => [f.collegeId!, f.collegeName || f.collegeShortName || f.collegeId!])).entries()).sort((a,b) => a[1].localeCompare(b[1])).map(([id,name]) => <option key={id} value={id}>{name}</option>)}</select></label>
         <label>Title <select value={title} onChange={e => setTitle(e.target.value)}><option value="">All titles</option>{[...new Set(faculties.map(f => f.positionTitle).filter(Boolean))].sort().map(t => <option key={t} value={t}>{t}</option>)}</select></label>
         <label>Office <select value={office} onChange={e => setOffice(e.target.value)}><option value="">All offices</option>{Array.from(new Map(faculties.filter(f => f.officeId).map(f => [f.officeId!, f.officeName || f.officeId!])).entries()).sort((a,b) => a[1].localeCompare(b[1])).map(([id,name]) => <option key={id} value={id}>{name}</option>)}</select></label>
-        <button className="admin-button admin-button-outline" onClick={() => { setQuery(""); setStatus("all"); setDepartment(""); setTitle(""); setOffice(""); }}>Clear filters</button>
+        <button type="button" className="admin-button admin-button-outline" onClick={() => { setQuery(""); setStatus("all"); setDepartment(""); setTitle(""); setOffice(""); }}>Clear filters</button>
         <span className="admin-result-count"><strong>{filtered.length}</strong> of {faculties.length} faculty records</span>
         <span className="admin-help-text">Only verified faculty profiles are returned to students.</span>
       </div>
@@ -162,62 +175,65 @@ export default function FacultyPage() {
             <p>{faculties.length ? "Try another search or status filter." : "Add a faculty profile to begin building the university directory."}</p>
           </div>
         ) : (
-          <div className="admin-table-wrap">
-            <table className="admin-table admin-faculty-table">
-              <thead>
-                <tr>
-                  <th>Faculty member</th>
-                  <th>College / Unit</th>
-                  <th>Office</th>
-                  <th>Position</th>
-                  <th>Status</th>
-                  <th>Verified</th>
-                  <th><span className="admin-visually-hidden">Actions</span></th>
-                </tr>
-              </thead>
-              <tbody>
-                {filtered.map((faculty) => (
-                  <tr key={faculty.id}>
-                    <td>
-                      <div className="admin-record-name admin-faculty-record-name">
-                        <span className="admin-record-icon"><AdminIcon name="faculty" size={19} /></span>
-                        <span>
-                          <strong>{faculty.fullName}</strong>
-                          <small>{faculty.officialEmail || faculty.id}</small>
-                        </span>
-                      </div>
-                    </td>
-                    <td>
-                      <span>{faculty.collegeShortName || faculty.collegeName || "—"}</span>
-                      {faculty.collegeShortName && faculty.collegeName && <small className="admin-table-secondary">{faculty.collegeName}</small>}
-                    </td>
-                    <td>
-                      <span>{faculty.officeName || "Not assigned"}</span>
-                      {faculty.officeBuildingName && <small className="admin-table-secondary">{faculty.officeBuildingName}{faculty.officeFloor != null ? ` · Floor ${faculty.officeFloor}` : ""}</small>}
-                    </td>
-                    <td>{faculty.positionTitle || "—"}</td>
-                    <td><span className={`admin-status admin-status-${faculty.status}`}>{facultyStatusLabels[faculty.status]}</span></td>
-                    <td>{formatDate(faculty.verifiedAt)}</td>
-                    <td>
-                      <div className="admin-table-actions">
-                        <button type="button" className="admin-text-action" onClick={() => setEditing(faculty)}>
-                          <AdminIcon name="edit" size={16} /> Edit
-                        </button>
-                        <button
-                          type="button"
-                          className="admin-text-action admin-text-action-danger"
-                          onClick={() => openDelete(faculty)}
-                          aria-label={`Delete ${faculty.fullName}`}
-                        >
-                          Delete
-                        </button>
-                      </div>
-                    </td>
+          <>
+            <div className="admin-table-wrap">
+              <table className="admin-table admin-faculty-table">
+                <thead>
+                  <tr>
+                    <th>Faculty member</th>
+                    <th>College / Unit</th>
+                    <th>Office</th>
+                    <th>Position</th>
+                    <th>Status</th>
+                    <th>Verified</th>
+                    <th><span className="admin-visually-hidden">Actions</span></th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody>
+                  {paged.map((faculty) => (
+                    <tr key={faculty.id}>
+                      <td>
+                        <div className="admin-record-name admin-faculty-record-name">
+                          <span className="admin-record-icon"><AdminIcon name="faculty" size={19} /></span>
+                          <span>
+                            <strong>{faculty.fullName}</strong>
+                            <small>{faculty.officialEmail || faculty.id}</small>
+                          </span>
+                        </div>
+                      </td>
+                      <td>
+                        <span>{faculty.collegeShortName || faculty.collegeName || "—"}</span>
+                        {faculty.collegeShortName && faculty.collegeName && <small className="admin-table-secondary">{faculty.collegeName}</small>}
+                      </td>
+                      <td>
+                        <span>{faculty.officeName || "Not assigned"}</span>
+                        {faculty.officeBuildingName && <small className="admin-table-secondary">{faculty.officeBuildingName}{faculty.officeFloor != null ? ` · Floor ${faculty.officeFloor}` : ""}</small>}
+                      </td>
+                      <td>{faculty.positionTitle || "—"}</td>
+                      <td><span className={`admin-status admin-status-${faculty.status}`}>{facultyStatusLabels[faculty.status]}</span></td>
+                      <td>{formatDate(faculty.verifiedAt)}</td>
+                      <td>
+                        <div className="admin-table-actions">
+                          <button type="button" className="admin-text-action" onClick={() => setEditing(faculty)}>
+                            <AdminIcon name="edit" size={16} /> Edit
+                          </button>
+                          <button
+                            type="button"
+                            className="admin-text-action admin-text-action-danger"
+                            onClick={() => openDelete(faculty)}
+                            aria-label={`Delete ${faculty.fullName}`}
+                          >
+                            Delete
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <AdminPagination page={currentPage} pageSize={FACULTY_PAGE_SIZE} totalItems={filtered.length} onPageChange={setPage} />
+          </>
         )}
       </section>
 

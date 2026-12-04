@@ -4,7 +4,8 @@ export type AdminIconName =
   | "overview" | "directory" | "building" | "rooms" | "office"
   | "college" | "faculty" | "processes" | "map" | "settings" | "search"
   | "plus" | "edit" | "close" | "download" | "check"
-  | "alert" | "clock" | "chevron" | "external" | "route" | "refresh";
+  | "alert" | "clock" | "chevron" | "external" | "route" | "refresh"
+  | "upload" | "file" | "trash" | "arrow-left" | "eye" | "layers";
 
 const shapes: Record<AdminIconName, ReactNode> = {
   overview: <><path d="m3 10 9-7 9 7" /><path d="M5 9.5V21h14V9.5M9 21v-7h6v7" /></>,
@@ -28,6 +29,12 @@ const shapes: Record<AdminIconName, ReactNode> = {
   chevron: <path d="m8 10 4 4 4-4" />,
   external: <><path d="M14 4h6v6M20 4l-9 9" /><path d="M18 13v6a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h6" /></>,
   route: <><circle cx="6" cy="18" r="2" /><circle cx="18" cy="6" r="2" /><path d="M8 18h5a3 3 0 0 0 0-6h-2a3 3 0 0 1 0-6h5" /></>,
+  upload: <><path d="M12 15V3M7 8l5-5 5 5" /><path d="M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4" /></>,
+  file: <><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9l-6-6Z" /><path d="M14 3v6h6" /></>,
+  trash: <><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13" /></>,
+  "arrow-left": <><path d="M19 12H5M11 6l-6 6 6 6" /></>,
+  eye: <><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z" /><circle cx="12" cy="12" r="3" /></>,
+  layers: <><path d="m12 3 9 5-9 5-9-5 9-5Z" /><path d="m3 13 9 5 9-5" /></>,
   refresh: <><path d="M20 7v5h-5" /><path d="M4 17v-5h5" /><path d="M5.6 9a7 7 0 0 1 11.8-2L20 12M4 12l2.6 5a7 7 0 0 0 11.8-2" /></>,
 };
 

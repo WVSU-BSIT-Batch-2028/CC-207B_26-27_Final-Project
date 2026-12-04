@@ -1,6 +1,6 @@
 import { Link } from "react-router-dom";
 import { useState } from "react";
-import { useAdminData } from "../AdminData";
+import { kindLabels, useAdminData } from "../AdminData";
 import type { AdminPlace, AdminPlaceKind } from "../AdminData";
 import PlaceFormDrawer from "../components/PlaceFormDrawer";
 import AdminIcon from "../components/AdminIcon";
@@ -58,8 +58,8 @@ export default function OverviewPage() {
             <div className="admin-review-list">
               {needsReview.slice(0, 6).map((place) => (
                 <div className="admin-review-row" key={place.id}>
-                  <span className="admin-record-icon"><AdminIcon name={place.kind === "building" ? "building" : place.kind === "room" ? "rooms" : "office"} /></span>
-                  <div><strong>{place.name}</strong><small>{place.kind}</small></div>
+                  <span className="admin-record-icon"><AdminIcon name={place.kind === "building" || place.kind === "unit" ? "building" : place.kind === "room" ? "rooms" : place.kind === "college" ? "college" : "office"} /></span>
+                  <div><strong>{place.name}</strong><small>{kindLabels[place.kind]}</small></div>
                   <StatusBadge status={place.status} />
                   <button type="button" className="admin-button admin-button-outline" aria-label={`Review ${place.name}`} onClick={() => setReviewing(place)}>Review</button>
                 </div>
@@ -83,13 +83,18 @@ export default function OverviewPage() {
             </div>
           </div>
           <div className="admin-activity-list">
-            {activities.map((activity) => (
+            {activities.length ? activities.map((activity) => (
               <div className="admin-activity-row" key={activity.id}>
                 <span className="admin-activity-dot" />
                 <div><strong>{activity.title}</strong><small>{activity.detail}</small></div>
                 <time>{activity.time}</time>
               </div>
-            ))}
+            )) : (
+              <div className="admin-empty admin-empty-compact">
+                <strong>No activity recorded yet</strong>
+                <p>Edits and refreshes in this session appear here.</p>
+              </div>
+            )}
           </div>
         </section>
       </div>

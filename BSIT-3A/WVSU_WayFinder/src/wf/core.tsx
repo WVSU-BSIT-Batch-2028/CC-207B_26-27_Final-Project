@@ -2,7 +2,7 @@
    Ported from the clickable prototype (~/Downloads/WayFinder-Prototype/site/app.js), which the
    WayFinder-SVGs design exports were made from. Class names match src/wf/app.css. */
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { accountProfile, loadTimetable, mergeTimetables, importClasses, updateClass, updateProfessor } from "./live/account";
+import { accountProfile, loadTimetable, mergeTimetables, importClasses, updateClass, updateProfessor, updateMeetingTime, deleteMeetings } from "./live/account";
 import { WF } from "./data/data";
 import { CAMPUS } from "./data/campus";
 import { WF_BUILDINGS } from "./data/buildings";
@@ -12,6 +12,7 @@ import { studentStorageKey, type AppMode } from "../config/mode";
 import { appMode } from "../config/runtimeMode";
 import { servicesFor, type WayFinderServices } from "./services";
 import { saveAccountMetadata, useStudentAuth } from "./live/studentAuth";
+import { sanitizeHttpsUrl } from "../lib/url";
 
 export const W = WF;
 export { CAMPUS };
@@ -19,6 +20,7 @@ export { CAMPUS };
 export function processForMode(id: string, demo: boolean) {
   const process = W.processes[id];
   if (!process) return undefined;
+  // Mirrors Flutter's processFor: the Activity Design guide stays visible in Live (it is featured on the Processes tab).
   return !demo && process.sample && id !== "activity" ? undefined : process;
 }
 
@@ -43,6 +45,10 @@ for (const gate of ["Main", "Second", "Back"]) {
 }
 W.places["outline-entrancemaingate"].dbId = "landmark-entrance-main-gate";
 W.places["outline-entrancemaingate"].aka.push("Main Gate");
+W.places["outline-entrancemaingate"].photo = { src: "assets/buildings/main-gate.jpg", w: 696, h: 391, credit: null, focus: null };
+if (W.places["outline-footballfield"]) {
+  W.places["outline-footballfield"].photo = { src: "assets/buildings/football-field.jpg", w: 250, h: 141, credit: null, focus: null };
+}
 for (const [id, name] of [["research-and-development-center", "Research and Development Center"], ["college-of-law-old", "WVSU COL (Old Building)"]]) {
   W.places[id] = { name, kind: "Campus place", floors: [], entrance: "none", rooms: {}, note: "Location pending confirmation against the outline inventory." };
 }
@@ -102,10 +108,11 @@ export function useWide() {
   return w;
 }
 /** Prototype asset paths ("assets/…") are served from /wf/. */
-export const asset = (src: string) => "/wf/" + String(src).replace(/^assets\//, "");
+export const asset = (src: string) => `${(import.meta.env.BASE_URL || "/").replace(/\/$/, "")}/wf/${String(src).replace(/^assets\//, "")}`;
 
 export interface ResolvedBuildingPhoto {
   src: string;
+  fallbackSrc?: string;
   w?: number;
   h?: number;
   focus?: string | null;
@@ -123,7 +130,10 @@ export function useLiveBuildingPhotos(): Record<string, string> {
     let active = true;
     let pending = buildingPhotoCache.get(fetcher);
     if (!pending) {
-      pending = fetcher().catch(() => ({}));
+      pending = fetcher().catch(() => {
+        buildingPhotoCache.delete(fetcher);
+        return {};
+      });
       buildingPhotoCache.set(fetcher, pending);
     }
     void pending.then((map) => {
@@ -135,10 +145,21 @@ export function useLiveBuildingPhotos(): Record<string, string> {
 }
 
 export function resolveBuildingPhoto(pl: any, livePhotos: Record<string, string>): ResolvedBuildingPhoto | null {
-  const liveUrl = pl?.dbId ? livePhotos[pl.dbId] : undefined;
-  if (liveUrl) return { src: liveUrl };
-  if (pl?.photo?.src) return { ...pl.photo, src: asset(pl.photo.src) };
+  const bundled = pl?.photo?.src ? asset(pl.photo.src) : undefined;
+  const liveUrl = sanitizeHttpsUrl(pl?.dbId ? livePhotos[pl.dbId] : undefined);
+  if (liveUrl) return { src: liveUrl, fallbackSrc: bundled };
+  if (bundled) return { ...pl.photo, src: bundled };
   return null;
+}
+
+export function bundledPlaceKeyByDbId(dbId?: string | null): string | undefined {
+  if (!dbId) return undefined;
+  return Object.keys(W.places).find((key) => W.places[key].dbId === dbId);
+}
+
+export function bundledPhotoForDbId(dbId?: string | null): ResolvedBuildingPhoto | null {
+  const key = bundledPlaceKeyByDbId(dbId);
+  return key ? resolveBuildingPhoto(W.places[key], {}) : null;
 }
 export const ROLES: [string, string][] = [["student", "Student"], ["faculty", "Faculty"], ["staff", "Staff"]];
 export const YEARS = ["1st", "2nd", "3rd", "4th", "5th"];
@@ -181,6 +202,13 @@ const P: Record<string, ReactNode> = {
   clock: <><circle cx="12" cy="12" r="8" /><path d="M12 8v4l3 2" /></>,
   door: <><path d="M6 21V4h10v17" /><path d="M3 21h18M13 12h.01" /></>,
   caret: <path d="M6 9l6 6 6-6" />,
+  school: <><path d="M2 9l10-5 10 5-10 5L2 9z" /><path d="M6 11v5c0 1.5 2.7 3 6 3s6-1.5 6-3v-5" /></>,
+  bank: <><path d="M3 10l9-6 9 6" /><path d="M5 10v8M9.5 10v8M14.5 10v8M19 10v8M3 20h18" /></>,
+  close: <path d="M6 6l12 12M18 6L6 18" />,
+  groups: <><circle cx="9" cy="8" r="3.2" /><path d="M3 19c0-3.3 2.7-5.5 6-5.5s6 2.2 6 5.5" /><path d="M16 4.8a3.2 3.2 0 0 1 0 6.4M18.5 14.2c1.9.9 2.5 2.9 2.5 4.8" /></>,
+  doc: <><path d="M7 3h7l5 5v13H7z" /><path d="M14 3v5h5M10 13h6M10 17h6" /></>,
+  support: <><path d="M4 13a8 8 0 0 1 16 0" /><rect x="3" y="13" width="4" height="6" rx="1.5" /><rect x="17" y="13" width="4" height="6" rx="1.5" /><path d="M19 19c0 1.5-2 2-5 2" /></>,
+  refresh: <><path d="M20 11a8 8 0 0 0-14.5-4.6L4 8" /><path d="M4 4v4h4M4 13a8 8 0 0 0 14.5 4.6L20 16" /><path d="M20 20v-4h-4" /></>,
 };
 export function I({ n, cls = "ico" }: { n: string; cls?: string }) {
   return <svg className={cls} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={n === "caret" ? 2.2 : 2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{P[n]}</svg>;
@@ -199,7 +227,7 @@ export const GoogleG = () => (
 
 /* ---------- store ---------- */
 type ClassEdit = { code: string; description: string; room: string } | { professor: string | null };
-interface Ctx { email: string; loading: boolean; accountError: string; reloadTimetable: () => Promise<void>; stageUpload: (file: File | null) => void; saveTimetable: (subjects: Subject[], replace?: boolean, includeUpload?: boolean) => Promise<void>; editTimetable: (subject: Subject, index: number, edit: ClassEdit) => Promise<void>; saveProfile: (profile: Profile) => Promise<void>; S: State; set: (fn: (d: State) => void) => void; reset: () => void; reduced: boolean; demo: boolean; services: WayFinderServices; auth: ReturnType<typeof useStudentAuth> }
+interface Ctx { email: string; loading: boolean; accountError: string; reloadTimetable: () => Promise<void>; stageUpload: (file: File | null) => void; saveTimetable: (subjects: Subject[], replace?: boolean, includeUpload?: boolean) => Promise<void>; editTimetable: (subject: Subject, index: number, edit: ClassEdit) => Promise<void>; editMeetingTime: (subject: Subject, index: number, change: { weekday: number; start: string; end: string }) => Promise<void>; deleteMeetings: (subject: Subject, indexes: number[]) => Promise<void>; saveProfile: (profile: Profile) => Promise<void>; S: State; set: (fn: (d: State) => void) => void; reset: () => void; reduced: boolean; demo: boolean; services: WayFinderServices; auth: ReturnType<typeof useStudentAuth> }
 const StoreCtx = createContext<Ctx | null>(null);
 function load(mode: AppMode): State {
   try {
@@ -334,15 +362,53 @@ export function StoreProvider({ children, mode = appMode }: { children: ReactNod
       }
     });
   };
+  const editMeetingTime: Ctx["editMeetingTime"] = async (subject, index, change) => {
+    if (mode === "live" && (auth.pending || owner.current !== ownerId)) throw new Error("Your account changed.");
+    if (mins(change.end) <= mins(change.start)) throw new Error("End time must be after start time.");
+    if (ownerId) {
+      await updateMeetingTime(ownerId, subject, index, change.weekday, change.start, change.end);
+      if (owner.current !== ownerId) throw new Error("Your account changed.");
+      await reloadTimetable(true);
+      if (owner.current !== ownerId) throw new Error("Your account changed.");
+      return;
+    }
+    set(d => {
+      const current = d.saved?.find(s => s.code === subject.code);
+      if (!current?.m[index]) throw new Error("Reload your timetable.");
+      const meeting = current.m[index];
+      meeting[0] = change.weekday;
+      meeting[1] = change.start;
+      meeting[2] = change.end;
+      if (d.moved && d.moved.code === subject.code) d.moved = null;
+    });
+  };
+  const deleteSavedMeetings: Ctx["deleteMeetings"] = async (subject, indexes) => {
+    if (mode === "live" && (auth.pending || owner.current !== ownerId)) throw new Error("Your account changed.");
+    if (!indexes.length) return;
+    if (ownerId) {
+      await deleteMeetings(ownerId, subject, indexes);
+      if (owner.current !== ownerId) throw new Error("Your account changed.");
+      await reloadTimetable(true);
+      if (owner.current !== ownerId) throw new Error("Your account changed.");
+      return;
+    }
+    set(d => {
+      const current = d.saved?.find(s => s.code === subject.code);
+      if (!current || indexes.some(i => !current.m[i])) throw new Error("Reload your timetable before deleting.");
+      current.m = current.m.filter((_, i) => !indexes.includes(i));
+      if (!current.m.length) d.saved = (d.saved ?? []).filter(s => s !== current);
+      if (d.moved && d.moved.code === subject.code) d.moved = null;
+    });
+  };
   useEffect(()=>{
     if(mode==='demo'||!S.notificationsEnabled || auth.pending)return;
     const check=()=>{
       if (owner.current !== ownerId) return;
-      const time=new Date(new Date().toLocaleString('en-US',{timeZone:'Asia/Manila'}));
-      const today=time.getDay()||7, now=time.getHours()*60+time.getMinutes();
+      const { today, now } = campusScheduleClock();
+      const dateKey = new Date(Date.now() + 8 * 60 * 60 * 1000).toISOString().slice(0, 10);
       for(const subject of ref.current.saved||[]) subject.m.forEach((m,index)=>{
         const delta=((m[0]-today+7)%7)*1440+mins(m[1])-now;
-        const id=`class:${time.toDateString()}:${subject.code}:${index}`;
+        const id=`class:${dateKey}:${subject.code}:${index}`;
         if(delta<0||delta>15||ref.current.notes.some(n=>n.id===id))return;
         const title=`${subject.code} in ${delta} minutes`,body=`${subject.title} · ${m[3]||'Room not assigned'}${m[4]?' · '+m[4]:''}`;
         set(d=>{d.notes.unshift({id,kind:'class',at:fmtMin(now),title,body,read:false,room:m[3],cls:`/class/${enc(subject.code)}/${index}`,map:`/map?q=${enc(m[3])}`});});
@@ -355,7 +421,7 @@ export function StoreProvider({ children, mode = appMode }: { children: ReactNod
   const visibleState = mode === "live"
     ? { ...(auth.pending || owner.current !== ownerId || ownerVersion.current !== auth.accountVersion ? fresh(mode) : S), signed: Boolean(ownerId), profile: auth.user ? accountProfile(auth.user.user_metadata ?? {}) : null }
     : S;
-  return <StoreCtx.Provider value={{ S: visibleState, set, reset, reduced, demo: mode === "demo", services: servicesFor(mode), auth, email: auth.email ?? "", loading, accountError, reloadTimetable, stageUpload, saveTimetable, editTimetable, saveProfile }}>{children}</StoreCtx.Provider>;
+  return <StoreCtx.Provider value={{ S: visibleState, set, reset, reduced, demo: mode === "demo", services: servicesFor(mode), auth, email: auth.email ?? "", loading, accountError, reloadTimetable, stageUpload, saveTimetable, editTimetable, editMeetingTime, deleteMeetings: deleteSavedMeetings, saveProfile }}>{children}</StoreCtx.Provider>;
 }
 export function useWF() {
   const c = useContext(StoreCtx); if (!c) throw new Error("useWF outside StoreProvider");

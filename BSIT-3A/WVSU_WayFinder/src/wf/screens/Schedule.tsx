@@ -2,13 +2,14 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import {
-  CAMPUS, DAY3, I, Needle, W, addNote, buildingOf, day, enc, fmtMin, fmtShort, initials, me, mins, movedNote, pfName, range,
+  CAMPUS, DAY3, I, Needle, W, addNote, buildingOf, day, enc, fmtMin, initials, me, mins, movedNote, pfName, range,
   campusScheduleClock, sched, unread, upcoming, useWF, type Meeting, type State, type Subject,
 } from "../core";
 import { Bar, LockupBar, Tabs, Toast, toastHtml } from "../ui/chrome";
 import { floorLabel, resolveRoom } from "../data/mapCatalog";
 import { copySchedule, reminderNote } from "../demo/schedule";
 import { Unavailable } from "../ui/Unavailable";
+import { DeleteClassDialog, MeetingTimeDialog } from "./ClassActions";
 
 function useScheduleClock() {
   const { S, demo } = useWF();
@@ -64,9 +65,9 @@ export function PushHost() {
   if (!stamp || !x || !m) return null;
   const b = W.places[buildingOf(m[3]) || ""];
   const hide = () => { setState("out"); set((d) => { delete (d as State & { push?: number }).push; }); };
-  let y0: number | null = null;
+  const y0 = useRef<number | null>(null);
   return (
-    <div id="push" className={`push-wrap ${state}`} onPointerDown={(e) => { y0 = e.clientY; }} onPointerUp={(e) => { if (y0 != null && e.clientY - y0 < -24) hide(); y0 = null; }}>
+    <div id="push" className={`push-wrap ${state}`} onPointerDown={(e) => { y0.current = e.clientY; }} onPointerUp={(e) => { if (y0.current != null && e.clientY - y0.current < -24) hide(); y0.current = null; }}>
       <div className="push" role="group" aria-label="Class reminder">
         <span className="push-ic"><img src="/wf/logo.png" alt="" /></span>
         <span className="push-body"><span className="push-top"><b>WayFinder</b><span>now</span></span>
@@ -93,14 +94,26 @@ export function Home() {
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (!demo || S.notified || !S.saved || !S.signed) return; const t = setTimeout(() => { if (window.location.pathname === "/home") send(false); }, 3500); return () => clearTimeout(t); }, [demo, S.notified, S.saved, S.signed, loc.key]); // eslint-disable-line react-hooks/exhaustive-deps
   const suite = useRef<HTMLDivElement>(null); const [card, setCard] = useState(0);
-  useEffect(() => { const su = suite.current; if (!su) return; let t = 0; const on = () => { clearTimeout(t); t = window.setTimeout(() => { const cards = [...su.children] as HTMLElement[]; setCard(cards.reduce((best, c, k) => Math.abs(c.offsetLeft - su.scrollLeft - 12) < Math.abs(cards[best].offsetLeft - su.scrollLeft - 12) ? k : best, 0)); }, 60); }; su.addEventListener("scroll", on); return () => su.removeEventListener("scroll", on); }, []);
+  useEffect(() => { const su = suite.current; if (!su) return; let t = 0; const on = () => { clearTimeout(t); t = window.setTimeout(() => { const cards = [...su.children] as HTMLElement[]; setCard(cards.reduce((best, c, k) => Math.abs(c.offsetLeft - su.scrollLeft - 12) < Math.abs(cards[best].offsetLeft - su.scrollLeft - 12) ? k : best, 0)); }, 60); }; su.addEventListener("scroll", on); return () => { clearTimeout(t); su.removeEventListener("scroll", on); }; }, []);
   const s = sched(S), list = upcoming(S, today), next = list.find((it) => mins(it.m[1]) > now), current = list.find((it) => mins(it.m[1]) <= now && mins(it.m[2]) > now);
   const startsIn = next ? mins(next.m[1]) - now : 0, moved = next && movedNote(S, next.x.code, next.mi);
   const hour = Math.floor(now / 60), greet = hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
   let free = 0, freeAt: number[] | null = null; for (let i = 1; i < list.length; i++) { const g = mins(list[i].m[1]) - mins(list[i - 1].m[2]); if (g > 0) { free += g; if (!freeAt) freeAt = [mins(list[i - 1].m[2]), mins(list[i].m[1])]; } }
   const week = s ? s.reduce((a, x) => a + x.m.length, 0) : 0;
-  const dialFrac = next ? Math.max(0.06, Math.min(1, 1 - startsIn / 60)) : 0, C = 2 * Math.PI * 42;
-  const b = next ? W.places[buildingOf(next.m[3]) || ""] : null, n = unread(S), who = demo ? me(S) : S.profile;
+  // Nothing left today: look ahead to the next day that has classes (the Flutter app does the same).
+  let laterDay = today, later: ReturnType<typeof upcoming> = [];
+  if (week > 0 && !next && !current) {
+    for (let offset = 1; offset <= 7 && !later.length; offset++) { laterDay = ((today - 1 + offset) % 7) + 1; later = upcoming(S, laterDay); }
+  }
+  const featured = next ?? current ?? later[0] ?? null, inProgress = Boolean(current) && featured === current;
+  const futureDay = !next && !current && later.length > 0, tomorrow = (today % 7) + 1, dayDistance = (laterDay - today + 7) % 7;
+  const minutesLeft = current ? mins(current.m[2]) - now : 0, span = current ? Math.max(1, mins(current.m[2]) - mins(current.m[1])) : 1;
+  const dialValue = futureDay ? (dayDistance === 0 ? 7 : dayDistance) : inProgress ? minutesLeft : startsIn;
+  const dialUnit = futureDay ? (dialValue === 1 ? "day to start" : "days to start") : inProgress ? "min left" : "min to start";
+  const dialFrac = futureDay ? (8 - dialValue) / 7 : inProgress ? Math.min(1, Math.max(0, 1 - minutesLeft / span)) : next ? Math.max(0.06, Math.min(1, 1 - startsIn / 60)) : 0;
+  const laterHeading = laterDay === tomorrow ? (later.length === 1 ? "Class tomorrow" : "Classes tomorrow") : `Next ${day(laterDay)}`;
+  const C = 2 * Math.PI * 42;
+  const b = featured ? W.places[buildingOf(featured.m[3]) || ""] : null, n = unread(S), who = demo ? me(S) : S.profile;
   return (
     <section className="view has-tabs home2"><div className="scroll"><div className="home-wrap">
       <div className="hx">
@@ -109,24 +122,24 @@ export function Home() {
             <Link className="avatar" to="/profile?view=1" state={{ fromHome: true }} aria-label={who ? `Your profile, ${pfName(who)}` : "Profile"}>{who ? initials(who) : <I n="user" />}</Link></span></div>
         <p className="eyebrow rise" style={{ ["--d" as string]: 1 }}>{day(today).toUpperCase()} · {fmtMin(now)}</p>
         <h1 className="hx-title rise" style={{ ["--d" as string]: 1 }}>{who ? `${greet}, ${who.first}.` : `${greet}.`}</h1>
-        <p className="hx-sub rise" style={{ ["--d" as string]: 2 }}>{current && next ? <>{current.x.code} is on now in {current.m[3]}. Next: <b>{next.x.code} in {startsIn} minutes</b>.</> : next ? <>{list.length} classes today. The first starts in <b>{startsIn} minutes</b>.</> : "Let’s get your classes in one place."}</p>
+        <p className="hx-sub rise" style={{ ["--d" as string]: 2 }}>{current && next ? <>{current.x.code} is on now in {current.m[3]}. Next: <b>{next.x.code} in {startsIn} minutes</b>.</> : next ? <>{list.length} classes today. The first starts in <b>{startsIn} minutes</b>.</> : current ? <>{current.x.code} is on now until <b>{fmtMin(mins(current.m[2]))}</b>.</> : futureDay && featured ? <>No more classes today. Next: <b>{featured.x.code} {laterDay === tomorrow ? "tomorrow" : day(laterDay)} at {featured.m[1]}</b>.</> : "Let’s get your classes in one place."}</p>
         <Link className="hx-search rise" style={{ ["--d" as string]: 2 }} to="/map?focus=search"><I n="search" /><span>Search buildings, rooms, offices</span></Link>
-        {next ? (
-          <article className="nextcard rise" style={{ ["--d" as string]: 3 }} aria-label="Next class">
-            <div className="nc-head"><span className="tag gold"><Needle size={14} /> NEXT CLASS</span><Link className="nc-link" to="/schedule">My schedule <I n="chev" /></Link></div>
+        {featured ? (
+          <article className="nextcard rise" style={{ ["--d" as string]: 3 }} aria-label={inProgress ? "Class in progress" : "Next class"}>
+            <div className="nc-head"><span className="tag gold"><Needle size={14} /> {inProgress ? "IN CLASS NOW" : "NEXT CLASS"}</span><Link className="nc-link" to="/schedule">My schedule <I n="chev" /></Link></div>
             <div className="nc-main">
-              <div className="dial" role="img" aria-label={`Starts in ${startsIn} minutes`}>
+              <div className="dial" role="img" aria-label={`${dialValue} ${dialUnit}`}>
                 <svg viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="42" fill="none" stroke="#E6EEF9" strokeWidth="9" />
                   <circle className="dial-arc" cx="50" cy="50" r="42" fill="none" stroke="url(#dialg)" strokeWidth="9" strokeLinecap="round" strokeDasharray={C.toFixed(1)} strokeDashoffset={(C * (1 - dialFrac)).toFixed(1)} style={{ ["--c" as string]: C.toFixed(1) }} transform="rotate(-90 50 50)" />
                   <defs><linearGradient id="dialg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#3F8FD2" /><stop offset="1" stopColor="#1B3C8A" /></linearGradient></defs></svg>
-                <span className="dial-num">{startsIn}</span><span className="dial-unit">min to start</span></div>
-              <div className="nc-info"><p className="nc-code">{next.x.code}</p><p className="nc-title">{next.x.title}</p><p className="nc-time">{day(next.m[0])} · {range(next.m[1], next.m[2])}</p></div>
+                <span className="dial-num">{dialValue}</span><span className="dial-unit">{dialUnit}</span></div>
+              <div className="nc-info"><p className="nc-code">{featured.x.code}</p><p className="nc-title">{featured.x.title}</p><p className="nc-time">{futureDay ? `${day(featured.m[0])} · ` : ""}{range(featured.m[1], featured.m[2])}</p></div>
             </div>
             {moved && <p className="moved"><I n="alert" /><span>Moved today from <b>{moved.from}</b> to <b>{moved.to}</b></span></p>}
-            <div className={`nc-room${moved ? " is-moved" : ""}`}><div><p className="label">ROOM</p><p className="room">{next.m[3]}</p></div>
-              <div className="nc-bldg"><p className="label">BUILDING</p><p className="h3">{b ? b.name : "Not recorded"}</p><p className="small">{floorLabel(resolveRoom(b, next.m[3])?.floor ?? null)}</p></div></div>
-            <Link className="btn primary wide" to={`/class/${enc(next.x.code)}/${next.mi}`}><I n="pin" /> Find classroom</Link>
-            {moved && <Link className="btn outline wide" to={`/map/route?from=${W.reminderDemo.from}&to=${buildingOf(next.m[3])}&room=${enc(next.m[3])}`}><I n="route" /> Show the way from CICT</Link>}
+            <div className={`nc-room${moved ? " is-moved" : ""}`}><div><p className="label">ROOM</p><p className="room">{featured.m[3]}</p></div>
+              <div className="nc-bldg"><p className="label">BUILDING</p><p className="h3">{b ? b.name : "Not recorded"}</p><p className="small">{floorLabel(resolveRoom(b, featured.m[3])?.floor ?? null)}</p></div></div>
+            <Link className="btn primary wide" to={`/class/${enc(featured.x.code)}/${featured.mi}`}><I n="pin" /> Find classroom</Link>
+            {moved && next && <Link className="btn outline wide" to={`/map/route?from=${W.reminderDemo.from}&to=${buildingOf(next.m[3])}&room=${enc(next.m[3])}`}><I n="route" /> Show the way from CICT</Link>}
           </article>
         ) : (
           <article className="nextcard rise" style={{ ["--d" as string]: 3 }}>
@@ -138,16 +151,18 @@ export function Home() {
           </article>
         )}
       </div>
-      {next && <>
+      {week > 0 && <>
         <div className="statrow rise" style={{ ["--d" as string]: 4 }}>
           <div className="stat"><p className="stat-num">{list.length}</p><p className="stat-lbl">classes today</p></div>
           <div className="stat"><p className="stat-num">{free >= 60 ? <>{Math.round(free / 60)}<small>h</small></> : <>{free}<small>m</small></>}</p><p className="stat-lbl">{freeAt ? `free ${fmtMin(freeAt[0]).replace(/ (AM|PM)/, "")}–${fmtMin(freeAt[1])}` : "no gaps"}</p></div>
           <div className="stat"><p className="stat-num">{week}</p><p className="stat-lbl">meetings this week</p></div></div>
-        <section className="hsec"><div className="hsec-head"><h2 className="h2">Today</h2><Link className="nc-link" to={`/schedule?view=week&day=${today}`}>Week view <I n="chev" /></Link></div>
-          <ol className="tl2-list">{list.filter((it) => mins(it.m[2]) > now).map((it) => (
-            <li key={`${it.si}-${it.mi}`}><Link className={`tl2${it === next ? " is-next" : ""}`} to={`/class/${enc(it.x.code)}/${it.mi}`}>
+        <section className="hsec"><div className="hsec-head"><h2 className="h2">{futureDay ? laterHeading : "Today"}</h2>
+            {futureDay ? <Link className="nc-link" to={`/schedule?view=week&day=${laterDay}`}>View day in My Schedule <I n="chev" /></Link>
+              : <Link className="nc-link" to={`/schedule?view=week&day=${today}`}>Week view <I n="chev" /></Link>}</div>
+          <ol className="tl2-list">{(futureDay ? later : list.filter((it) => mins(it.m[2]) > now)).map((it) => (
+            <li key={`${it.si}-${it.mi}`}><Link className={`tl2${it === featured ? " is-next" : ""}`} to={`/class/${enc(it.x.code)}/${it.mi}`}>
               <span className="tl2-time">{it.m[1]}</span><span className="tl2-dot" aria-hidden="true" />
-              <span className="tl2-body"><span className="tl2-code">{it.x.code}{it === next && <> <span className="tag gold sm">Next</span></>}</span><span className="small clamp1">{it.x.title}</span></span>
+              <span className="tl2-body"><span className="tl2-code">{it.x.code}{it === featured && <> <span className="tag gold sm">{inProgress ? "Now" : "Next"}</span></>}</span><span className="small clamp1">{it.x.title}</span></span>
               <span className="room-sm">{it.m[3]}</span></Link></li>))}</ol></section>
       </>}
       <section className="hsec"><div className="hsec-head"><h2 className="h2">Get around campus</h2></div>
@@ -160,7 +175,7 @@ export function Home() {
             <div className="sc-body"><p className="sc-title">Ask WayFinder <I n="chev" /></p><p className="small">{demo ? "Ask where and when your classes meet." : "Ask about verified campus places, people and processes."}</p><span className="tag">ASK</span></div></Link>
         </div>
         <div className="suite-dots" role="tablist" aria-label="Get around campus cards">{[0, 1, 2].map((i) => <button key={i} role="tab" aria-selected={i === card} aria-label={`Card ${i + 1} of 3`} onClick={() => { const su = suite.current, c = su && su.children[i] as HTMLElement; if (su && c) su.scrollTo({ left: c.offsetLeft - 12, behavior: "smooth" }); }} />)}</div></section>
-      {s && <div className="banner"><span className="banner-ico"><I n="cal" /></span><div className="grow"><p className="eyebrow">{demo ? "SY 2026–2027 · 1ST SEMESTER" : email ? "MY TIMETABLE" : "LOCAL SCHEDULE"}</p><p className="h3">{s.length} subjects saved</p><p className="small">{email ? "Synced with your account." : "Saved in this browser."}</p></div><Link className="btn sm outline" to={demo ? "/scan" : "/schedule"}>{demo ? "Rescan" : "Open schedule"}</Link></div>}
+      {s && s.length > 0 && <div className="banner"><span className="banner-ico"><I n="cal" /></span><div className="grow"><p className="eyebrow">{demo ? "SY 2026–2027 · 1ST SEMESTER" : email ? "MY TIMETABLE" : "LOCAL SCHEDULE"}</p><p className="h3">{s.length} subjects saved</p><p className="small">{email ? "Synced with your account." : "Saved in this browser."}</p></div><Link className="btn sm outline" to={demo ? "/scan" : "/schedule"}>{demo ? "Rescan" : "Open schedule"}</Link></div>}
     </div></div><Tabs on="Home" /><Toast /></section>
   );
 }
@@ -169,6 +184,7 @@ export function Scan() {
   const { S, set, stageUpload, auth } = useWF(), nav = useNavigate(), [params] = useSearchParams();
   const [fileName, setFileName] = useState("");
   const [error, setError] = useState("");
+  const fileRef = useRef<HTMLInputElement>(null);
   const busy = useRef(false);
   const cancelled = useRef(false);
   useEffect(() => {
@@ -210,18 +226,50 @@ export function Scan() {
 
   return (
     <section className="view"><Bar title="Upload timetable" back="/schedule" backLabel="Schedule" />
-      <div className="scroll" style={{ top: 60 }}><div className="pad stack gap-16" style={{ paddingBottom: 28 }}>
-        <h1 className="h1">Upload your timetable</h1>
-        <p className="body">Choose a WVSU timetable PDF, photo or screenshot. Review the detected meetings before saving them.</p>
+      <div className="scroll" style={{ top: 60 }}><div className="pad stack gap-16 scan-page">
+        <div>
+          <h1 className="sr-only">Upload your timetable</h1>
+          <p className="scan-kicker">TIMETABLE SCAN</p>
+          <p className="scan-intro">Choose your IUIS timetable or Certificate of Registration. Review every meeting before saving.</p>
+        </div>
         {S.saved?.length ? <div className="note info"><I n="info" /><span>{params.get("replace") === "1" ? "Saving replaces your current timetable after confirmation." : "New classes will be added to your current timetable. Duplicates are skipped."}</span></div> : null}
-        <label className="stack gap-8 label">Timetable file
-          <input type="file" accept=".pdf,.jpg,.jpeg,.png,.webp" disabled={Boolean(fileName)} onChange={event => {
-            const file = event.currentTarget.files?.[0];
-            event.currentTarget.value = "";
-            if (file) void read(file);
-          }} />
-        </label>
-        {fileName && <p className="note info" role="status">Reading {fileName}…</p>}
+
+        {fileName ? (
+          <div className="scan-reading card" role="status">
+            <div className="scan-row">
+              <span className="scan-badge scan-badge-sm"><I n="camera" /></span>
+              <div>
+                <p className="scan-title">Reading your schedule…</p>
+                <p className="scan-sub">Scanning {fileName} for classes and rooms</p>
+              </div>
+            </div>
+            <div className="scan-progress"><span /></div>
+          </div>
+        ) : (
+          <div className="scan-card">
+            <div className="scan-row">
+              <span className="scan-badge"><I n="upload" /></span>
+              <div>
+                <p className="scan-title">Upload a photo, screenshot or PDF</p>
+                <p className="scan-sub">PDF, PNG, JPG or WebP · Up to 20 MB</p>
+              </div>
+            </div>
+            <div className="scan-hints">
+              <p className="scan-hints-label">BEST SCAN RESULTS</p>
+              <p className="scan-hint"><I n="check" /><span>Keep the full subject code, day, time and room columns visible</span></p>
+              <p className="scan-hint"><I n="check" /><span>Unlocked PDFs or sharp portal screenshots extract cleanly</span></p>
+            </div>
+            <input ref={fileRef} type="file" className="sr-only" aria-label="Timetable file" accept=".pdf,.jpg,.jpeg,.png,.webp" disabled={Boolean(fileName)} onChange={event => {
+              const file = event.currentTarget.files?.[0];
+              event.currentTarget.value = "";
+              if (file) void read(file);
+            }} />
+            <button type="button" className="btn primary wide scan-choose" onClick={() => fileRef.current?.click()}>
+              <I n="upload" /> Choose file
+            </button>
+          </div>
+        )}
+
         {error && <p className="note warn" role="alert">{error}</p>}
         <Link className="link" to="/manual" style={{ alignSelf: "center" }}>Add classes by hand instead</Link>
       </div></div><Toast /></section>
@@ -253,7 +301,7 @@ export function Review() {
       return;
     }
     set((d) => { const Dd = d.draft!, prev = Dd[si].m[mi].slice() as Meeting;
-      Dd[si].m[mi] = [Number(data.get("day")), start, end, String(data.get("room")).trim()];
+      Dd[si].m[mi] = [Number(data.get("day")), start, end, String(data.get("room")).trim(), ...prev.slice(4)] as Meeting;
       d.lastEdit = { key: `${si}-${mi}`, prev, label: `${Dd[si].code} ${day(prev[0])}` }; });
     setP(p.get("replace") === "1" ? {replace:"1"} : {}, { replace: true });
   };
@@ -312,7 +360,7 @@ export function Manual() {
     e.preventDefault(); const f = new FormData(e.currentTarget), subj = String(f.get("subject") || "").trim(), room = String(f.get("room") || "").trim();
     const start = String(f.get("start") || "").trim().toUpperCase(), end = String(f.get("end") || "").trim().toUpperCase();
     const time = /^(?:[1-9]|1[0-2])(?::[0-5]\d)? [AP]M$/;
-    if (!demo && (!subj || !room || !time.test(start) || !time.test(end) || mins(end) <= mins(start))) {
+    if (!subj || !room || !time.test(start) || !time.test(end) || mins(end) <= mins(start)) {
       setError("Enter a subject and room, and use times like 7:00 AM with the end after the start.");
       return;
     }
@@ -327,7 +375,7 @@ export function Manual() {
       <div className="scroll" style={{ top: 60 }}><form className="pad stack gap-16" style={{ paddingBottom: 28 }} onSubmit={submit}>
         <h1 className="h1">Add a class</h1>
         <label className="stack gap-8 label">Subject<span className="field"><input name="subject" placeholder="e.g. CIT 213 Human Computer Interaction 2" /></span></label>
-        <div className="stack gap-8 label">Day<span className="seg" role="group">{[1, 2, 3, 4, 5, 6].map((k) => <button key={k} type="button" aria-pressed={k === d0} onClick={() => setD(k)}>{day(k).slice(0, 3)}</button>)}</span></div>
+        <div className="stack gap-8 label">Day<span className="seg" role="group" aria-label="Day of the week">{[1, 2, 3, 4, 5, 6, 7].map((k) => <button key={k} type="button" aria-pressed={k === d0} onClick={() => setD(k)}>{day(k).slice(0, 3)}</button>)}</span></div>
         <div className="row" style={{ gap: 10 }}><label className="stack gap-8 label" style={{ flex: 1 }}>Starts<span className="field"><input name="start" placeholder="7:00 AM" /></span></label><label className="stack gap-8 label" style={{ flex: 1 }}>Ends<span className="field"><input name="end" placeholder="10:00 AM" /></span></label></div>
         <label className="stack gap-8 label">Room<span className="field"><input name="room" placeholder="e.g. ICT 306" /></span></label>
         {error && <p className="note warn" role="alert">{error}</p>}
@@ -349,11 +397,11 @@ function DayRail({ items, isToday, S, now }: { items: It[]; isToday: boolean; S:
   const gaps: number[][] = []; for (let i = 1; i < items.length; i++) { const a = mins(items[i - 1].m[2]), b = mins(items[i].m[1]); if (ends.length===1 && b - a >= 30) gaps.push([a, b]); }
   return (
     <div className="rail" style={{ height: Math.round((s1 - s0) * K + 8) }}>
-      {hours.map((h) => <span key={h} className="rail-h" style={{ top: y(h) }}><span>{fmtShort(h)} {h < 720 ? "AM" : "PM"}</span></span>)}
+      {hours.map((h) => <span key={h} className="rail-h" style={{ top: y(h) }}><span>{fmtMin(h)}</span></span>)}
       {gaps.map(([a, b]) => <div key={a} className="rail-free" style={{ top: y(a), height: +((b - a) * K - 6).toFixed(1) }}><span>Free for {b - a >= 60 ? `${Math.floor((b - a) / 60)} h${(b - a) % 60 ? ` ${(b - a) % 60} min` : ""}` : `${b - a} min`}</span></div>)}
       {items.map((it) => { const a = mins(it.m[1]), b = mins(it.m[2]), isNext = it === next, past = isToday && b <= now, onNow = isToday && a <= now && b > now, mv = movedNote(S, it.x.code, it.mi);
         return (
-          <Link key={`${it.si}-${it.mi}`} className={`rail-b${isNext ? " next" : ""}${onNow ? " on-now" : ""}${past ? " past" : ""}${b - a < 100 ? " short" : ""}`} style={{ top: y(a), height: Math.max(28,+((b - a) * K - 6).toFixed(1)), left: `calc(52px + (100% - 52px) * ${lanes.get(it)!/ends.length})`, width: `calc((100% - 52px) / ${ends.length} - 4px)`, right:"auto", overflow:"hidden" }} to={`/class/${enc(it.x.code)}/${it.mi}`}>
+          <Link key={`${it.si}-${it.mi}`} className={`rail-b${isNext ? " next" : ""}${onNow ? " on-now" : ""}${past ? " past" : ""}${b - a < 100 ? " short" : ""}`} style={{ top: y(a), height: Math.max(28,+((b - a) * K - 6).toFixed(1)), left: `calc(100% * ${lanes.get(it)!/ends.length})`, width: `calc(100% / ${ends.length} - 4px)`, right:"auto", overflow:"hidden" }} to={`/class/${enc(it.x.code)}/${it.mi}`}>
             <span className="rb-main"><span className="rb-code">{it.x.code}{isNext ? " · next" : onNow ? " · now" : ""}</span>{mv && <span className="rb-moved">Moved from {mv.from} today</span>}<span className="rb-title">{it.x.title}</span><span className="rb-time">{range(it.m[1], it.m[2])}</span></span>
             <span className="rb-room">{it.m[3]}</span></Link>); })}
       {isToday && now >= s0 && now <= s1 && <div className="rail-now" style={{ top: y(now) }}><span>{fmtMin(now)}</span></div>}
@@ -361,7 +409,7 @@ function DayRail({ items, isToday, S, now }: { items: It[]; isToday: boolean; S:
   );
 }
 export function Schedule() {
-  const { S, set, demo, loading, accountError, reloadTimetable, auth } = useWF(), [p] = useSearchParams(), nav = useNavigate();
+  const { S, set, loading, accountError, reloadTimetable, auth } = useWF(), [p] = useSearchParams(), nav = useNavigate();
   const owner = auth.user?.id;
   useEffect(() => { if (owner) void reloadTimetable(); }, [owner, reloadTimetable]);
   const { today, now } = useScheduleClock();
@@ -379,9 +427,9 @@ export function Schedule() {
   return (
     <section className="view has-tabs sched2"><LockupBar />
       <div className="scroll" style={{ top: 60 }}><div className="pad stack gap-16" style={{ paddingBottom: 28 }}>
-        {demo && p.get("saved") && <div className="note ok" role="status"><I n="check" /><span><b>Schedule saved.</b> {s.length} subjects · {total} weekly meetings.</span></div>}
+        {p.get("saved") && <div className="note ok" role="status"><I n="check" /><span><b>Schedule saved.</b> {s.length} subjects · {total} weekly meetings.</span></div>}
         {loading && <p role="status">Loading your timetable…</p>}
-        {accountError && <p role="alert">{accountError} <button onClick={()=>void reloadTimetable()}>Retry</button></p>}
+        {accountError && <p role="alert">{accountError} <button type="button" className="link" onClick={()=>void reloadTimetable()}>Retry</button></p>}
         {owner && !accountError && <button type="button" className="link" disabled={loading} onClick={() => void reloadTimetable()}>Refresh timetable</button>}
 
         <div className="sc-head"><h1 className="h1">My schedule</h1><div className="seg seg-sm" role="tablist"><button role="tab" aria-selected={view === "today"} onClick={() => nav("/schedule?view=today", { replace: true })}>Today</button><button role="tab" aria-selected={view === "week"} onClick={() => nav(`/schedule?view=week&day=${d}`, { replace: true })}>Week</button></div></div>
@@ -393,7 +441,7 @@ export function Schedule() {
               <span className="wk-n">{ms.length || "–"}</span></button>);
         })}</div>}
         <div className="sc-day"><h2 className="h2">{view === "today" ? `Today · ${day(today)}` : day(d)}</h2><p className="small">{span}</p></div>
-        {demo && total === 0 ? <div className="card dashed stack gap-8" style={{ textAlign: "center" }}><p className="h3">Your schedule is empty</p><p className="small">Upload your timetable to add your classes.</p></div>
+        {total === 0 ? <div className="card dashed stack gap-8" style={{ textAlign: "center" }}><p className="h3">Your schedule is empty</p><p className="small">Upload your timetable to add your classes.</p></div>
           : items.length ? <DayRail items={items} isToday={isToday} S={S} now={now} />
           : <div className="card dashed" style={{ textAlign: "center" }}><p className="h3">No classes on {day(showDay)}</p><p className="small" style={{ marginTop: 4 }}>Pick another day above to see its classes.</p></div>}
         <Link className="btn primary wide" to="/scan">{total ? 'Upload additional classes' : 'Upload timetable'}</Link>
@@ -408,6 +456,7 @@ export function Schedule() {
 export function Klass() {
   const { S, demo } = useWF(), { code = "", mi: miS = "0" } = useParams(), [p] = useSearchParams(), nav = useNavigate(), loc = useLocation();
   const [edit, setEdit] = useState<{ subject: Subject; index: number; kind: "details" | "professor" } | null>(null);
+  const [meetingDialog, setMeetingDialog] = useState<"time" | "delete" | null>(null);
   const mi = +miS;
   const editing = edit?.subject.code === code && edit.index === mi ? edit : null;
   const s = editing?.subject ?? S.saved?.find(x => x.code === code);
@@ -435,13 +484,21 @@ export function Klass() {
           <button className="item" type="button" aria-label={m[4] ? `Edit professor, ${m[4]}` : "Add a professor"} onClick={() => setEdit({ subject: s, index: mi, kind: "professor" })}>
             <I n="user" /><span className="grow"><span className="h3">{m[4] || "Add a professor"}</span><span className="small">Professor for this subject</span></span><I n="edit" cls="ico chev" />
           </button>
+          <button className="item" type="button" aria-label="Change day or time of this meeting" onClick={() => setMeetingDialog("time")}>
+            <I n="clock" /><span className="grow"><span className="h3">Change day or time</span><span className="small">Only this meeting</span></span><I n="chev" cls="ico chev" />
+          </button>
+          <button className="item" type="button" aria-label={`Delete ${s.code}`} onClick={() => setMeetingDialog("delete")} style={{ color: "#B3261E" }}>
+            <I n="alert" /><span className="grow"><span className="h3">Delete class</span><span className="small">{s.m.length > 1 ? "Remove this meeting or the whole subject" : "Remove from your schedule"}</span></span>
+          </button>
         </div>
         {movedNote(S, s.code, mi) && <p className="moved"><I n="alert" /><span>Today only: moved from <b>{S.moved!.from}</b> to <b>{S.moved!.to}</b>.</span></p>}
         <p className="body">{b ? b.name : "Building not recorded"} · {day(m[0])}s</p>
         <Link className="btn primary wide" to={bid ? `/map/place/${bid}?room=${enc(m[3])}&from=class` : `/map?q=${enc(m[3])}`}><I n="pin" /> Find classroom</Link>
-        <Link className="btn outline wide" to="/ask" state={demo ? undefined : { back: loc.pathname + loc.search }}>{demo ? "Ask about this class" : "Ask about campus"}</Link>
+        <Link className="btn outline wide" to="/ask" state={{ back: loc.pathname + loc.search }}>{demo ? "Ask about this class" : "Ask about campus"}</Link>
       </div></div><Tabs on="Schedule" />
       {editing && <ClassEditor key={`${code}/${mi}/${editing.kind}`} {...editing} close={() => setEdit(null)} />}
+      {meetingDialog === "time" && <MeetingTimeDialog key={`time/${code}/${mi}`} subject={s} index={mi} close={() => setMeetingDialog(null)} />}
+      {meetingDialog === "delete" && <DeleteClassDialog key={`delete/${code}/${mi}`} subject={s} index={mi} close={() => setMeetingDialog(null)} />}
     </section>
   );
 }
@@ -450,10 +507,15 @@ export function Klass() {
 export function Notifications() {
   const { S, set, demo } = useWF();
   useEffect(() => {
+    const mountedAt = Date.now();
     set((d) => {
       if (demo && !d.notes.length) { const n = reminderNote(d); if (n) { addNote(d, { id: "saved", kind: "info", at: "6:30 AM", title: "Schedule saved", body: "7 subjects", read: true }); addNote(d, n); d.now = W.reminderDemo.at; } }
     });
-    return () => set((d) => { d.notes = d.notes.map((n) => ({ ...n, read: true })); });
+    return () => {
+      if (Date.now() - mountedAt > 50) {
+        set((d) => { d.notes = d.notes.map((n) => ({ ...n, read: true })); });
+      }
+    };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const list = S.notes;
   return (
@@ -488,7 +550,9 @@ export function ReminderSwitch() {
       <button type="button" className={`switch${simulated ? " on" : ""}`} role="switch" aria-checked={simulated} aria-label="Class reminders" onClick={() => setSimulated(!simulated)}><span /></button>
     </div></div>
   );
+  const revoked = Boolean(S.notificationsEnabled && typeof Notification !== "undefined" && Notification.permission !== "granted");
   return <div className="card nt-settings"><p className="h3">Class reminders</p><p className="small">15 minutes before class while this browser tab is open. For background phone reminders, use Flutter.</p>
+    {revoked && <p className="note warn" role="status">Notifications are currently blocked in your browser settings. Re-allow them or turn reminders off.</p>}
     <button type="button" className="btn outline wide" onClick={async()=>{
       if(S.notificationsEnabled){set(d=>{d.notificationsEnabled=false;});return;}
       if(typeof Notification==='undefined'){setError('This browser does not support notifications.');return;}
