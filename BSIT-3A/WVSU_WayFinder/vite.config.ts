@@ -1,10 +1,11 @@
 /// <reference types="vitest/config" />
 import { defineConfig, loadEnv } from "vite";
+import { createAdminHandler } from "./server/adminProxy.mjs";
 import react from "@vitejs/plugin-react";
 import { resolveAppMode } from "./src/config/mode.ts";
 
 export default defineConfig(({ command, mode }) => ({
-  plugins: [react()],
+  plugins: [react(), { name: "wayfinder-admin-server", configureServer(server) { const handler = createAdminHandler({...loadEnv(mode,process.cwd(),""),NODE_ENV:"development"}); server.middlewares.use((req,res,next)=>{if(req.url?.startsWith("/api/admin/"))void handler(req,res);else next();}); } }],
   // Remove backend settings from the Demo bundle even if .env.local has Live values.
   define: (command === "build" || mode !== "test") && resolveAppMode(loadEnv(mode, process.cwd()).VITE_DEMO_MODE) === "demo" ? {
     "import.meta.env.VITE_SUPABASE_URL": '""',

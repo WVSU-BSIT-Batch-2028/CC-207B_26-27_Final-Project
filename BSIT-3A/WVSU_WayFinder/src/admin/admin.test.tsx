@@ -4,7 +4,6 @@ import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const user = { id: "00000000-0000-0000-0000-00000000000a", email: "operator@example.test" };
-const accessToken = "test-auth-token";
 const expiresAt = () => Math.floor(Date.now() / 1000) + 3600;
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 
@@ -13,7 +12,8 @@ afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); vi.resetModules(); 
 async function renderApp(path: string, fetchMock: typeof fetch) {
   vi.stubEnv("VITE_SUPABASE_URL", "https://wayfinder.example.test");
   vi.stubEnv("VITE_SUPABASE_ANON_KEY", "public-test-key");
-  vi.stubGlobal("fetch", fetchMock);
+  let restored=false;
+  vi.stubGlobal("fetch", (input:RequestInfo|URL,init?:RequestInit)=>{if(String(input)==="/api/admin/session"&&!restored){restored=true;return Promise.resolve(json({message:"Sign in"},401));}return fetchMock(input,init);});
   const { default: App } = await import("../App");
   render(<MemoryRouter initialEntries={[path]}><App /></MemoryRouter>);
 }
@@ -30,13 +30,14 @@ describe("administrator routes in the redesigned app", () => {
   it("opens Processes from the admin menu and shows stored drafts and published guides", async () => {
     let installed = false;
     await renderApp("/admin", vi.fn(async (input, init) => {
-      const { pathname } = new URL(String(input));
-      if (pathname === "/auth/v1/token") return json({ access_token: accessToken, refresh_token: "refresh", expires_at: expiresAt(), user });
-      expect(new Headers(init?.headers).get("Authorization")).toBe(`Bearer ${accessToken}`);
-      if (pathname === "/rest/v1/rpc/is_wayfinder_admin") return json(true);
-      if (pathname === "/rest/v1/wayfinder_admin_faculty") return json([]);
-      if (pathname === "/rest/v1/wayfinder_admin_places") return json([{ id: "reg-office", name: "Registrar's Office", kind: "office", status: "verified" }]);
-      if (pathname === "/rest/v1/rpc/wayfinder_admin_list_processes") {
+      const { pathname } = new URL(String(input), "http://localhost");
+      if (pathname === "/api/admin/login") return json({ expires_at: expiresAt(), user });
+      expect(new Headers(init?.headers).get("Authorization")).toBeNull();
+      if (pathname === "/api/admin/session") return json({user:user,expires_at:expiresAt()});
+      if (pathname === "/api/admin/rest/rpc/wayfinder_admin_map_list") return json([]);
+      if (pathname === "/api/admin/rest/wayfinder_admin_faculty") return json([]);
+      if (pathname === "/api/admin/rest/wayfinder_admin_places") return json([{ id: "reg-office", name: "Registrar's Office", kind: "office", status: "verified" }]);
+      if (pathname === "/api/admin/rest/rpc/wayfinder_admin_list_processes") {
         expect(init?.method).toBe("POST");
         expect(JSON.parse(String(init?.body))).toEqual({ p_limit: 500, p_after_id: null });
         if (!installed) return json({ code: "PGRST202", message: "Could not find the function in the schema cache" }, 404);
@@ -76,21 +77,10 @@ describe("administrator routes in the redesigned app", () => {
     expect(screen.getByText("Enrollment draft")).toBeVisible();
   });
 
-  it("requires active membership even after valid password authentication", async () => {
-    const requests: string[] = [];
-    await renderApp("/admin/faculty", vi.fn(async (input) => {
-      const { pathname } = new URL(String(input));
-      requests.push(pathname);
-      if (pathname === "/auth/v1/token") return json({ access_token: accessToken, refresh_token: "refresh", expires_at: expiresAt(), user });
-      if (pathname === "/rest/v1/rpc/is_wayfinder_admin") return json(false);
-      if (pathname === "/auth/v1/logout") return new Response(null, { status: 204 });
-      throw new Error(`Unexpected request to ${pathname}`);
-    }));
-    await signIn();
-    expect(await screen.findByRole("alert")).toHaveTextContent(/not registered as a WayFinder administrator/);
-    expect(screen.queryByRole("heading", { name: "Faculty" })).toBeNull();
+  it("shows server access denial without storing credentials", async()=>{
+    await renderApp("/admin/faculty",vi.fn(async()=>json({message:"Administrator access is not active."},403)));
+    await signIn();expect(await screen.findByRole("alert")).toHaveTextContent(/not active/);
     expect(localStorage.getItem("wvsu-wayfinder-admin-session-v1")).toBeNull();
-    expect(requests).toEqual(["/auth/v1/token", "/rest/v1/rpc/is_wayfinder_admin", "/auth/v1/logout"]);
   });
 
   it("publishes faculty to the canonical table and exits when access is revoked", async () => {
@@ -101,16 +91,16 @@ describe("administrator routes in the redesigned app", () => {
     const college = { id: "test-college", kind: "college", name: "Test College", status: "verified" };
     const office = { id: "test-office", kind: "office", name: "Test Office", status: "verified" };
     await renderApp("/admin/faculty", vi.fn(async (input, init) => {
-      const { pathname } = new URL(String(input));
-      if (pathname === "/auth/v1/token") return json({ access_token: accessToken, refresh_token: "refresh", expires_at: expiresAt(), user });
-      if (pathname.startsWith("/rest/")) expect(new Headers(init?.headers).get("Authorization")).toBe(`Bearer ${accessToken}`);
-      if (pathname === "/rest/v1/rpc/is_wayfinder_admin") return json(allowed);
-      if (pathname === "/rest/v1/wayfinder_admin_places") return json([college, office]);
-      if (pathname === "/rest/v1/wayfinder_admin_faculty") {
+      const { pathname } = new URL(String(input), "http://localhost");
+      if (pathname === "/api/admin/login") return json({ expires_at: expiresAt(), user });
+      if (pathname.startsWith("/rest/")) expect(new Headers(init?.headers).get("Authorization")).toBeNull();
+      if (pathname === "/api/admin/session") return allowed?json({user,expires_at:expiresAt()}):json({message:"Administrator access revoked"},403);
+      if (pathname === "/api/admin/rest/wayfinder_admin_places") return json([college, office]);
+      if (pathname === "/api/admin/rest/wayfinder_admin_faculty") {
         reads++;
         return json(record ? [record] : []);
       }
-      if (pathname === "/rest/v1/rpc/save_wayfinder_faculty" && init?.method === "POST") {
+      if (pathname === "/api/admin/rest/rpc/save_wayfinder_faculty" && init?.method === "POST") {
         const body = JSON.parse(String(init.body));
         expect(body).toEqual({ p_id: record ? facultyId : null, p_full_name: "Test Faculty", p_position_title: "Instructor",
           p_college_id: college.id, p_office_id: office.id, p_official_email: null, p_office_hours: null,
@@ -121,7 +111,7 @@ describe("administrator routes in the redesigned app", () => {
           verified_at: body.p_status === "verified" ? new Date().toISOString() : null };
         return json(record.id);
       }
-      if (pathname === "/auth/v1/logout") return new Response(null, { status: 204 });
+      if (pathname === "/api/admin/logout") return new Response(null, { status: 204 });
       throw new Error(`Unexpected request to ${pathname}`);
     }));
     await signIn();
@@ -136,7 +126,7 @@ describe("administrator routes in the redesigned app", () => {
     await userEvent.type(form.getByRole("textbox", { name: /Information source/ }), "School directory");
     await userEvent.click(form.getByRole("button", { name: "Published" }));
     await userEvent.click(form.getByRole("button", { name: /Add faculty|Save faculty/i }));
-    expect(await screen.findByRole("cell", { name: /Test Faculty/ })).toBeInTheDocument();
+    expect(await screen.findByRole("cell", { name: /^Test Faculty$/ })).toBeInTheDocument();
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 
     await userEvent.click(screen.getByRole("button", { name: "Edit" }));
@@ -168,12 +158,12 @@ describe("administrator routes in the redesigned app", () => {
     const deletePayloads: unknown[] = [];
 
     await renderApp("/admin/faculty", vi.fn(async (input, init) => {
-      const { pathname } = new URL(String(input));
-      if (pathname === "/auth/v1/token") return json({ access_token: accessToken, refresh_token: "refresh", expires_at: expiresAt(), user });
-      if (pathname === "/rest/v1/rpc/is_wayfinder_admin") return json(true);
-      if (pathname === "/rest/v1/wayfinder_admin_places") return json([]);
-      if (pathname === "/rest/v1/wayfinder_admin_faculty") return json(record ? [record] : []);
-      if (pathname === "/rest/v1/rpc/delete_wayfinder_faculty" && init?.method === "POST") {
+      const { pathname } = new URL(String(input), "http://localhost");
+      if (pathname === "/api/admin/login") return json({ expires_at: expiresAt(), user });
+      if (pathname === "/api/admin/session") return json({user:user,expires_at:expiresAt()});
+      if (pathname === "/api/admin/rest/wayfinder_admin_places") return json([]);
+      if (pathname === "/api/admin/rest/wayfinder_admin_faculty") return json(record ? [record] : []);
+      if (pathname === "/api/admin/rest/rpc/delete_wayfinder_faculty" && init?.method === "POST") {
         const body = JSON.parse(String(init.body));
         deletePayloads.push(body);
         if (failDelete) {
@@ -182,12 +172,12 @@ describe("administrator routes in the redesigned app", () => {
         record = undefined;
         return json(body.p_id);
       }
-      if (pathname === "/auth/v1/logout") return new Response(null, { status: 204 });
+      if (pathname === "/api/admin/logout") return new Response(null, { status: 204 });
       throw new Error(`Unexpected request to ${pathname}`);
     }));
     await signIn();
 
-    expect(await screen.findByRole("cell", { name: /Dr\. Maria Santos/ })).toBeInTheDocument();
+    expect(await screen.findByRole("cell", { name: /^Dr\. Maria Santos$/ })).toBeInTheDocument();
 
     // Opening and cancelling leaves the record intact.
     await userEvent.click(screen.getByRole("button", { name: "Delete Dr. Maria Santos" }));
@@ -216,12 +206,13 @@ describe("administrator routes in the redesigned app", () => {
     const updatedTimestamp = "2026-11-30T10:20:32.421785+00:00";
     let saved: Record<string, unknown> | undefined;
     const requests = vi.fn<typeof fetch>(async (input, init) => {
-      const { pathname, searchParams } = new URL(String(input));
-      if (pathname === "/auth/v1/token") return json({ access_token: accessToken, refresh_token: "refresh", expires_at: expiresAt(), user });
-      expect(new Headers(init?.headers).get("Authorization")).toBe(`Bearer ${accessToken}`);
-      if (pathname === "/rest/v1/rpc/is_wayfinder_admin") return json(true);
-      if (pathname === "/rest/v1/wayfinder_admin_faculty") return json([]);
-      if (pathname === "/rest/v1/wayfinder_admin_places") {
+      const { pathname, searchParams } = new URL(String(input), "http://localhost");
+      if (pathname === "/api/admin/login") return json({ expires_at: expiresAt(), user });
+      expect(new Headers(init?.headers).get("Authorization")).toBeNull();
+      if (pathname === "/api/admin/session") return json({user:user,expires_at:expiresAt()});
+      if (pathname === "/api/admin/rest/rpc/wayfinder_admin_map_list") return json([]);
+      if (pathname === "/api/admin/rest/wayfinder_admin_faculty") return json([]);
+      if (pathname === "/api/admin/rest/wayfinder_admin_places") {
         expect(searchParams.get("select")).toContain("updated_at");
         expect(searchParams.get("select")).not.toContain("*");
         expect(searchParams.get("order")).toBe("name.asc,id.asc");
@@ -229,7 +220,7 @@ describe("administrator routes in the redesigned app", () => {
         expect(searchParams.get("offset")).toBe("0");
         return json(saved ? [saved] : []);
       }
-      if (pathname === "/rest/v1/rpc/save_wayfinder_place") {
+      if (pathname === "/api/admin/rest/rpc/save_wayfinder_place") {
         expect(init?.method).toBe("POST");
         const body = JSON.parse(String(init?.body));
         expect(body.p_id).toMatch(/^wf-building-/);
@@ -257,7 +248,7 @@ describe("administrator routes in the redesigned app", () => {
     await userEvent.type(create.getByRole("textbox", { name: /Source \/ reference/ }), "Campus inventory");
     await userEvent.click(create.getByRole("button", { name: "Published" }));
     await userEvent.click(create.getByRole("button", { name: "Save" }));
-    expect(await screen.findByRole("cell", { name: /Synthetic Hall/ })).toBeInTheDocument();
+    expect(await screen.findByRole("cell", { name: /^Synthetic Hall/ })).toBeInTheDocument();
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     await userEvent.click(screen.getByRole("button", { name: "Edit" }));
     const edit = within(screen.getByRole("dialog"));
@@ -266,18 +257,19 @@ describe("administrator routes in the redesigned app", () => {
     await userEvent.click(edit.getByRole("button", { name: "Save" }));
     expect(await screen.findByRole("cell", { name: "Archived" })).toBeInTheDocument();
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    expect(requests.mock.calls.some(([input]) => new URL(String(input)).pathname === "/rest/v1/places")).toBe(false);
+    expect(requests.mock.calls.some(([input]) => new URL(String(input), "http://localhost").pathname === "/rest/v1/places")).toBe(false);
   });
 
   it("explains a missing guarded place view and an unavailable save without bypassing either", async () => {
     let failure = { code: "PGRST202", message: "RPC missing", status: 404 };
     const requests = vi.fn<typeof fetch>(async (input) => {
-      const { pathname } = new URL(String(input));
-      if (pathname === "/auth/v1/token") return json({ access_token: accessToken, refresh_token: "refresh", expires_at: expiresAt(), user });
-      if (pathname === "/rest/v1/rpc/is_wayfinder_admin") return json(true);
-      if (pathname === "/rest/v1/wayfinder_admin_places") return json({ code: "PGRST205", message: "View missing" }, 404);
-      if (pathname === "/rest/v1/wayfinder_admin_faculty") return json([]);
-      if (pathname === "/rest/v1/rpc/save_wayfinder_place") return json(failure, failure.status);
+      const { pathname } = new URL(String(input), "http://localhost");
+      if (pathname === "/api/admin/login") return json({ expires_at: expiresAt(), user });
+      if (pathname === "/api/admin/session") return json({user:user,expires_at:expiresAt()});
+      if (pathname === "/api/admin/rest/wayfinder_admin_places") return json({ code: "PGRST205", message: "View missing" }, 404);
+      if (pathname === "/api/admin/rest/rpc/wayfinder_admin_map_list") return json([]);
+      if (pathname === "/api/admin/rest/wayfinder_admin_faculty") return json([]);
+      if (pathname === "/api/admin/rest/rpc/save_wayfinder_place") return json(failure, failure.status);
       throw new Error(`Unexpected request to ${pathname}`);
     });
     await renderApp("/admin/directory", requests);
@@ -292,16 +284,16 @@ describe("administrator routes in the redesigned app", () => {
     await userEvent.click(form.getByRole("button", { name: "Save" }));
     expect(await form.findByRole("alert")).toHaveTextContent(/reopen the editor/);
     expect(form.getByRole("textbox", { name: /^Name/ })).toHaveValue("Unsaved location");
-    const saves = requests.mock.calls.filter(([input]) => new URL(String(input)).pathname === "/rest/v1/rpc/save_wayfinder_place");
+    const saves = requests.mock.calls.filter(([input]) => new URL(String(input), "http://localhost").pathname === "/api/admin/rest/rpc/save_wayfinder_place");
     expect(saves).toHaveLength(2);
     expect(saves[0][1]?.body).toEqual(saves[1][1]?.body);
-    expect(requests.mock.calls.some(([input]) => new URL(String(input)).pathname === "/rest/v1/places")).toBe(false);
+    expect(requests.mock.calls.some(([input]) => new URL(String(input), "http://localhost").pathname === "/rest/v1/places")).toBe(false);
   });
 
   it("shows a published profile and opens its verified room in the redesigned map", async () => {
     const id = "00000000-0000-0000-0000-000000000123";
     await renderApp("/directory?tab=faculty&q=Sample", vi.fn(async (input) => {
-      const { pathname, searchParams } = new URL(String(input));
+      const { pathname, searchParams } = new URL(String(input), "http://localhost");
       expect(searchParams.get("status")).toBe("eq.verified");
       if (pathname === "/rest/v1/places") {
         return json(searchParams.get("id")?.includes("bldg-quezon-hall")
@@ -337,12 +329,13 @@ describe("administrator routes in the redesigned app", () => {
     };
 
     await renderApp("/admin/campus-map", vi.fn(async (input, init) => {
-      const { pathname } = new URL(String(input));
-      if (pathname === "/auth/v1/token") return json({ access_token: accessToken, refresh_token: "refresh", expires_at: expiresAt(), user });
-      if (pathname === "/rest/v1/rpc/is_wayfinder_admin") return json(true);
-      if (pathname === "/rest/v1/wayfinder_admin_faculty") return json([]);
-      if (pathname === "/rest/v1/wayfinder_admin_places") return json([building]);
-      if (pathname === "/rest/v1/rpc/save_wayfinder_place" && init?.method === "POST") {
+      const { pathname } = new URL(String(input), "http://localhost");
+      if (pathname === "/api/admin/login") return json({ expires_at: expiresAt(), user });
+      if (pathname === "/api/admin/session") return json({user:user,expires_at:expiresAt()});
+      if (pathname === "/api/admin/rest/rpc/wayfinder_admin_map_list") return json([]);
+      if (pathname === "/api/admin/rest/wayfinder_admin_faculty") return json([]);
+      if (pathname === "/api/admin/rest/wayfinder_admin_places") return json([building]);
+      if (pathname === "/api/admin/rest/rpc/save_wayfinder_place" && init?.method === "POST") {
         const body = JSON.parse(String(init.body));
         expect(body).toEqual({
           p_id: "wf-building-quezon",
@@ -384,7 +377,7 @@ describe("administrator routes in the redesigned app", () => {
 
   it("shows live Supabase building card photos on the student map card", async () => {
     await renderApp("/map/place/nursing", vi.fn(async (input) => {
-      const { pathname } = new URL(String(input));
+      const { pathname } = new URL(String(input), "http://localhost");
       if (pathname === "/rest/v1/places") {
         return json([{ id: "bldg-college-of-nursing", photo_url: "https://cdn.example.test/nursing-live.jpg" }]);
       }

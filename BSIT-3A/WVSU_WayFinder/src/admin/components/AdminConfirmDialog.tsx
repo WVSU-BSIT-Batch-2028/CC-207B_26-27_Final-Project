@@ -1,4 +1,4 @@
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import AdminIcon from "./AdminIcon";
 
 interface AdminConfirmDialogProps {
@@ -26,8 +26,11 @@ export default function AdminConfirmDialog({
   onConfirm,
   children,
 }: AdminConfirmDialogProps) {
+  const dialog=useRef<HTMLElement>(null);
+  useEffect(()=>{const prior=document.activeElement as HTMLElement|null;dialog.current?.querySelector<HTMLButtonElement>("button")?.focus();return()=>prior?.focus();},[]);
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
+      if(event.key==="Tab") { const items=Array.from(dialog.current?.querySelectorAll<HTMLElement>('button:not([disabled]),input:not([disabled]),select:not([disabled]),a[href]')||[]);const first=items[0],last=items.at(-1);if(!first){event.preventDefault();dialog.current?.focus();}else if(event.shiftKey&&document.activeElement===first){event.preventDefault();last?.focus();}else if(!event.shiftKey&&document.activeElement===last){event.preventDefault();first.focus();} }
       if (event.key === "Escape" && !busy) {
         onCancel();
       }
@@ -39,6 +42,8 @@ export default function AdminConfirmDialog({
   return (
     <div className="admin-modal-backdrop" role="presentation" onClick={busy ? undefined : onCancel}>
       <section
+        ref={dialog}
+        tabIndex={-1}
         className="admin-modal"
         role="dialog"
         aria-modal="true"

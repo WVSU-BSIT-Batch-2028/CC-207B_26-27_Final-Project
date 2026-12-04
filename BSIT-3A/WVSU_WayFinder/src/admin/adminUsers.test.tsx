@@ -4,7 +4,6 @@ import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const operator = { id: "00000000-0000-0000-0000-00000000000a", email: "operator@example.test" };
-const accessToken = "test-auth-token";
 const expiresAt = () => Math.floor(Date.now() / 1000) + 3600;
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 
@@ -13,7 +12,8 @@ afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); vi.resetModules(); 
 async function renderApp(path: string, fetchMock: typeof fetch) {
   vi.stubEnv("VITE_SUPABASE_URL", "https://wayfinder.example.test");
   vi.stubEnv("VITE_SUPABASE_ANON_KEY", "public-test-key");
-  vi.stubGlobal("fetch", fetchMock);
+  let restored=false;
+  vi.stubGlobal("fetch", (input:RequestInfo|URL,init?:RequestInit)=>{if(String(input)==="/api/admin/session"&&!restored){restored=true;return Promise.resolve(json({message:"Sign in"},401));}return fetchMock(input,init);});
   const { default: App } = await import("../App");
   render(<MemoryRouter initialEntries={[path]}><App /></MemoryRouter>);
 }
@@ -38,21 +38,22 @@ function baseMock(
   deleteResponse?: (body: unknown) => Response,
 ) {
   return vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-    const { pathname } = new URL(String(input));
-    if (pathname === "/auth/v1/token") return json({ access_token: accessToken, refresh_token: "refresh", expires_at: expiresAt(), user: operator });
-    if (pathname === "/rest/v1/rpc/is_wayfinder_admin") return json(true);
-    if (pathname === "/rest/v1/wayfinder_admin_places") return json([]);
-    if (pathname === "/rest/v1/wayfinder_admin_faculty") return json([]);
-    if (pathname === "/rest/v1/rpc/wayfinder_admin_list_users" && init?.method === "POST") {
+    const { pathname } = new URL(String(input), "http://localhost");
+    if (pathname === "/api/admin/login") return json({ expires_at: expiresAt(), user: operator });
+    if (pathname === "/api/admin/session") return json({user:operator,expires_at:expiresAt()});
+    if (pathname === "/api/admin/rest/wayfinder_admin_places") return json([]);
+    if (pathname === "/api/admin/rest/wayfinder_admin_faculty") return json([]);
+    if (pathname === "/api/admin/rest/rpc/wayfinder_admin_list_users" && init?.method === "POST") {
       rpcCalls.push(JSON.parse(String(init.body)));
       return usersResponse();
     }
-    if (pathname === "/rest/v1/rpc/wayfinder_admin_delete_user" && init?.method === "POST") {
+    if (pathname === "/api/admin/rest/rpc/wayfinder_admin_delete_user" && init?.method === "POST") {
       const payload = JSON.parse(String(init.body));
       rpcCalls.push({ delete: payload });
       return deleteResponse ? deleteResponse(payload) : json(payload.p_user_id);
     }
-    if (pathname === "/auth/v1/logout") return new Response(null, { status: 204 });
+    if (pathname === "/api/admin/rest/rpc/wayfinder_admin_set_role") { const body=JSON.parse(String(init?.body));rpcCalls.push({role:body});return json(body.p_user_id); }
+    if (pathname === "/api/admin/logout") return new Response(null, { status: 204 });
     throw new Error(`Unexpected request to ${pathname}`);
   });
 }
@@ -138,4 +139,11 @@ describe("administrator user directory page", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(/migration 0015 applied/);
     expect(screen.queryByRole("table")).toBeNull();
   });
+});
+
+it("filters role and confirmation and confirms promotion",async()=>{
+ const calls:unknown[]=[];await renderApp("/admin/users",baseMock(()=>json(accounts),calls));await signIn();
+ await screen.findByText("student@wvsu.test");await userEvent.selectOptions(screen.getByLabelText("Role"),"admin");expect(screen.queryByText("student@wvsu.test")).toBeNull();
+ await userEvent.selectOptions(screen.getByLabelText("Role"),"all");await userEvent.selectOptions(screen.getByLabelText("Email confirmation"),"unconfirmed");expect(within(screen.getByRole("table")).queryByText(operator.email)).toBeNull();
+ await userEvent.click(screen.getByRole("button",{name:"Make admin"}));const dialog=screen.getByRole("dialog",{name:"Grant administrator access?"});expect(calls.some((c:any)=>c.role)).toBe(false);await userEvent.click(within(dialog).getByRole("button",{name:"Confirm role change"}));expect(calls).toContainEqual({role:{p_user_id:accounts[1].id,p_active:true}});
 });

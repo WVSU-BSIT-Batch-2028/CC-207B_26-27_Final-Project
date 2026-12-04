@@ -93,8 +93,6 @@ export interface AdminAuthUser {
 }
 
 export interface AdminSession {
-  access_token: string;
-  refresh_token: string;
   expires_at: number;
   token_type?: string;
   user: AdminAuthUser;

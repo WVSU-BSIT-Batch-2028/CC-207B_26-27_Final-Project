@@ -59,7 +59,7 @@ export default function OverviewPage() {
               {needsReview.slice(0, 6).map((place) => (
                 <div className="admin-review-row" key={place.id}>
                   <span className="admin-record-icon"><AdminIcon name={place.kind === "building" ? "building" : place.kind === "room" ? "rooms" : "office"} /></span>
-                  <div><strong>{place.name}</strong><small>{place.kind}</small></div>
+                  <div><button type="button" className="admin-record-review" onClick={()=>setReviewing(place)}>{place.name}</button><small>{place.kind}</small></div>
                   <StatusBadge status={place.status} />
                   <button type="button" className="admin-button admin-button-outline" aria-label={`Review ${place.name}`} onClick={() => setReviewing(place)}>Review</button>
                 </div>

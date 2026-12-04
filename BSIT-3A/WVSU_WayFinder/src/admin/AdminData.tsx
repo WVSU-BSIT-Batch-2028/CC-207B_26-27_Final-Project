@@ -4,6 +4,7 @@ import {
   AdminAccessError,
   authorizeWayfinderAdmin,
   deleteAdminFaculty,
+  deleteAdminPlace, setAdminRole, fetchMapRecords, saveMapRecord,
   deleteAdminUser,
   fetchAdminFaculty,
   fetchAdminAudit,
@@ -49,6 +50,10 @@ export type {
 } from "./types";
 
 interface AdminDataValue {
+  deletePlace: (place: AdminPlace) => Promise<void>;
+  setUserRole: (id:string,active:boolean) => Promise<void>;
+  loadMapRecords:(table:string)=>Promise<Record<string,any>[]>;
+  saveMapRecord:(table:string,key:string,before:Record<string,any>|null,values:Record<string,any>,remove?:boolean)=>Promise<void>;
   loadAudit: (filter: AuditFilter) => Promise<AuditEntry[]>;
   places: AdminPlace[];
   faculties: AdminFaculty[];
@@ -236,7 +241,7 @@ export function AdminDataProvider({ children }: PropsWithChildren) {
     setActivities([]);
     setError("");
     setAuthState("signed-out");
-    await signOutWayfinderAdmin(current);
+    try { await signOutWayfinderAdmin(current); } catch (error) { setError(errorMessage(error)); }
   }
 
   async function refreshPlaces() {
@@ -345,6 +350,10 @@ export function AdminDataProvider({ children }: PropsWithChildren) {
   }
 
   const value: AdminDataValue = {
+    deletePlace:async place=>{await deleteAdminPlace(await getUsableSession(),place);setPlaces(old=>old.filter(p=>p.id!==place.id));},
+    setUserRole:async(id,active)=>{await setAdminRole(await getUsableSession(),id,active);},
+    loadMapRecords:async table=>fetchMapRecords(await getUsableSession(),table),
+    saveMapRecord:async(table,key,before,values,remove)=>saveMapRecord(await getUsableSession(),table,key,before,values,remove),
     loadAudit: async filter => fetchAdminAudit(await getUsableSession(), filter),
     places,
     faculties,
