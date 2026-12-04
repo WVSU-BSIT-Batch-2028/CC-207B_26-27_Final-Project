@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 
 export type AdminIconName =
   | "overview" | "directory" | "building" | "rooms" | "office"
-  | "college" | "faculty" | "processes" | "map" | "settings" | "search"
+  | "college" | "faculty" | "officials" | "processes" | "map" | "settings" | "search"
   | "plus" | "edit" | "close" | "download" | "check"
   | "alert" | "clock" | "chevron" | "external" | "route" | "refresh";
 
@@ -14,6 +14,7 @@ const shapes: Record<AdminIconName, ReactNode> = {
   office: <><rect x="3" y="7" width="18" height="14" rx="2" /><path d="M8 7V4h8v3M3 12h18M10 12v2h4v-2" /></>,
   college: <><path d="m2 9 10-5 10 5-10 5L2 9Z" /><path d="M6 11v5c3 3 9 3 12 0v-5M22 9v7" /></>,
   faculty: <><circle cx="9" cy="8" r="3" /><path d="M3 20c.4-3.3 2.4-5 6-5s5.6 1.7 6 5" /><path d="M16 5.5a3 3 0 0 1 0 5.5M18 15c1.7.6 2.7 2 3 5" /></>,
+  officials: <><rect x="3" y="4" width="18" height="16" rx="2" /><circle cx="9" cy="9" r="2.5" /><path d="M5.5 16c0-4 7-4 7 0M14 12l2 2 3-4" /></>,
   processes: <><rect x="4" y="3" width="16" height="18" rx="2" /><path d="m7 9 1.5 1.5L11 8m-4 8 1.5 1.5L11 15m3-6h3m-3 7h3" /></>,
   map: <><path d="m3 6 6-3 6 3 6-3v15l-6 3-6-3-6 3V6Z" /><path d="M9 3v15M15 6v15" /></>,
   settings: <><circle cx="12" cy="12" r="3" /><path d="m19.4 15 .1.1 1.2 2.1-2 2-2.1-1.2-.1-.1a8 8 0 0 1-2 .8l-.1.1-.5 2.3h-2.8l-.5-2.3-.1-.1a8 8 0 0 1-2-.8l-.1.1-2.1 1.2-2-2 1.2-2.1.1-.1a8 8 0 0 1-.8-2l-.1-.1L2.5 12v-2.8l2.3-.5.1-.1a8 8 0 0 1 .8-2l-.1-.1L4.4 4.4l2-2 2.1 1.2.1.1a8 8 0 0 1 2-.8l.1-.1.5-2.3H14l.5 2.3.1.1a8 8 0 0 1 2 .8l.1-.1 2.1-1.2 2 2-1.2 2.1-.1.1a8 8 0 0 1 .8 2l.1.1 2.3.5V12l-2.3.5-.1.1a8 8 0 0 1-.8 2Z" transform="translate(0 1) scale(.92)" /></>,

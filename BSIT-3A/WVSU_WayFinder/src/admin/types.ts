@@ -118,3 +118,18 @@ export interface AuditEntry {
  before_data: Record<string, unknown> | null; after_data: Record<string, unknown> | null; transaction_id: string;
 }
 export interface AuditFilter { before?: string; query?: string; entity?: string; action?: string }
+
+export interface AdminOfficial {
+  id: string;
+  name: string;
+  cred: string | null;
+  role: string;
+  unit: string;
+  phone: string | null;
+  tel: string | null;
+  source_url: string | null;
+  source_checked: string | null;
+}
+
+export type AdminOfficialInput =
+  Omit<AdminOfficial, "id"> & { id?: string };

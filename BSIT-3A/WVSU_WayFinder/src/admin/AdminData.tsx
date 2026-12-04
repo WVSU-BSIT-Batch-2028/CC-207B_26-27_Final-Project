@@ -2,6 +2,9 @@ import type { AuditEntry, AuditFilter } from "./types";
 import { createContext, useContext, useEffect, useRef, useState, type PropsWithChildren } from "react";
 import {
   AdminAccessError,
+  fetchAdminOfficials,
+  saveAdminOfficial,
+  deleteAdminOfficial,
   authorizeWayfinderAdmin,
   deleteAdminFaculty,
   deleteAdminPlace, setAdminRole, fetchMapRecords, saveMapRecord,
@@ -23,6 +26,8 @@ import {
 } from "./adminApi";
 import type {
   AdminActivity,
+  AdminOfficial,
+  AdminOfficialInput,
   AdminAuthState,
   AdminDataStatus,
   AdminFaculty,
@@ -37,6 +42,8 @@ import type {
 } from "./types";
 
 export type {
+  AdminOfficial,
+  AdminOfficialInput,
   AdminActivity,
   AdminDataStatus,
   AdminFaculty,
@@ -50,6 +57,9 @@ export type {
 } from "./types";
 
 interface AdminDataValue {
+  loadOfficials: () => Promise<AdminOfficial[]>;
+  saveOfficial: (official: AdminOfficialInput) => Promise<string>;
+  deleteOfficial: (id: string, label?: string) => Promise<void>;
   deletePlace: (place: AdminPlace) => Promise<void>;
   setUserRole: (id:string,active:boolean) => Promise<void>;
   loadMapRecords:(table:string)=>Promise<Record<string,any>[]>;
@@ -349,7 +359,27 @@ export function AdminDataProvider({ children }: PropsWithChildren) {
     }
   }
 
+  async function saveOfficial(official: AdminOfficialInput): Promise<string> {
+    const current = await getUsableSession();
+    const id = await saveAdminOfficial(current, official);
+    if (sessionRef.current?.user.id === current.user.id) {
+      setActivities(old => [activity(`${official.id ? "Updated" : "Added"} ${official.name}`, "Officials · Saved to Supabase"), ...old].slice(0, 8));
+    }
+    return id;
+  }
+
+  async function deleteOfficial(id: string, label?: string): Promise<void> {
+    const current = await getUsableSession();
+    await deleteAdminOfficial(current, id);
+    if (sessionRef.current?.user.id === current.user.id) {
+      setActivities(old => [activity("Deleted official", `${label || id} · Removed from Supabase`), ...old].slice(0, 8));
+    }
+  }
+
   const value: AdminDataValue = {
+    loadOfficials: async () => fetchAdminOfficials(await getUsableSession()),
+    saveOfficial,
+    deleteOfficial,
     deletePlace:async place=>{await deleteAdminPlace(await getUsableSession(),place);setPlaces(old=>old.filter(p=>p.id!==place.id));},
     setUserRole:async(id,active)=>{await setAdminRole(await getUsableSession(),id,active);},
     loadMapRecords:async table=>fetchMapRecords(await getUsableSession(),table),
