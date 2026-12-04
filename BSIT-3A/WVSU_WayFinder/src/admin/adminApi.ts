@@ -1,3 +1,4 @@
+import type { AdminOfficial, AdminOfficialInput } from "./types";
 import type { AuditEntry, AuditFilter } from "./types";
 import { ADMIN_PLACE_KINDS } from "./types";
 import type { AdminFaculty, AdminFacultyInput, AdminPlace, AdminPlaceInput, AdminProcess, AdminSession, AdminUser } from "./types";
@@ -407,4 +408,44 @@ export async function fetchMapRecords(session:AdminSession,table:string):Promise
 }
 export async function saveMapRecord(session:AdminSession,table:string,key:string,before:Record<string,any>|null,values:Record<string,any>,remove=false) {
  await adminRequest(session,"rpc/wayfinder_admin_map_save",{method:"POST",body:JSON.stringify({p_table:table,p_key:key,p_before:before,p_values:values,p_delete:remove})});
+}
+
+// ---- University officials (public.people) ---------------------------------
+export async function fetchAdminOfficials(session: AdminSession): Promise<AdminOfficial[]> {
+  const all: AdminOfficial[] = [];
+  let after: string | null = null;
+  for (;;) {
+    const page: AdminOfficial[] = await adminRequest<AdminOfficial[]>(session, "rpc/wayfinder_admin_list_people", {
+      method: "POST",
+      body: JSON.stringify({ p_limit: PAGE_SIZE, p_after_id: after }),
+    });
+    all.push(...page);
+    if (page.length < PAGE_SIZE) break;
+    after = page[page.length - 1].id;
+  }
+  return all;
+}
+
+export async function saveAdminOfficial(session: AdminSession, official: AdminOfficialInput): Promise<string> {
+  const { id, ...values } = official;
+  if (!values.name.trim() || !values.role.trim() || !values.unit.trim()) {
+    throw new Error("Name, role and unit are required.");
+  }
+  const savedId = await adminRequest<string>(session, "rpc/save_wayfinder_person", {
+    method: "POST",
+    body: JSON.stringify({ p_id: id ?? null, p_values: values }),
+  });
+  if (typeof savedId !== "string" || !savedId || (id && savedId !== id)) {
+    throw new Error("The official save could not be confirmed. Refresh before retrying.");
+  }
+  return savedId;
+}
+
+export async function deleteAdminOfficial(session: AdminSession, id: string): Promise<void> {
+  if (!id) throw new Error("The official record ID is missing.");
+  const deletedId = await adminRequest<string>(session, "rpc/delete_wayfinder_person", {
+    method: "POST",
+    body: JSON.stringify({ p_id: id }),
+  });
+  if (deletedId !== id) throw new Error("The deletion could not be confirmed. Refresh before retrying.");
 }

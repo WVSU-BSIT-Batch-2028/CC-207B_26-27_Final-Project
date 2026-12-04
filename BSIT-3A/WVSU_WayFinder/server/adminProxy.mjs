@@ -1,7 +1,7 @@
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 const developmentKey = randomBytes(32);
 const cookieName = "wayfinder_admin";
-const rpcNames = new Set(["save_wayfinder_place","save_wayfinder_faculty","delete_wayfinder_faculty","wayfinder_admin_list_processes","wayfinder_admin_save_process","wayfinder_admin_list_users","wayfinder_admin_delete_user","wayfinder_admin_audit","wayfinder_admin_delete_place","wayfinder_admin_set_role","wayfinder_admin_map_list","wayfinder_admin_map_save"]);
+const rpcNames = new Set(["save_wayfinder_place","save_wayfinder_faculty","delete_wayfinder_faculty","wayfinder_admin_list_processes","wayfinder_admin_save_process","wayfinder_admin_list_users","wayfinder_admin_delete_user","wayfinder_admin_audit","wayfinder_admin_delete_place","wayfinder_admin_set_role","wayfinder_admin_map_list","wayfinder_admin_map_save", "wayfinder_admin_list_people", "save_wayfinder_person", "delete_wayfinder_person"]);
 const pendingRefresh = new Map();
 function failure(status,message){return Object.assign(new Error(message),{status});}
 export function createAdminHandler(env=process.env) {
