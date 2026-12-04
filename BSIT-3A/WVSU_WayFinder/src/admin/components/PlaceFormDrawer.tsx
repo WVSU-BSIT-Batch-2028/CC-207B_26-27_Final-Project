@@ -1,3 +1,4 @@
+import MapPicker from "./MapPicker";
 import { ADMIN_PLACE_KINDS } from "../types";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import type { AdminPlace, AdminPlaceInput, AdminPlaceKind, AdminPublicationStatus } from "../AdminData";
@@ -312,7 +313,7 @@ export default function PlaceFormDrawer({ onClose, initialKind = "building", pla
 
             {(form.kind === "building" || form.kind === "office") && (
               <label className="admin-field">
-                <span className="admin-field-label">Upload card photo <em>{uploading ? "Uploading…" : "PNG, JPG or WEBP, up to 5 MB"}</em></span>
+                <span className="admin-field-label">Upload card photo <em>{uploading ? "Uploading…" : "PNG, JPG or WEBP, up to 4 MB"}</em></span>
                 <input type="file" accept="image/png,image/jpeg,image/webp" disabled={uploading || saving} onChange={(event) => {
                   const file = event.target.files?.[0];
                   event.target.value = "";
@@ -349,6 +350,7 @@ export default function PlaceFormDrawer({ onClose, initialKind = "building", pla
 
             <div className="admin-field">
               <span className="admin-field-label">Map coordinates <em>Optional</em></span>
+              <MapPicker point={form.lng&&form.lat?[Number(form.lng),Number(form.lat)]:undefined} onPick={([lng,lat])=>setForm(previous=>({...previous,lng:lng.toFixed(7),lat:lat.toFixed(7)}))} />
               <div className="admin-form-grid">
                 <label className="admin-field">
                   <span className="admin-sub-label">Longitude</span>

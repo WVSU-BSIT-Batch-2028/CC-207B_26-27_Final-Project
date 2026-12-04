@@ -34,6 +34,7 @@ export default function AdminConfirmDialog({
     <div className="admin-modal-backdrop" role="presentation" onClick={busy ? undefined : onCancel}>
       <section
         ref={dialogRef}
+        tabIndex={-1}
         className="admin-modal"
         role="dialog"
         aria-modal="true"

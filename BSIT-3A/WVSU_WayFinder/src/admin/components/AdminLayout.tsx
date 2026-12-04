@@ -1,4 +1,3 @@
-import { WF } from "../../wf/data/data";
 import { useEffect, useEffectEvent, useState, type FormEvent } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { AdminDataProvider, useAdminData } from "../AdminData";
@@ -18,7 +17,7 @@ const manageLinks: { to: string; label: string; icon: AdminIconName; kind?: stri
   { to: "/admin/processes", label: "Processes", icon: "processes" },
   { to: "/admin/buildings", label: "Buildings", icon: "building", kind: "building" },
   { to: "/admin/faculty", label: "Faculty", icon: "faculty", faculty: true },
-  { to: "/admin/people", label: "People", icon: "faculty" },
+  { to: "/admin/people", label: "WVSU Officials", icon: "officials" },
   { to: "/admin/colleges", label: "Colleges", icon: "college", kind: "college" },
   { to: "/admin/campus-map", label: "Campus map", icon: "map" },
 ];
@@ -26,9 +25,13 @@ const manageLinks: { to: string; label: string; icon: AdminIconName; kind?: stri
 function AdminShell() {
   const { pathname, search: urlSearch } = useLocation();
   const navigate = useNavigate();
-  const { places, faculties, processCount, loadProcesses, userEmail, logout, refreshPlaces, refreshFaculty, isLoading, error, clearError } = useAdminData();
+  const { places, faculties, processCount, loadProcesses, officialCount, loadOfficials, userEmail, logout, refreshPlaces, refreshFaculty, isLoading, error, clearError } = useAdminData();
   const fetchProcessCount = useEffectEvent(() => { void loadProcesses().catch(() => undefined); });
-  useEffect(() => { fetchProcessCount(); }, []);
+  const fetchOfficialCount = useEffectEvent(() => { void loadOfficials().catch(() => undefined); });
+  useEffect(() => {
+    fetchProcessCount();
+    fetchOfficialCount();
+  }, []);
   const [navOpen, setNavOpen] = useState(true);
   const [search, setSearch] = useState(() => new URLSearchParams(urlSearch).get("q") ?? "");
   useEffect(() => {
@@ -78,7 +81,7 @@ function AdminShell() {
                 <span>{item.label}</span>
                 {item.kind && <span className="admin-nav-count">{countFor(item.kind)}</span>}
                 {item.faculty && <span className="admin-nav-count">{faculties.length}</span>}
-                {item.to === "/admin/people" && <span className="admin-nav-count">{WF.people.length}</span>}
+                {item.to === "/admin/people" && <span className="admin-nav-count" title={officialCount === null ? "Count unavailable until records load" : "Total WVSU officials"}>{officialCount ?? "—"}</span>}
                 {item.to === "/admin/processes" && <span className="admin-nav-count" title={processCount === null ? "Count unavailable until records load" : "Total process guides"}>{processCount ?? "—"}</span>}
               </NavLink>
             ))}
@@ -118,10 +121,11 @@ function AdminShell() {
             <input
               type="search"
               value={search}
-              onChange={(event) => setSearch(event.target.value)}
+              onChange={(event) => { const value=event.target.value;setSearch(value);if(pathname==="/admin/directory"){const p=new URLSearchParams(urlSearch);value?p.set("q",value):p.delete("q");navigate({pathname,search:p.toString()},{replace:true});} }}
               placeholder="Search all locations — press Enter"
               aria-label="Search admin directory"
             />
+            {search && <button className="admin-close-button" type="button" aria-label="Clear global search" onClick={()=>{setSearch("");if(pathname==="/admin/directory"){const p=new URLSearchParams(urlSearch);p.delete("q");navigate({pathname,search:p.toString()},{replace:true});}}}>×</button>}
           </form>
           <button type="button" className="admin-button admin-button-outline admin-topbar-signout" onClick={() => void logout()}>
             Sign out

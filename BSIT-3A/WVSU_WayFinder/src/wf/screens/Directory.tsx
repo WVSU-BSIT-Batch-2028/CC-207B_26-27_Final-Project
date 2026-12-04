@@ -1,6 +1,7 @@
 import { LivePlaces, prefetchLiveOffices } from "../live/Places";
 /* 26–32: Directory page, office page, process page, Ask WayFinder. */
-import { useEffect, type FormEvent, type ReactNode } from "react";
+import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { fetchOfficials, type Official } from "../../lib/officialsApi";
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { I, Needle, W, enc, processForMode, resolveBuildingPhoto, useLiveBuildingPhotos, useWF, type State } from "../core";
 import { Bar, LockupBar, Tabs, Toast } from "../ui/chrome";
@@ -10,6 +11,7 @@ import { answerFor, Q1 } from "../demo/ask";
 import { FacultyList } from "./Faculty";
 import { Unavailable } from "../ui/Unavailable";
 import ProcessDetailPage from "../../features/processes/ProcessDetailPage";
+import LoadError from "../../components/LoadError";
 import { isCampusId } from "../../../supabase/functions/ai-guide/logic";
 import { navigationLinks } from "../live/navigationActions";
 import { LiveProcessesTab, ProgressBar, procStops } from "./ProcessesTab";
@@ -89,6 +91,90 @@ function BuildingsTab({ query, none }: { query: string; none: () => ReactNode })
   </>;
 }
 
+/* ---------- Officials: database in Live Mode, bundled data in Demo Mode ---------- */
+function OfficialsTab({ query, demo }: { query: string; demo: boolean }) {
+  const [rows, setRows] = useState<Official[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [retry, setRetry] = useState(0);
+
+  useEffect(() => {
+    if (demo) return;
+    let active = true;
+    let controller: AbortController | undefined;
+
+    function refresh() {
+      controller?.abort();
+      const request = new AbortController();
+      controller = request;
+      setLoading(true);
+      setError("");
+      void fetchOfficials(request.signal)
+        .then((records) => {
+          if (active && !request.signal.aborted) setRows(records);
+        })
+        .catch((failure: unknown) => {
+          if (active && !request.signal.aborted) {
+            setError(failure instanceof Error ? failure.message : "Unable to load officials.");
+          }
+        })
+        .finally(() => {
+          if (active && !request.signal.aborted) setLoading(false);
+        });
+    }
+
+    function onVisibilityChange() {
+      if (document.visibilityState === "visible") refresh();
+    }
+
+    refresh();
+    window.addEventListener("focus", refresh);
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    return () => {
+      active = false;
+      controller?.abort();
+      window.removeEventListener("focus", refresh);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+    };
+  }, [demo, retry]);
+
+  if (!demo && loading) return <p role="status" className="small">Loading officials…</p>;
+  if (!demo && error) return <>
+    <LoadError what="university officials" onRetry={() => setRetry(value => value + 1)} />
+    <p className="small" role="alert">{error}</p>
+  </>;
+
+  const officials: Official[] = demo
+    ? (W.people as Omit<Official, "id">[]).map((person, index) => ({ ...person, id: `demo-${index}` }))
+    : rows;
+  const ppl = officials.filter((person) => !query ||
+    [person.name, person.cred, person.role, person.unit, person.phone, person.tel]
+      .filter(Boolean).join(" ").toLowerCase().includes(query));
+
+  const ini = (name: string) => name.replace(/^Ma\. /, "M ").split(/\s+/)
+    .filter(word => /^[A-Z]/.test(word) && !/^[A-Z]\.$/.test(word) && !/^I+$/.test(word))
+    .map(word => word[0]);
+
+  if (!ppl.length) return <div className="card stack gap-12" role="status">
+    <p className="h3">{query ? "No matching officials found." : "No official records yet."}</p>
+    <p className="small">{query ? "Try another name, role, unit or phone number." : "University officials will appear here when available."}</p>
+  </div>;
+
+  return <div className="list ppl">{ppl.map(person => {
+    const initials = ini(person.name);
+    return <div key={person.id} className="item ppl-row">
+      <span className="ppl-av" aria-hidden="true">{initials[0] || ""}{initials.length > 1 ? initials[initials.length - 1] : ""}</span>
+      <span className="grow">
+        <span className="h3">{person.name}{person.cred && <span className="ppl-cred">, {person.cred}</span>}</span>
+        <span className="ppl-role">{person.role}</span>
+        <span className="small">{person.unit}</span>
+        <span className="ppl-ph">{person.phone || person.tel || "No phone listed"}</span>
+      </span>
+      {person.tel && !demo && <a className="icon-btn ppl-call" href={`tel:${person.tel}`} aria-label={`Call ${person.name}'s office`}><I n="phone" /></a>}
+    </div>;
+  })}</div>;
+}
+
 export function Directory() {
   const { S, demo } = useWF(), [p] = useSearchParams(), nav = useNavigate(), loc = useLocation();
   useEffect(() => { if (!demo) prefetchLiveOffices(); }, [demo]);
@@ -108,7 +194,7 @@ export function Directory() {
   };
   const [tabBadge, tabDesc] = tabMeta[tab] ?? tabMeta.offices;
   const placeholder = tab === "faculty" ? "Search by name, title or email"
-    : tab === "people" ? "Search official name, role or office"
+    : tab === "people" ? "Search official name, role, unit or phone"
     : tab === "processes" && !demo ? "Search guides, documents or requirements"
     : "Try “Registrar” or “Activity Design”";
   const noResults = (kind: string) => {
@@ -141,16 +227,7 @@ export function Directory() {
     content = <BuildingsTab query={q} none={() => noResults("building")} />;
   }
   if (tab === "faculty") content = <FacultyList key={raw.trim()} query={raw.trim()} />;
-  if (tab === "people") {
-    const ppl = (W.people as any[]).filter((x) => !q || [x.name, x.role, x.unit].join(" ").toLowerCase().includes(q));
-    const ini = (n: string) => n.replace(/^Ma\. /, "M ").split(/\s+/).filter((w) => /^[A-Z]/.test(w) && !/^[A-Z]\.$/.test(w) && !/^I+$/.test(w)).map((w) => w[0]);
-    content = ppl.length ? <div className="list ppl">{ppl.map((x) => { const i2 = ini(x.name); return (
-      <div key={x.name} className="item ppl-row"><span className="ppl-av" aria-hidden="true">{i2[0]}{i2[i2.length - 1]}</span>
-        <span className="grow"><span className="h3">{x.name}<span className="ppl-cred">, {x.cred}</span></span><span className="ppl-role">{x.role}</span><span className="small">{x.unit}</span>
-          <span className="ppl-ph">{x.phone || "No phone listed"}</span></span>
-        {x.tel && !demo && <a className="icon-btn ppl-call" href={`tel:${x.tel}`} aria-label={`Call ${x.name}'s office`}><I n="phone" /></a>}</div>); })}</div>
-      : noResults("person");
-  }
+  if (tab === "people") content = <OfficialsTab query={q} demo={demo} />;
   const submit = (e: FormEvent<HTMLFormElement>) => { e.preventDefault(); nav(`/directory?tab=${tab}&q=${enc(String(new FormData(e.currentTarget).get("q") || ""))}`, { replace: true }); };
   return (
     <section className={`view${signed ? " has-tabs" : ""} dir2`}>{signed ? <LockupBar /> : <Bar title="Explore WVSU" back="/login" backLabel="Welcome" />}
@@ -161,7 +238,7 @@ export function Directory() {
           <p className="dir-desc">{tabDesc}</p>
           <form className="dir-search" role="search" onSubmit={submit}><I n="search" /><input name="q" key={raw} defaultValue={raw}
             placeholder={placeholder}
-            aria-label={tab === "faculty" ? "Search faculty" : "Search offices, processes and buildings"} />
+            aria-label={tab === "people" ? "Search officials" : tab === "faculty" ? "Search faculty" : "Search offices, processes and buildings"} />
             {raw.trim() && <button type="button" className="dir-clear" aria-label="Clear search" onClick={() => nav(`/directory?tab=${tab}`, { replace: true })}><I n="close" /></button>}
           </form>
           <div className="chips dir-chips" role="tablist" aria-label="Directory sections">{chips.map(([k, l, icon]) => (

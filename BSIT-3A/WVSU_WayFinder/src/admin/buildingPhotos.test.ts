@@ -17,13 +17,13 @@ async function loadApi(fetchMock: typeof fetch) {
 }
 
 describe("building photo uploads", () => {
-  it("rejects unsupported types and files over 5 MB before any request", async () => {
+  it("rejects unsupported types and files over 4 MB before any request", async () => {
     const fetchMock = vi.fn(async () => new Response("{}", { status: 201 }));
     const api = await loadApi(fetchMock as unknown as typeof fetch);
     const gif = new File(["gif"], "plan.gif", { type: "image/gif" });
     const large = new File([new Uint8Array(6 * 1024 * 1024)], "photo.png", { type: "image/png" });
     await expect(api.uploadBuildingPhoto(session, "bldg-cict-building", gif)).rejects.toThrow(/PNG, JPG or WEBP/);
-    await expect(api.uploadBuildingPhoto(session, "bldg-cict-building", large)).rejects.toThrow(/smaller than 5 MB/);
+    await expect(api.uploadBuildingPhoto(session, "bldg-cict-building", large)).rejects.toThrow(/smaller than 4 MB/);
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
@@ -34,13 +34,13 @@ describe("building photo uploads", () => {
     const url = await api.uploadBuildingPhoto(session, "bldg-cict-building", photo);
 
     const [requestUrl, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
-    const pattern = /^https:\/\/wayfinder\.example\.test\/storage\/v1\/object\/building-photos\/bldg-cict-building\/[0-9a-f-]{36}\.png$/;
+    const pattern = /^\/api\/admin\/storage\/building-photos\/bldg-cict-building\/[0-9a-f-]{36}\.png$/;
     expect(requestUrl).toMatch(pattern);
     expect(init.method).toBe("POST");
     const headers = new Headers(init.headers);
-    expect(headers.get("Authorization")).toBe("Bearer test-auth-token");
+    expect(headers.get("Authorization")).toBeNull();
     expect(headers.get("Content-Type")).toBe("image/png");
-    expect(url).toBe(requestUrl.replace("/object/building-photos/", "/object/public/building-photos/"));
+    expect(url).toBe(requestUrl.replace("/api/admin/storage/", "https://wayfinder.example.test/storage/v1/object/public/"));
     expect(url).not.toMatch(/Screen|Shot|AM/);
   });
 

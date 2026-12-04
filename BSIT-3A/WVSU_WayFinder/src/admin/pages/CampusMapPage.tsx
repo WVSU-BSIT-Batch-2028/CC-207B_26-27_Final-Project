@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import MapRecordsEditor from "../components/MapRecordsEditor";
 import { Link } from "react-router-dom";
 import { useAdminData } from "../AdminData";
 import type { AdminPlace } from "../types";
@@ -13,6 +14,7 @@ const MAP_PAGE_SIZE = 25;
 
 export default function CampusMapPage() {
   const { places } = useAdminData();
+  const [view, setView] = useState("buildings");
   const [query, setQuery] = useState("");
   const [coverage, setCoverage] = useState("all");
   const [editing, setEditing] = useState<AdminPlace | null>(null);
@@ -36,89 +38,95 @@ export default function CampusMapPage() {
   const pagedBuildings = visible.slice((currentPage - 1) * MAP_PAGE_SIZE, currentPage * MAP_PAGE_SIZE);
 
   return (
-    <>
+    <div className="admin-campus-page">
       <div className="admin-page-heading">
         <div>
           <h1>Campus map</h1>
-          <p>Review building coordinates and card photos before connecting verified campus paths.</p>
+          <p>Manage building locations, indoor maps, and campus walking routes.</p>
         </div>
         <div className="admin-faculty-heading-actions">
-          <Link className="admin-button admin-button-outline" to="/map">Open student map</Link>
+          <Link className="admin-button admin-button-outline" to="/map"><AdminIcon name="external" size={17} /> Open student map</Link>
           <button type="button" className="admin-button admin-button-primary" onClick={() => setAdding(true)}>
             <AdminIcon name="plus" size={19} /> Add building
           </button>
         </div>
       </div>
 
-      <div className="admin-stat-grid admin-map-stats">
-        <article className="admin-stat-card"><div className="admin-stat-top"><span>Buildings</span><AdminIcon name="building" /></div><strong>{buildings.length}</strong><small>Loaded from Supabase</small></article>
-        <article className="admin-stat-card"><div className="admin-stat-top"><span>Mapped buildings</span><AdminIcon name="map" /></div><strong>{mappedBuildings.length}</strong><small>With longitude and latitude</small></article>
-        <article className="admin-stat-card"><div className="admin-stat-top"><span>Need coordinates</span><AdminIcon name="alert" /></div><strong>{unmappedBuildings.length}</strong><small>Not yet placed on the map</small></article>
-        <article className="admin-stat-card"><div className="admin-stat-top"><span>Coordinate coverage</span><AdminIcon name="check" /></div><strong>{buildings.length ? `${Math.round((mappedBuildings.length / buildings.length) * 100)}%` : "0%"}</strong><small>Based on building records</small></article>
-      </div>
-
-      <div className="admin-category-toolbar">
-        <label className="admin-directory-search"><AdminIcon name="search" /><input type="search" aria-label="Search campus buildings" placeholder="Search buildings by name or ID" value={query} onChange={e => setQuery(e.target.value)} /></label>
-        <label>Coordinates <select value={coverage} onChange={e => setCoverage(e.target.value)}><option value="all">All buildings</option><option value="mapped">Mapped</option><option value="missing">Needs coordinates</option></select></label>
-        <span>{visible.length} matching records</span>
-      </div>
-
-      {notice && (
-        <div className="admin-success-notice" role="status">
-          <span><AdminIcon name="check" size={17} /> {notice}</span>
-          <button type="button" className="admin-close-button" onClick={() => setNotice("")} aria-label="Dismiss notification">
-            <AdminIcon name="close" size={16} />
-          </button>
-        </div>
-      )}
-
-      <section className="admin-panel">
-        <div className="admin-panel-header"><div><h2>Buildings, photos, and coordinates</h2><p>{mappedBuildings.length} of {buildings.length} buildings have coordinates</p></div></div>
-        <div className="admin-building-list">
-          {pagedBuildings.length ? pagedBuildings.map((building) => {
-            const mapped = building.lng != null && building.lat != null;
-            const safePhoto = sanitizeHttpsUrl(building.photoUrl);
-            const thumbPhoto = safePhoto ?? bundledPhotoForDbId(building.id)?.src;
-            return (
-              <div className="admin-building-row" key={building.id}>
-                <span className="admin-record-icon">
-                  {thumbPhoto
-                    ? <img className="admin-record-thumb" src={thumbPhoto} alt="" />
-                    : <AdminIcon name="building" />}
-                </span>
-                <div>
-                  <strong>{building.name}</strong>
-                  <small>
-                    {mapped ? `${building.lat}, ${building.lng}` : "Coordinates not added"}
-                    {" · "}
-                    {safePhoto ? "Card photo set" : "No card photo"}
-                  </small>
-                </div>
-                <span className={`admin-status ${mapped ? "admin-status-verified" : "admin-status-unverified"}`}>{mapped ? "Mapped" : "Needs coordinates"}</span>
-                <div className="admin-table-actions">
-                  <button
-                    type="button"
-                    className="admin-button admin-button-outline"
-                    onClick={() => setEditing(building)}
-                    aria-label={`Edit photo and coordinates for ${building.name}`}
-                  >
-                    Edit photo & coordinates
-                  </button>
-                  <button
-                    type="button"
-                    className="admin-text-action admin-text-action-danger"
-                    onClick={() => setPendingDelete(building)}
-                    aria-label={`Delete ${building.name}`}
-                  >
-                    Delete
-                  </button>
-                </div>
-              </div>
-            );
-          }) : <div className="admin-empty"><strong>No matching buildings</strong><p>Try another search or coordinate filter.</p></div>}
-        </div>
-        <AdminPagination page={currentPage} pageSize={MAP_PAGE_SIZE} totalItems={visible.length} onPageChange={setPage} />
+      <section className="admin-map-coverage" aria-label="Building coverage">
+        <div className="admin-map-coverage-title"><span className="admin-record-icon"><AdminIcon name="map" /></span><div><strong>{mappedBuildings.length} of {buildings.length} buildings mapped</strong><span>Buildings with a saved location</span></div></div>
+        <div className="admin-map-progress"><progress aria-label="Building coordinate coverage" value={mappedBuildings.length} max={buildings.length || 1} /><span>{buildings.length ? Math.round(mappedBuildings.length / buildings.length * 100) : 0}%</span></div>
+        <button className="admin-button admin-button-outline" disabled={!unmappedBuildings.length} onClick={()=>{setView("buildings");setCoverage("missing");setQuery("");}}><AdminIcon name={unmappedBuildings.length ? "alert" : "check"} size={16}/>{unmappedBuildings.length ? `${unmappedBuildings.length} need coordinates` : "All locations added"}</button>
       </section>
+      <div className="admin-map-view-switch" role="group" aria-label="Campus map workspace">
+        <button aria-pressed={view === "buildings"} onClick={()=>setView("buildings")}><AdminIcon name="building" size={18}/> Buildings <span>{buildings.length}</span></button>
+        <button aria-pressed={view === "layers"} onClick={()=>setView("layers")}><AdminIcon name="map" size={18}/> Map layers</button>
+      </div>
+      <div hidden={view !== "layers"}><MapRecordsEditor active={view === "layers"} /></div>
+      <div hidden={view !== "buildings"}>
+        <div className="admin-category-toolbar">
+          <label className="admin-directory-search"><AdminIcon name="search" /><input type="search" aria-label="Search campus buildings" placeholder="Search buildings by name or ID" value={query} onChange={e => setQuery(e.target.value)} /></label>
+          <label>Coordinates <select value={coverage} onChange={e => setCoverage(e.target.value)}><option value="all">All buildings</option><option value="mapped">Mapped</option><option value="missing">Needs coordinates</option></select></label>
+          {(query || coverage !== "all") && <button type="button" className="admin-text-action" onClick={() => { setQuery(""); setCoverage("all"); }}>Clear filters</button>}
+          <span className="admin-result-count" aria-live="polite">{visible.length} of {buildings.length} buildings</span>
+        </div>
+
+        {notice && (
+          <div className="admin-success-notice" role="status">
+            <span><AdminIcon name="check" size={17} /> {notice}</span>
+            <button type="button" className="admin-close-button" onClick={() => setNotice("")} aria-label="Dismiss notification">
+              <AdminIcon name="close" size={16} />
+            </button>
+          </div>
+        )}
+
+        <section className="admin-panel">
+          <div className="admin-panel-header"><div><h2>Buildings, photos, and coordinates</h2><p>{mappedBuildings.length} of {buildings.length} buildings have coordinates</p></div></div>
+          <div className="admin-building-list">
+            {pagedBuildings.length ? pagedBuildings.map((building) => {
+              const mapped = building.lng != null && building.lat != null;
+              const safePhoto = sanitizeHttpsUrl(building.photoUrl);
+              const thumbPhoto = safePhoto ?? bundledPhotoForDbId(building.id)?.src;
+              return (
+                <div className="admin-building-row" key={building.id}>
+                  <span className="admin-record-icon">
+                    {thumbPhoto
+                      ? <img className="admin-record-thumb" src={thumbPhoto} alt="" />
+                      : <AdminIcon name="building" />}
+                  </span>
+                  <div>
+                    <strong>{building.name}</strong>
+                    <small>
+                      {mapped ? `${building.lat}, ${building.lng}` : "Coordinates not added"}
+                      {" · "}
+                      {safePhoto ? "Card photo set" : "No card photo"}
+                    </small>
+                  </div>
+                  <span className={`admin-status ${mapped ? "admin-status-verified" : "admin-status-unverified"}`}>{mapped ? "Mapped" : "Needs coordinates"}</span>
+                  <div className="admin-table-actions">
+                    <button
+                      type="button"
+                      className="admin-button admin-button-outline"
+                      onClick={() => setEditing(building)}
+                      aria-label={`Edit photo and coordinates for ${building.name}`}
+                    >
+                      Edit photo & coordinates
+                    </button>
+                    <button
+                      type="button"
+                      className="admin-text-action admin-text-action-danger"
+                      onClick={() => setPendingDelete(building)}
+                      aria-label={`Delete ${building.name}`}
+                    >
+                      Delete
+                    </button>
+                  </div>
+                </div>
+              );
+            }) : <div className="admin-empty"><strong>No matching buildings</strong><p>Try another search or coordinate filter.</p></div>}
+          </div>
+          <AdminPagination page={currentPage} pageSize={MAP_PAGE_SIZE} totalItems={visible.length} onPageChange={setPage} />
+        </section>
+      </div>
 
       {(adding || editing) && (
         <PlaceFormDrawer initialKind="building" place={editing} onClose={() => { setAdding(false); setEditing(null); }} />
@@ -135,6 +143,6 @@ export default function CampusMapPage() {
           }}
         />
       )}
-    </>
+    </div>
   );
 }

@@ -18,7 +18,7 @@ export default function CategoryPage({
   const [parent, setParent] = useState("");
   const [floor, setFloor] = useState("");
   const [sort, setSort] = useState("az");
-  useEffect(() => { setQuery(""); setStatus("all"); setParent(""); setFloor(""); setSort("az"); }, [kind]);
+  useEffect(() => { setQuery(""); setStatus("all"); setParent(""); setFloor(""); }, [kind]);
   const [status, setStatus] = useState("all");
   const [query, setQuery] = useState("");
   const [editing, setEditing] = useState<AdminPlace | null>(null);

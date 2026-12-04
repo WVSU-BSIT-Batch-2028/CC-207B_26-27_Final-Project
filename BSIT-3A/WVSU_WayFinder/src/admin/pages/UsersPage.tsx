@@ -324,7 +324,6 @@ export default function UsersPage() {
           <strong>{pendingRole.user.email || pendingRole.user.id}</strong>?
         </AdminConfirmDialog>
       )}
-
       {pendingDelete && (
         <AdminConfirmDialog
           titleId="admin-delete-user-title"

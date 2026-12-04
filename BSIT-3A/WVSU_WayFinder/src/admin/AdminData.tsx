@@ -3,10 +3,16 @@ import { createContext, useContext, useEffect, useRef, useState, type PropsWithC
 import {
   ADMIN_SESSION_STORAGE_KEY,
   AdminAccessError,
+  fetchAdminOfficials,
+  saveAdminOfficial,
+  deleteAdminOfficial,
   authorizeWayfinderAdmin,
   deleteAdminFaculty,
   deleteAdminPlace,
   deleteAdminProcess,
+  setAdminRole,
+  fetchMapRecords,
+  saveMapRecord,
   deleteAdminUser,
   deleteBuildingPhoto,
   deleteProcessDocument,
@@ -30,6 +36,8 @@ import {
 } from "./adminApi";
 import type {
   AdminActivity,
+  AdminOfficial,
+  AdminOfficialInput,
   AdminAuthState,
   AdminDataStatus,
   AdminFaculty,
@@ -45,6 +53,8 @@ import type {
 import type { ProcessDocument } from "../lib/types";
 
 export type {
+  AdminOfficial,
+  AdminOfficialInput,
   AdminActivity,
   AdminDataStatus,
   AdminFaculty,
@@ -58,6 +68,13 @@ export type {
 } from "./types";
 
 interface AdminDataValue {
+  loadOfficials: () => Promise<AdminOfficial[]>;
+  officialCount: number | null;
+  saveOfficial: (official: AdminOfficialInput) => Promise<string>;
+  deleteOfficial: (id: string, label?: string) => Promise<void>;
+  setUserRole: (id:string,active:boolean) => Promise<void>;
+  loadMapRecords:(table:string)=>Promise<Record<string,any>[]>;
+  saveMapRecord:(table:string,key:string,before:Record<string,any>|null,values:Record<string,any>,remove?:boolean)=>Promise<void>;
   loadAudit: (filter: AuditFilter) => Promise<AuditEntry[]>;
   places: AdminPlace[];
   faculties: AdminFaculty[];
@@ -112,6 +129,7 @@ function activity(title: string, detail: string): AdminActivity {
 
 export function AdminDataProvider({ children }: PropsWithChildren) {
   const [processCount, setProcessCount] = useState<number | null>(null);
+  const [officialCount, setOfficialCount] = useState<number | null>(null);
   const [places, setPlaces] = useState<AdminPlace[]>([]);
   const [faculties, setFaculties] = useState<AdminFaculty[]>([]);
   const [activities, setActivities] = useState<AdminActivity[]>([]);
@@ -253,9 +271,6 @@ export function AdminDataProvider({ children }: PropsWithChildren) {
         setFaculties([]);
         setActivities([]);
         setAuthState("signed-out");
-      } else if (synced.access_token !== sessionRef.current?.access_token) {
-        sessionRef.current = synced;
-        setSession(synced);
       }
     }
     window.addEventListener("storage", onStorage);
@@ -290,7 +305,7 @@ export function AdminDataProvider({ children }: PropsWithChildren) {
     setActivities([]);
     setError("");
     setAuthState("signed-out");
-    await signOutWayfinderAdmin(current);
+    try { await signOutWayfinderAdmin(current); } catch (error) { setError(errorMessage(error)); }
   }
 
   async function refreshPlaces() {
@@ -457,8 +472,46 @@ export function AdminDataProvider({ children }: PropsWithChildren) {
     }
   }
 
+  async function loadOfficials(): Promise<AdminOfficial[]> {
+    return withSession(async (current) => {
+      const rows = await fetchAdminOfficials(current);
+      if (sessionRef.current?.user.id === current.user.id) {
+        setOfficialCount(rows.length);
+      }
+      return rows;
+    });
+  }
+
+  async function saveOfficial(official: AdminOfficialInput): Promise<string> {
+    return withSession(async (current) => {
+      const id = await saveAdminOfficial(current, official);
+      if (sessionRef.current?.user.id === current.user.id) {
+        if (!official.id) setOfficialCount((count) => (count != null ? count + 1 : count));
+        setActivities((old) => [activity(`${official.id ? "Updated" : "Added"} ${official.name}`, "WVSU Officials · Saved to Supabase"), ...old].slice(0, 8));
+      }
+      return id;
+    });
+  }
+
+  async function deleteOfficial(id: string, label?: string): Promise<void> {
+    return withSession(async (current) => {
+      await deleteAdminOfficial(current, id);
+      if (sessionRef.current?.user.id === current.user.id) {
+        setOfficialCount((count) => (count != null && count > 0 ? count - 1 : count));
+        setActivities((old) => [activity("Deleted official", `${label || id} · Removed from Supabase`), ...old].slice(0, 8));
+      }
+    });
+  }
+
   const value: AdminDataValue = {
-    loadAudit: async filter => withSession((current) => fetchAdminAudit(current, filter)),
+    loadOfficials,
+    officialCount,
+    saveOfficial,
+    deleteOfficial,
+    setUserRole: async (id, active) => withSession((current) => setAdminRole(current, id, active)),
+    loadMapRecords: async (table) => withSession((current) => fetchMapRecords(current, table)),
+    saveMapRecord: async (table, key, before, values, remove) => withSession((current) => saveMapRecord(current, table, key, before, values, remove)),
+    loadAudit: async (filter) => withSession((current) => fetchAdminAudit(current, filter)),
     places,
     faculties,
     activities,
