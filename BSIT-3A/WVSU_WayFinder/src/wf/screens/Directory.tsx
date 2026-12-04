@@ -1,6 +1,6 @@
-import { LivePlaces } from "../live/Places";
+import { LivePlaces, prefetchLiveOffices } from "../live/Places";
 /* 26–32: Directory page, office page, process page, Ask WayFinder. */
-import { type FormEvent, type ReactNode } from "react";
+import { useEffect, type FormEvent, type ReactNode } from "react";
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { I, Needle, W, enc, processForMode, resolveBuildingPhoto, useLiveBuildingPhotos, useWF, type State } from "../core";
 import { Bar, LockupBar, Tabs, Toast } from "../ui/chrome";
@@ -91,6 +91,7 @@ function BuildingsTab({ query, none }: { query: string; none: () => ReactNode })
 
 export function Directory() {
   const { S, demo } = useWF(), [p] = useSearchParams(), nav = useNavigate(), loc = useLocation();
+  useEffect(() => { if (!demo) prefetchLiveOffices(); }, [demo]);
   const tabParam = p.get("tab") || "offices", tab = tabParam === "officials" ? "people" : tabParam, raw = p.get("q") || "", q = raw.trim().toLowerCase(), signed = S.signed;
   const processes = Object.entries(W.processes).filter(([id]) => processForMode(id, demo)) as [string, any][];
   const chips: [string, string, "bldg" | "door" | "list" | "map" | "user" | "school" | "bank"][] = [

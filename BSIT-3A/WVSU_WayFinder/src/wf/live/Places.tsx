@@ -1,14 +1,95 @@
-import { useEffect } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { liveList, liveGetPlace, liveOffices, liveProcesses } from "../../lib/data/live";
+import { isLiveConfigured, liveBuildings, liveList, liveGetPlace, liveOffices, liveProcesses, liveSearchFaculty } from "../../lib/data/live";
 import type { PlaceView } from "../../lib/types";
 import { sanitizeHttpsUrl } from "../../lib/url";
-import { useAsync } from "../../lib/usePlaces";
 import { I, asset, useWF, enc, W, bundledPlaceKeyByDbId, resolveBuildingPhoto } from "../core";
 import { floorLabel, resolveRoom } from "../data/mapCatalog";
 import { Silhouette } from "../screens/Map";
 import { Bar, Tabs } from "../ui/chrome";
 import LoadError from "../../components/LoadError";
+
+const CACHE_TTL_MS = 60_000;
+const liveCache = new Map<string, { data: unknown; fetchedAt: number }>();
+const liveInflight = new Map<string, Promise<unknown>>();
+
+function fetchCached<T>(key: string, fetcher: () => Promise<T>, force = false): Promise<T> {
+  if (!force) {
+    const existing = liveInflight.get(key) as Promise<T> | undefined;
+    if (existing) return existing;
+  }
+  const req = fetcher().then(
+    (data) => {
+      if (isLiveConfigured) liveCache.set(key, { data, fetchedAt: Date.now() });
+      liveInflight.delete(key);
+      return data;
+    },
+    (err) => {
+      liveInflight.delete(key);
+      throw err;
+    },
+  );
+  liveInflight.set(key, req);
+  return req;
+}
+
+export function prefetchLiveOffices() {
+  if (!isLiveConfigured) return;
+  const warm = <T,>(key: string, fetcher: () => Promise<T>) => {
+    const entry = liveCache.get(key);
+    if (!entry || Date.now() - entry.fetchedAt > CACHE_TTL_MS) {
+      void fetchCached(key, fetcher).catch(() => undefined);
+    }
+  };
+  warm("published-offices", liveOffices);
+  warm("published-buildings", liveBuildings);
+  warm("published-process-guides", () => liveProcesses(""));
+  warm("faculty:", () => liveSearchFaculty("").then((data) => ({ data, mode: "live" as const })));
+}
+
+export function useLiveResource<T>(key: string, fetcher: () => Promise<T>, enabled = true) {
+  const cached = enabled && isLiveConfigured ? (liveCache.get(key) as { data: T; fetchedAt: number } | undefined) : undefined;
+  const [state, setState] = useState<{ status: "loading" | "done" | "error"; data?: T }>(() =>
+    cached ? { status: "done", data: cached.data } : { status: "loading" },
+  );
+  const fetcherRef = useRef(fetcher);
+  fetcherRef.current = fetcher;
+  const hasDataRef = useRef(Boolean(cached));
+  hasDataRef.current = state.status === "done";
+
+  const load = useCallback((force: boolean) => {
+    if (!enabled) return () => {};
+    let active = true;
+    if (!hasDataRef.current) setState({ status: "loading" });
+    fetchCached(key, () => fetcherRef.current(), force).then(
+      (data) => {
+        if (active) setState({ status: "done", data });
+      },
+      () => {
+        if (active && !hasDataRef.current) setState({ status: "error" });
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [key, enabled]);
+
+  useEffect(() => {
+    if (!enabled) return;
+    const entry = isLiveConfigured ? liveCache.get(key) : undefined;
+    if (entry && Date.now() - entry.fetchedAt <= CACHE_TTL_MS) {
+      setState({ status: "done", data: entry.data as T });
+      return;
+    }
+    return load(false);
+  }, [key, load, enabled]);
+
+  const reload = useCallback(() => {
+    void load(true);
+  }, [load]);
+
+  return { ...state, reload };
+}
 
 // Revalidate when a student returns after an administrator has updated records.
 export function useRefreshOnFocus(reload: () => void) {
@@ -25,16 +106,16 @@ export function LivePlaces({ kind, query }: { kind: string; query: string }) {
 /** Published offices grouped by building, like the Rooms tab and the Flutter Directory. Services come from the guides that send students to each office. */
 const SERVICE_PREVIEW = 3;
 export function LiveOffices({ query }: { query: string }) {
-  const offices = useAsync("published-offices", async () => ({ data: await liveOffices(), mode: "live" }));
-  const guides = useAsync("published-process-guides", async () => ({ data: await liveProcesses(""), mode: "live" }));
+  const offices = useLiveResource("published-offices", liveOffices);
+  const guides = useLiveResource("published-process-guides", () => liveProcesses(""));
   useRefreshOnFocus(offices.reload);
-  if (offices.state === "loading") return <p role="status">Loading published campus records…</p>;
-  if (offices.state === "error") return <LoadError what="campus records" onRetry={offices.reload} />;
+  if (offices.status === "loading") return <p role="status">Loading published campus records…</p>;
+  if (offices.status === "error" || !offices.data) return <LoadError what="campus records" onRetry={offices.reload} />;
 
   // Office ID -> the published guides whose steps are carried out there.
   const servicesByOffice = new Map<string, string[]>();
-  if (guides.state === "done") {
-    for (const guide of guides.result.data) {
+  if (guides.status === "done" && guides.data) {
+    for (const guide of guides.data) {
       if (guide.isDemo) continue;
       for (const step of guide.steps) {
         if (!step.officePlaceId) continue;
@@ -46,7 +127,7 @@ export function LiveOffices({ query }: { query: string }) {
   }
 
   const needle = query.trim().toLowerCase();
-  const rows = offices.result.data.filter(({ place, parent }) => place.kind === "office" && (!needle || [
+  const rows = offices.data.filter(({ place, parent }) => place.kind === "office" && (!needle || [
     place.name, place.shortName, place.description, parent?.name, ...(servicesByOffice.get(place.id) ?? []),
   ].some((v) => v?.toLowerCase().includes(needle))));
 
@@ -87,12 +168,13 @@ export function LiveOffices({ query }: { query: string }) {
 }
 
 function LiveBuildingsAndRooms({ kind, query }: { kind: string; query: string }) {
-  const result = useAsync("published-directory", async () => ({ data: await liveList(), mode: "live" }));
+  const useSlimBuildings = kind === "building" && isLiveConfigured;
+  const result = useLiveResource(useSlimBuildings ? "published-buildings" : "published-directory", useSlimBuildings ? liveBuildings : liveList);
   useRefreshOnFocus(result.reload);
-  if (result.state === "loading") return <p role="status">Loading published campus records…</p>;
-  if (result.state === "error") return <LoadError what="campus records" onRetry={result.reload} />;
+  if (result.status === "loading") return <p role="status">Loading published campus records…</p>;
+  if (result.status === "error" || !result.data) return <LoadError what="campus records" onRetry={result.reload} />;
   const needle = query.trim().toLowerCase();
-  const rows = result.result.data.filter(({place, parent}) => place.kind === kind && (!needle || [place.name, place.shortName, place.roomCode, place.description, parent?.name].some(v => v?.toLowerCase().includes(needle))));
+  const rows = result.data.filter(({place, parent}) => place.kind === kind && (!needle || [place.name, place.shortName, place.roomCode, place.description, parent?.name].some(v => v?.toLowerCase().includes(needle))));
   return <div className="stack gap-12">
     <div className="row"><p className="small">{rows.length} published records</p><button className="btn sm outline" onClick={result.reload}>Refresh</button></div>
     {!rows.length && <div className="card"><h2 className="h3">No matching records</h2><p>Try another search. Only published campus records appear here.</p></div>}
@@ -197,9 +279,9 @@ function LiveOfficeCard({ view }: { view: PlaceView }) {
 export function LivePlaceDetail() {
   const { id = "" } = useParams();
   const { S } = useWF();
-  const result = useAsync(id, async () => ({ data: await liveGetPlace(id), mode: "live" }));
+  const result = useLiveResource(`place:${id}`, () => liveGetPlace(id));
   useRefreshOnFocus(result.reload);
-  const view = result.state === "done" ? result.result.data : null;
+  const view = result.status === "done" ? (result.data ?? null) : null;
   const mapId = view && bundledPlaceKeyByDbId(view.place.kind === "building" || view.place.kind === "landmark" ? id : view.parent?.id);
   const fallbackPhoto = mapId ? resolveBuildingPhoto(W.places[mapId], {}) : null;
   const livePhoto = view ? (sanitizeHttpsUrl(view.place.photoUrl) ?? sanitizeHttpsUrl(view.parent?.photoUrl)) : undefined;
@@ -207,9 +289,9 @@ export function LivePlaceDetail() {
   return <section className={`view${S.signed ? " has-tabs" : ""}`}>
     <Bar title="Campus location" back="/directory" backLabel="Directory" />
     <div className="scroll" style={{top:60}}><div className="pad stack gap-12">
-      {result.state === "loading" && <p role="status">Loading location…</p>}
-      {result.state === "error" && <LoadError what="this location" onRetry={result.reload} />}
-      {result.state === "done" && !view && <p>This location is no longer published.</p>}
+      {result.status === "loading" && <p role="status">Loading location…</p>}
+      {result.status === "error" && <LoadError what="this location" onRetry={result.reload} />}
+      {result.status === "done" && !view && <p>This location is no longer published.</p>}
       {view && view.place.kind === "office" && <LiveOfficeCard view={view} />}
       {view && view.place.kind !== "office" && <article className="card stack gap-12"><span className="tag">Published {view.place.kind}</span><h1>{view.place.name}</h1>
         {photoSrc && <img src={photoSrc} alt={view.place.name} style={{width:"100%",maxHeight:320,objectFit:"cover",borderRadius:20}} onError={(e) => { if (livePhoto && fallbackPhoto?.src && e.currentTarget.src !== new URL(fallbackPhoto.src, window.location.origin).href) e.currentTarget.src = fallbackPhoto.src; }} />}

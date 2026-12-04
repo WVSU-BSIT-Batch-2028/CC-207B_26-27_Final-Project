@@ -3,7 +3,8 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { I, W, enc, useWF, type State } from "../core";
-import { useAsync } from "../../lib/usePlaces";
+import { isLiveConfigured } from "../../lib/data/live";
+import { useLiveResource } from "../live/Places";
 import LoadError from "../../components/LoadError";
 import { isCampusId } from "../../../supabase/functions/ai-guide/logic";
 import type { ProcessGuide } from "../../lib/types";
@@ -79,7 +80,11 @@ function PublishedGuideCard({ guide, done, icon }: { guide: ProcessGuide; done: 
 export function LiveProcessesTab({ query, onShowAll }: { query: string; onShowAll: () => void }) {
   const { S, services: { processes } } = useWF();
   const [category, setCategory] = useState<string | null>(null);
-  const list = useAsync("live-process-guides", () => processes!.search(""), !!processes);
+  const list = useLiveResource(
+    isLiveConfigured ? "published-process-guides" : "live-process-guides",
+    async () => (await processes!.search("")).data,
+    Boolean(processes),
+  );
   const needle = query.trim().toLowerCase();
   const activityCard = W.processes.activity as any;
   const activityMatches = Boolean(activityCard) && (!needle || [activityCard.title, activityCard.intro, ...(activityCard.keywords || [])].join(" ").toLowerCase().includes(needle));
@@ -89,10 +94,10 @@ export function LiveProcessesTab({ query, onShowAll }: { query: string; onShowAl
       <p className="small">Connect to Live Mode to browse verified processes.</p>
     </div>
   );
-  if (list.state === "loading") return <p role="status">Loading process guides…</p>;
-  if (list.state === "error") return <LoadError what="process guides" onRetry={list.reload} />;
+  if (list.status === "loading") return <p role="status">Loading process guides…</p>;
+  if (list.status === "error" || !list.data) return <LoadError what="process guides" onRetry={list.reload} />;
 
-  const all = list.result.data.filter(guide => !guide.isDemo && isCampusId(guide.id));
+  const all = list.data.filter(guide => !guide.isDemo && isCampusId(guide.id));
   const activity = activityCard;
   const featured = activityMatches;
   const matches = all.filter(guide => !needle || matchesGuide(guide, needle))

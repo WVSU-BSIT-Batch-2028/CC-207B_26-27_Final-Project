@@ -2,6 +2,7 @@
 import { useEffect, useRef, type ReactNode } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { I, sched, useWF } from "../core";
+import { prefetchLiveOffices } from "../live/Places";
 
 const TABS: [string, string, (has: boolean) => string][] = [
   ["home", "Home", () => "/home"],
@@ -17,6 +18,11 @@ export function Tabs({ on }: { on: "Home" | "Schedule" | "Map" | "Directory" }) 
   const idx = Math.max(0, TABS.findIndex((t) => t[1] === on));
   const from = useRef(prevTab == null ? idx : prevTab).current;
   useEffect(() => { prevTab = idx; }, [idx]);
+  useEffect(() => {
+    if (demo) return;
+    const timer = window.setTimeout(prefetchLiveOffices, 250);
+    return () => window.clearTimeout(timer);
+  }, [demo]);
   return (
     <>
       <nav className="tabs" aria-label="Main" style={{ ["--n" as string]: TABS.length }}>

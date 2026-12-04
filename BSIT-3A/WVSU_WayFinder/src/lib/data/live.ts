@@ -113,6 +113,17 @@ export async function liveList(): Promise<PlaceView[]> {
   return allRows.map(toView);
 }
 
+const BUILDING_SELECT = "select=id,kind,name,short_name,floor,parent_id,status,description,photo_url";
+const OFFICE_SELECT = "select=id,kind,name,short_name,floor,parent_id,status,description,parent:parent_id(id,kind,name,short_name,status)";
+
+/** Published buildings only, with slim columns for the Directory Buildings tab. */
+export async function liveBuildings(): Promise<PlaceView[]> {
+  const rows = await get<Row[]>(
+    `places?${BUILDING_SELECT}&status=eq.verified&kind=eq.building&order=name.asc,id.asc&limit=500`,
+  );
+  return rows.map(toView);
+}
+
 /**
  * Published offices only, with the building each one sits in. The Offices tab used to download every published
  * place (rooms included) and filter in the browser; this asks the database for offices alone.
@@ -121,7 +132,9 @@ export async function liveOffices(): Promise<PlaceView[]> {
   const pageSize = 500;
   const allRows: Row[] = [];
   for (let offset = 0; ; offset += pageSize) {
-    const page = await places(`kind=eq.office&order=name.asc,id.asc&limit=${pageSize}&offset=${offset}`);
+    const page = await get<Row[]>(
+      `places?${OFFICE_SELECT}&status=eq.verified&kind=eq.office&order=name.asc,id.asc&limit=${pageSize}&offset=${offset}`,
+    );
     allRows.push(...page);
     if (page.length < pageSize) break;
   }
