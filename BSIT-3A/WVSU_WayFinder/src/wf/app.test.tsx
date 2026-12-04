@@ -240,4 +240,39 @@ describe("redesigned WayFinder app", () => {
       Object.assign(bundledPaths, previous);
     }
   });
+
+  it("lets students zoom in, zoom out, wheel-zoom, and reset the camera in route mode", async () => {
+    at("/map/route?from=cict-building&to=quezon-hall&preview=1&walk=done");
+    const svg = await screen.findByRole("img", { name: "WVSU Main Campus map" });
+    const vbWidth = () => Number(svg.getAttribute("viewBox")!.split(" ")[2]);
+    const initialW = vbWidth();
+    expect(initialW).toBeGreaterThan(0);
+
+    await userEvent.click(screen.getByRole("button", { name: "Zoom in" }));
+    const zoomedInW = vbWidth();
+    expect(zoomedInW).toBeLessThan(initialW);
+    expect(screen.getByRole("button", { name: "Show the whole route" })).toBeVisible();
+
+    fireEvent.wheel(document.getElementById("routemap")!, { deltaY: -200 });
+    expect(vbWidth()).toBeLessThan(zoomedInW);
+
+    await userEvent.click(screen.getByRole("button", { name: "Zoom out" }));
+    expect(vbWidth()).toBeGreaterThan(zoomedInW * 0.8);
+
+    await userEvent.click(screen.getByRole("button", { name: "Show the whole route" }));
+    expect(vbWidth()).toBeCloseTo(initialW, 1);
+  });
+
+  it("displays bundled building photos for Library, Nursing, COP, and Administration", async () => {
+    for (const [id, name, file] of [
+      ["library", "Library", "/wf/buildings/library.jpg"],
+      ["nursing", "College of Nursing", "/wf/buildings/nursing.jpg"],
+      ["cop", "COP Building", "/wf/buildings/cop.jpg"],
+      ["administration", "Administration Building", "/wf/buildings/administration.jpg"],
+    ] as const) {
+      const view = at(`/map/place/${id}`);
+      expect(await screen.findByRole("img", { name })).toHaveAttribute("src", file);
+      view.unmount();
+    }
+  });
 });

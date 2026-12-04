@@ -19,7 +19,14 @@ type ImportArgs = {
 };
 export type StudentDatabase = {
   public: {
-    Tables: { class_sessions: { Row: ClassRow & { user_id: string; room_place_id: string | null }; Insert: never; Update: never; Relationships: [] } };
+    // Inserts go through import RPCs. Direct updates/deletes are allowed by RLS ("own classes") for
+    // the student's own rows, which is how the day/time change and delete actions write.
+    Tables: { class_sessions: {
+      Row: ClassRow & { user_id: string; room_place_id: string | null };
+      Insert: never;
+      Update: { weekday?: number; start_time?: string; end_time?: string; updated_at?: string };
+      Relationships: [];
+    } };
     Views: Record<never, never>;
     Functions: {
       import_student_timetable: { Args: ImportArgs; Returns: number };
@@ -186,4 +193,31 @@ export async function updateProfessor(owner: string, subject: Subject, professor
     expected_user: owner, meeting_ids: ids, professor,
   });
   if (error) throw error;
+}
+
+/** Moves one meeting to another day and/or time. Times are the app's "h:mm AM" strings. */
+export async function updateMeetingTime(owner: string, subject: Subject, index: number,
+  weekday: number, start: string, end: string) {
+  const id = subject.m[index]?.[5];
+  if (!id) throw new Error("Reload your timetable before editing.");
+  const clock = (minutes: number) => `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
+  const client = await requireAccount(owner);
+  const { data, error } = await client.from("class_sessions")
+    .update({ weekday, start_time: clock(mins(start)), end_time: clock(mins(end)), updated_at: new Date().toISOString() })
+    .eq("user_id", owner).eq("id", id).select("id");
+  if (error) throw error;
+  if (!data?.length) throw new Error("Reload your timetable before editing.");
+}
+
+/** Removes the given meetings (one meeting, or every meeting of a subject). */
+export async function deleteMeetings(owner: string, subject: Subject, indexes: number[]) {
+  const ids = indexes.map(i => subject.m[i]?.[5]);
+  if (!ids.length || !ids.every((id): id is string => Boolean(id))) {
+    throw new Error("Reload your timetable before deleting.");
+  }
+  const client = await requireAccount(owner);
+  const { data, error } = await client.from("class_sessions")
+    .delete().eq("user_id", owner).in("id", ids).select("id");
+  if (error) throw error;
+  if (!data?.length) throw new Error("Reload your timetable before deleting.");
 }

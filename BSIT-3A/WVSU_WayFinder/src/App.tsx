@@ -1,7 +1,7 @@
 import { LivePlaceDetail } from "./wf/live/Places";
 /* WVSU WayFinder: routes for the redesigned app (design source: ~/Downloads/WayFinder-SVGs). */
 import { needsSetup } from "./wf/live/account";
-import { Fragment, lazy, Suspense, useEffect, type ReactNode } from "react";
+import { Component, Fragment, lazy, Suspense, useEffect, type ErrorInfo, type ReactNode } from "react";
 import { Navigate, Route, Routes, useLocation, useMatch, useSearchParams, type Location } from "react-router-dom";
 import { StoreProvider, useWF } from "./wf/core";
 import { Intro, LiveAccount, Login, ProfileSetup, ProfileView, SigningIn, Welcome, WrongAccount } from "./wf/screens/Onboarding";
@@ -101,21 +101,53 @@ function Screens() {
   );
 }
 
+class AppErrorBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+  componentDidCatch(_error: unknown, _info: ErrorInfo) {
+    // Boundary displays a recoverable reload message.
+  }
+  render() {
+    if (this.state.failed) {
+      return (
+        <main role="alert" style={{ padding: 24, fontFamily: "system-ui, sans-serif", maxWidth: 460, margin: "40px auto" }}>
+          <h1>Something went wrong</h1>
+          <p>WayFinder ran into an unexpected display error. Reload to try again.</p>
+          <button type="button" onClick={() => window.location.reload()}>Reload page</button>
+        </main>
+      );
+    }
+    return this.props.children;
+  }
+}
+
 export default function App({ mode = appMode }: { mode?: AppMode }) {
   const admin = useMatch("/admin/*");
   const demo = mode === "demo";
-  if (admin && !demo) return <Suspense fallback={<main role="status">Loading administrator dashboard…</main>}><AdminRoutes /></Suspense>;
+  if (admin && !demo) {
+    return (
+      <AppErrorBoundary>
+        <Suspense fallback={<main role="status">Loading administrator dashboard…</main>}>
+          <AdminRoutes />
+        </Suspense>
+      </AppErrorBoundary>
+    );
+  }
   return (
-    <StoreProvider key={mode} mode={mode}>
-      <div className="stage">
-        <div className={demo ? "phone has-demo-indicator" : "phone"} role="application" aria-label="WayFinder app">
-          {demo && <div className="demo-indicator">Demo Mode</div>}
-          <div className="screen" id="app" aria-live="polite">
-            {admin ? <Unavailable title="Admin dashboard" message="Administration requires Live Mode." /> : <Screens />}
+    <AppErrorBoundary>
+      <StoreProvider key={mode} mode={mode}>
+        <div className="stage">
+          <div className={demo ? "phone has-demo-indicator" : "phone"}>
+            {demo && <div className="demo-indicator">Demo Mode</div>}
+            <div className="screen" id="app">
+              {admin ? <Unavailable title="Admin dashboard" message="Administration requires Live Mode." /> : <Screens />}
+            </div>
+            {demo && <PushHost />}
           </div>
-          {demo && <PushHost />}
         </div>
-      </div>
-    </StoreProvider>
+      </StoreProvider>
+    </AppErrorBoundary>
   );
 }

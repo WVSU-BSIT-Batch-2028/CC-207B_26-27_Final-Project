@@ -2,6 +2,7 @@
    The phone frame goes away: the bottom tab bar becomes a left sidebar, reading screens sit in a centred
    column, sheets become centred dialogs, and the map fills the window with its card as a side panel. */
 .tabs-brand { display: none; }
+.tabs-label { display: none; }
 
 @media (min-width: 960px) {
   :root { --side-w: 248px; --col: 760px; --panel-w: 400px; --gap: 24px; }
@@ -18,6 +19,8 @@
     padding: 22px 14px; background: var(--paper); border-top: 0; border-right: 1px solid var(--line); }
   .tabs-brand { display: block; padding: 2px 10px 26px; border-radius: 12px; }
   .tabs-brand img { width: 172px; height: auto; }
+  /* section label, as in the admin rail */
+  .tabs-label { display: block; padding: 18px 12px 6px; color: var(--muted); font-size: 13px; font-weight: 700; }
   .tab-ind { display: none; }
   .tab { flex: none; flex-direction: row; justify-content: flex-start; align-items: center; gap: 12px; min-height: 50px; padding: 0 14px 0 6px; border-radius: 14px;
     font-size: 15.5px; font-weight: 700; color: var(--body); transition: background-color .15s ease, color .15s ease; }
@@ -37,7 +40,7 @@
 
   /* ---------- sheets become centred dialogs; notices move to the corner ---------- */
   .sheet { left: calc(50% - min(280px, 50% - 24px)); right: auto; width: min(560px, 100% - 48px); bottom: var(--gap); border-radius: 26px; }
-  .ask-sheet { max-height: min(86%, 760px); }
+  .ask-sheet { left: clamp(calc(var(--side-w) + var(--gap)), calc(50% + var(--side-w) / 2 - min(280px, 50% - 24px)), calc(100% - min(560px, 100% - 48px) - var(--gap))); max-height: min(86%, 760px); }
   .toast { left: auto; right: var(--gap); top: var(--gap); width: 420px; }
   .push-wrap { left: auto; right: var(--gap); top: var(--gap); width: 400px; }
 
@@ -62,4 +65,20 @@
   /* building / room card: under the back button, as tall as it needs */
   .map-sheet.compact, .map-sheet:not(.explore) { top: 92px; bottom: auto; max-height: calc(100% - 92px - var(--gap)); padding-top: 18px; }
   .map-ctrl, .home-map .map-ctrl { top: var(--gap); right: var(--gap); }
+}
+
+/* Wide-screen sidebar in the admin's blue: white emblem beside the white wordmark, white labels, and the selected
+   page as a lighter blue pill with the gold disc behind its icon. */
+@media (min-width: 960px) {
+  .tabs { background: linear-gradient(135deg, #0f2459 0%, #1b3c8a 52%, #2e62b0 100%); border-right: 0; color: #fff; }
+  /* Stacked, centred brand: emblem above the wordmark, as on the admin sign-in and sidebar. */
+  .tabs-brand { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 10px 10px 30px; }
+  .tabs-brand .tabs-emblem { width: 58px; height: 58px; flex: none; opacity: .92; }
+  .tabs-brand .tabs-wordmark { width: 176px; height: auto; flex: none; }
+  .tabs-label { color: rgba(255, 255, 255, .6); }
+  .tab { color: rgba(255, 255, 255, .86); }
+  .tab:hover { background: rgba(255, 255, 255, .1); color: #fff; }
+  .tab .tab-ic { color: #fff; }
+  .tab.on { background: rgba(255, 255, 255, .16); color: #fff; }
+  .tab.on .tab-ic { color: var(--navy); }
 }

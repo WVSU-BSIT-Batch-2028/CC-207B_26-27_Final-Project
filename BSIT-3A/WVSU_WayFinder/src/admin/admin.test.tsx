@@ -69,8 +69,11 @@ describe("administrator routes in the redesigned app", () => {
     await userEvent.click(screen.getByText("Transcript request"));
     expect(screen.getByText("Check your student number.")).toBeVisible();
     expect(screen.getByText("Student ID")).toBeVisible();
-    expect(screen.getByText("Submit the request")).toBeVisible();
-    expect(screen.getByText("Registrar's Office")).toBeVisible();
+    // The route timeline and the step instructions both name the step and its office.
+    expect(screen.getAllByText("Submit the request")[0]).toBeVisible();
+    // One meter in the list row and one in the expanded route; the transcript guide has 1 of 1 steps mapped.
+    expect(screen.getAllByRole("progressbar", { name: "Steps mapped to offices" }).map((bar) => bar.getAttribute("aria-valuenow"))).toContain("1");
+    expect(screen.getAllByText("Registrar's Office")[0]).toBeVisible();
 
     await userEvent.type(screen.getByRole("searchbox", { name: "Search processes" }), "draft");
     expect(screen.queryByText("Transcript request")).toBeNull();
@@ -385,6 +388,135 @@ describe("administrator routes in the redesigned app", () => {
     }));
 
     const img = await screen.findByRole("img", { name: "College of Nursing" });
-    expect(img).toHaveAttribute("src", "https://cdn.example.test/nursing-live.jpg");
+    await waitFor(() => expect(img).toHaveAttribute("src", "https://cdn.example.test/nursing-live.jpg"));
+  });
+
+  it("rejects non-https photo URLs, unpaired/out-of-range coordinates, and exposes sign out on Settings", async () => {
+    const saves: unknown[] = [];
+    await renderApp("/admin/buildings", vi.fn(async (input, init) => {
+      const { pathname } = new URL(String(input));
+      if (pathname === "/api/admin/login") return json({ expires_at: expiresAt(), user });
+      if (pathname === "/api/admin/session") return json({ user, expires_at: expiresAt() });
+      if (pathname === "/api/admin/rest/wayfinder_admin_faculty") return json([]);
+      if (pathname === "/api/admin/rest/wayfinder_admin_places") return json([]);
+      if (pathname === "/api/admin/rest/rpc/wayfinder_admin_list_processes") return json([]);
+      if (pathname === "/api/admin/rest/rpc/save_wayfinder_place") {
+        saves.push(init?.body);
+        return json("wf-building-invalid");
+      }
+      if (pathname === "/api/admin/logout") return new Response(null, { status: 204 });
+      throw new Error(`Unexpected request to ${pathname}`);
+    }));
+    await signIn();
+
+    await userEvent.click(await screen.findByRole("button", { name: "Add building" }));
+    const drawer = within(await screen.findByRole("dialog"));
+    await userEvent.type(drawer.getByRole("textbox", { name: /^Name/ }), "Invalid Hall");
+    await userEvent.type(drawer.getByLabelText(/Card photo URL/), "javascript:alert(1)");
+    await userEvent.click(drawer.getByRole("button", { name: "Save" }));
+    expect(await drawer.findByRole("alert")).toHaveTextContent("Card photo URL must begin with https://.");
+
+    await userEvent.clear(drawer.getByLabelText(/Card photo URL/));
+    await userEvent.type(drawer.getByLabelText("Latitude"), "95");
+    await userEvent.click(drawer.getByRole("button", { name: "Save" }));
+    expect(await drawer.findByRole("alert")).toHaveTextContent("Enter both longitude and latitude");
+
+    await userEvent.type(drawer.getByLabelText("Longitude"), "122.5");
+    await userEvent.click(drawer.getByRole("button", { name: "Save" }));
+    expect(await drawer.findByRole("alert")).toHaveTextContent("Latitude must be between -90 and 90.");
+    expect(saves).toHaveLength(0);
+
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+    await userEvent.click(screen.getByRole("link", { name: "Settings" }));
+    const settingsSignOuts = await screen.findAllByRole("button", { name: "Sign out" });
+    expect(settingsSignOuts.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it("deletes and bulk-updates locations with confirmation dialogs", async () => {
+    let places: Record<string, unknown>[] = [
+      { id: "wf-office-reg", kind: "office", name: "Registrar", status: "unverified", updated_at: "2026-12-01T10:00:00Z" },
+      { id: "wf-room-101", kind: "room", name: "Room 101", status: "unverified", updated_at: "2026-12-01T10:00:00Z" },
+    ];
+    const deleteCalls: unknown[] = [];
+
+    await renderApp("/admin/directory", vi.fn(async (input, init) => {
+      const { pathname } = new URL(String(input));
+      if (pathname === "/api/admin/login") return json({ expires_at: expiresAt(), user });
+      if (pathname === "/api/admin/session") return json({ user, expires_at: expiresAt() });
+      if (pathname === "/api/admin/rest/wayfinder_admin_faculty") return json([]);
+      if (pathname === "/api/admin/rest/wayfinder_admin_places") return json(places);
+      if (pathname === "/api/admin/rest/rpc/wayfinder_admin_list_processes") return json([]);
+      if (pathname === "/api/admin/rest/rpc/save_wayfinder_place" && init?.method === "POST") {
+        const body = JSON.parse(String(init.body));
+        places = places.map((p) => (p.id === body.p_id ? { ...p, status: body.p_values.status } : p));
+        return json(body.p_id);
+      }
+      if (pathname === "/api/admin/rest/rpc/delete_wayfinder_place" && init?.method === "POST") {
+        const body = JSON.parse(String(init.body));
+        deleteCalls.push(body);
+        places = places.filter((p) => p.id !== body.p_id);
+        return json(body.p_id);
+      }
+      throw new Error(`Unexpected request to ${pathname}`);
+    }));
+    await signIn();
+
+    await screen.findByText("Room 101");
+    await userEvent.click(screen.getAllByRole("checkbox", { name: "Select location" })[0]);
+    await userEvent.click(within(screen.getByRole("region", { name: "Bulk location actions" })).getByRole("button", { name: "Publish" }));
+    expect(await screen.findByRole("status")).toHaveTextContent("Updated 1 location to Published.");
+
+    await userEvent.click(screen.getByRole("button", { name: "Delete Room 101" }));
+    const dialog = await screen.findByRole("dialog", { name: "Delete location?" });
+    expect(within(dialog).getByText(/Are you sure you want to delete/i)).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Delete location" }));
+
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(await screen.findByRole("status")).toHaveTextContent("Removed Room 101 from the directory.");
+    expect(screen.queryByText("Room 101")).toBeNull();
+    expect(deleteCalls).toEqual([{ p_id: "wf-room-101" }]);
+  });
+
+  it("uses in-app confirmation dialogs in ProcessEditor for publishing and deleting drafts", async () => {
+    let guides = [
+      { id: "proc-draft", name: "Draft Intake", status: "unverified", is_published: false, published_once: false, archived: false,
+        revision: 1, source: "Registrar memo", requirements: [], steps: [{ position: 1, title: "Apply", action: "Submit" }] },
+    ];
+    const deleted: unknown[] = [];
+
+    await renderApp("/admin/processes", vi.fn(async (input, init) => {
+      const { pathname } = new URL(String(input));
+      if (pathname === "/api/admin/login") return json({ expires_at: expiresAt(), user });
+      if (pathname === "/api/admin/session") return json({ user, expires_at: expiresAt() });
+      if (pathname === "/api/admin/rest/wayfinder_admin_faculty") return json([]);
+      if (pathname === "/api/admin/rest/wayfinder_admin_places") return json([]);
+      if (pathname === "/api/admin/rest/rpc/wayfinder_admin_list_processes") return json(guides);
+      if (pathname === "/api/admin/rest/rpc/wayfinder_admin_delete_process" && init?.method === "POST") {
+        const body = JSON.parse(String(init.body));
+        deleted.push(body);
+        guides = [];
+        return json(body.p_id);
+      }
+      throw new Error(`Unexpected request to ${pathname}`);
+    }));
+    await signIn();
+
+    await userEvent.click(await screen.findByText("Draft Intake"));
+    await userEvent.click(screen.getByRole("button", { name: "Edit process" }));
+
+    await userEvent.click(screen.getByRole("button", { name: "Verify & publish" }));
+    const pubDialog = await screen.findByRole("dialog", { name: "Publish process guide?" });
+    await userEvent.click(within(pubDialog).getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+
+    await userEvent.click(screen.getByRole("button", { name: "Delete draft" }));
+    const delDialog = await screen.findByRole("dialog", { name: "Delete draft guide?" });
+    await userEvent.click(within(delDialog).getByRole("button", { name: "Delete draft" }));
+
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(await screen.findByRole("status")).toHaveTextContent("Draft process deleted.");
+    expect(deleted).toEqual([{ p_id: "proc-draft" }]);
   });
 });

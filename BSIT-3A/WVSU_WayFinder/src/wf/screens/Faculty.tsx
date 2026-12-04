@@ -1,8 +1,7 @@
-import { useRefreshOnFocus } from "../live/Places";
+import { useLiveResource, useRefreshOnFocus } from "../live/Places";
 import { useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import type { DataResult, Faculty } from "../../lib/types";
-import { useAsync } from "../../lib/usePlaces";
 import { I, W, enc, useWF } from "../core";
 import { BUNDLED_ROOMS } from "../data/roomDirectory";
 import { Bar, Tabs } from "../ui/chrome";
@@ -19,11 +18,11 @@ export function FacultyList({ query }: { query: string }) {
 }
 
 function FacultyResults({ query, search }: { query: string; search: (query: string) => Promise<DataResult<Faculty[]>> }) {
-  const result = useAsync(query, () => search(query));
+  const result = useLiveResource(`faculty:${query}`, () => search(query));
   useRefreshOnFocus(result.reload);
-  if (result.state === "error") return <FacultyLoadError retry={result.reload} />;
-  if (result.state !== "done") return <p role="status">Loading faculty…</p>;
-  const { data, mode } = result.result;
+  if (result.status === "error") return <FacultyLoadError retry={result.reload} />;
+  if (result.status !== "done" || !result.data) return <p role="status">Loading faculty…</p>;
+  const { data, mode } = result.data;
   return <>
     {mode === "demo" && <p className="small">Sample faculty records</p>}
     {data.length ? <div className="list">{data.map((faculty) => (
@@ -74,10 +73,10 @@ function FacultyDetails({ faculty }: { faculty: Faculty }) {
 }
 
 function Profile({ id, getFaculty }: { id: string; getFaculty: (id: string) => Promise<DataResult<Faculty | null>> }) {
-  const result = useAsync(id, () => getFaculty(id));
-  if (result.state === "error") return <FacultyLoadError retry={result.reload} />;
-  if (result.state !== "done") return <p role="status">Loading faculty profile…</p>;
-  return result.result.data ? <FacultyDetails faculty={result.result.data} /> : <p>Faculty profile unavailable.</p>;
+  const result = useLiveResource(`faculty-profile:${id}`, () => getFaculty(id));
+  if (result.status === "error") return <FacultyLoadError retry={result.reload} />;
+  if (result.status !== "done" || !result.data) return <p role="status">Loading faculty profile…</p>;
+  return result.data.data ? <FacultyDetails faculty={result.data.data} /> : <p>Faculty profile unavailable.</p>;
 }
 
 export function FacultyProfile() {

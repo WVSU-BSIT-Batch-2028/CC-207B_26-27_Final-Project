@@ -59,8 +59,22 @@ export interface Faculty {
   isDemo: boolean;
 }
 
-export interface ProcessRequirement { position: number; kind: "document" | "note"; text: string }
+/** `documentId` links a document requirement to an attached sample or template (process_documents), when one is set. */
+export interface ProcessRequirement { position: number; kind: "document" | "note"; text: string; documentId?: string }
 export interface ProcessStep { position: number; officePlaceId?: string; title: string; action: string }
+/** A sample or template file attached to a process guide (migration 0024). */
+export interface ProcessDocument {
+  id: string;
+  label: string;
+  fileName: string;
+  mimeType: string;
+  sizeBytes: number;
+  /** Storage object path, `<processId>/<uuid>.<ext>`. Used by the administrator to remove the file. */
+  storagePath: string;
+  /** Public download URL. Students download it directly. */
+  url: string;
+}
+
 export interface ProcessGuide {
   id: string;
   name: string;
@@ -69,6 +83,8 @@ export interface ProcessGuide {
   source?: string;
   requirements: ProcessRequirement[];
   steps: ProcessStep[];
+  /** Sample or template files. Optional: demo data and guides from before migration 0024 have none. */
+  documents?: ProcessDocument[];
   isDemo: boolean;
 }
 

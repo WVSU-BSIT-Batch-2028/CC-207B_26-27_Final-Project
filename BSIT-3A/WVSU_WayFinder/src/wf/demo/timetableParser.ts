@@ -42,7 +42,8 @@ export function groupWords(words: Word[]): Word[][] {
   const rows: Word[][] = [];
   for (const word of [...words].sort((a, b) => wordY(a) - wordY(b))) {
     const row = rows.at(-1);
-    if (row && Math.abs(wordY(word) - wordY(row[0])) <= Math.max(2, Math.min(word[4] - word[2], row[0][4] - row[0][2]) * .53)) row.push(word);
+    // Small punctuation boxes (a dash between times) must still join the row of the text beside them.
+    if (row && Math.abs(wordY(word) - wordY(row[0])) <= Math.max(2, Math.max(word[4] - word[2], row[0][4] - row[0][2]) * .53)) row.push(word);
     else rows.push([word]);
   }
   return rows.map(row => row.sort((a, b) => a[1] - b[1]));
@@ -53,14 +54,61 @@ const codeOf = (value: string) => {
   return result ? `${result[1].replaceAll("0", "O")} ${result[2]}` : undefined;
 };
 
+const isScheduleHeader = (row: Word[]) => {
+  const labels = row.map(word => word[0].toLowerCase());
+  return labels.includes("schedule") && labels.some(label => ["lec", "lab", "units"].includes(label))
+    && (labels.includes("description") || (labels.includes("subject") && labels.includes("room")));
+};
+// Certificate of Registration tables: Code | Subject | Days | Time | Room | Instructor.
+const isRegistrationHeader = (row: Word[]) => {
+  const labels = row.map(word => word[0].toLowerCase());
+  return labels.some(label => label === "days" || label === "day") && labels.includes("time")
+    && labels.some(label => label === "code" || label === "subject");
+};
+
+/** Splits one table row into cells: a gap wider than a word space separates columns. */
+function splitCells(row: Word[]): string[] {
+  const cells: Word[][] = [];
+  const gap = Math.max(6, (row[0][4] - row[0][2]) * .9);
+  for (const word of row) {
+    const last = cells.at(-1);
+    if (last && word[1] - last.at(-1)![3] <= gap) last.push(word);
+    else cells.push([word]);
+  }
+  return cells.map(cell => join(cell));
+}
+
+function parseRegistration(body: Word[][], hasRoom: boolean): Timetable {
+  const subjects: Subject[] = [], warnings: string[] = [];
+  let subject: Subject | undefined;
+  for (const row of body) {
+    const cells = splitCells(row);
+    const dayIndex = cells.findIndex((text, i) => i + 1 < cells.length && parseMeetings(`${text} ${cells[i + 1]}`).length > 0);
+    const codeIndex = cells.slice(0, 2).findIndex((text, i) => codeOf(text) && (dayIndex < 0 || i < dayIndex));
+    if (codeIndex >= 0) {
+      subject = { code: codeOf(cells[codeIndex])!, title: cells.slice(codeIndex + 1, dayIndex < 0 ? undefined : dayIndex).join(" "), m: [] };
+      subjects.push(subject);
+    }
+    if (dayIndex < 0 || !subject) continue;
+    const room = hasRoom ? cells[dayIndex + 2] : undefined;
+    const meetings = parseMeetings(`${cells[dayIndex]} ${cells[dayIndex + 1]}`, room);
+    if (!meetings.length) warnings.push(`Check the printed meeting times for ${subject.code}.`);
+    subject.m.push(...meetings);
+  }
+  return { subjects: subjects.filter(item => item.m.length), warnings };
+}
+
 export function parseTimetable(words: Word[]): Timetable {
   const rows = groupWords(words), subjects: Subject[] = [], warnings: string[] = [];
-  const headerIndex = rows.findIndex(row => {
-    const labels = row.map(word => word[0].toLowerCase());
-    return labels.includes("schedule") && labels.some(label => ["lec", "lab", "units"].includes(label))
-      && (labels.includes("description") || (labels.includes("subject") && labels.includes("room")));
-  });
+  const headerIndex = rows.findIndex(row => isScheduleHeader(row) || isRegistrationHeader(row));
   if (headerIndex < 0) return { subjects, warnings };
+  if (!isScheduleHeader(rows[headerIndex])) {
+    const registration = parseRegistration(rows.slice(headerIndex + 1), rows[headerIndex].some(word => word[0].toLowerCase() === "room"));
+    for (const subject of registration.subjects) {
+      if (subject.m.some(m => !m[3] || /^TBA$/i.test(m[3]))) registration.warnings.push(`A classroom for ${subject.code} needs review.`);
+    }
+    return { subjects: registration.subjects, warnings: [...new Set(registration.warnings)] };
+  }
   const header = rows[headerIndex], column = (label: string) => header.find(word => word[0].toLowerCase() === label);
   const schedule = column("schedule")!;
   const units = (column("lec") ?? column("lab") ?? column("units"))!;
@@ -82,8 +130,11 @@ export function parseTimetable(words: Word[]): Timetable {
       const below = i + 1 < anchors.length ? (anchors[i + 1].y + anchor.y) / 2 : anchor.y + padding * 3;
       const band = body.filter(row => wordY(row[0]) >= above && wordY(row[0]) < below);
       const title = field(band, x, units[1] - padding);
-      const timing = field(band, schedule[1] - padding * 2);
-      const m = parseMeetings(timing);
+      // Keep the room and instructor out of the timing text so the faculty name never reads as a room.
+      const roomStart = room ? room[1] - padding * 2.5 : Infinity;
+      const timing = field(band, schedule[1] - padding * 2, roomStart);
+      const roomText = room ? field(band, roomStart, faculty ? faculty[1] - padding / 2 : Infinity) : undefined;
+      const m = parseMeetings(timing, roomText);
       if (m.length) subjects.push({ code: anchor.code, title, m });
       const ranges = timing.match(/\d{1,2}:\d{2}\s*(?:[AP]M)?\s*[-–—]/gi)?.length ?? 0;
       if (!m.length || m.length < ranges) warnings.push(`Check the printed meeting times for ${anchor.code}.`);

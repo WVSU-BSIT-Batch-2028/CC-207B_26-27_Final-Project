@@ -99,7 +99,7 @@ export function Intro() {
   useEffect(() => {
     const tr = track.current; if (!tr) return; let t = 0;
     const on = () => { clearTimeout(t); t = window.setTimeout(() => { const k = Math.round(tr.scrollLeft / tr.clientWidth); setI(k); setP({ i: String(k) }, { replace: true }); }, 60); };
-    tr.addEventListener("scroll", on); return () => tr.removeEventListener("scroll", on);
+    tr.addEventListener("scroll", on); return () => { clearTimeout(t); tr.removeEventListener("scroll", on); };
   }, [setP]);
   return (
     <section className="view intro" data-i={i}>
@@ -370,7 +370,7 @@ export function ProfileSetup() {
   const next = step < 3 ? "Continue" : edit ? "Save changes" : "Finish setup";
   let body;
   if (step === 1) body = <>
-    <div className="pf-f"><span className="label" id="role-l">I am a</span><div className="seg" role="radiogroup" aria-labelledby="role-l">{ROLES.map(([v, t]) => <button key={v} type="button" role="radio" aria-checked={x.role === v} aria-pressed={x.role === v} onClick={() => put("role", v)}>{t}</button>)}</div></div>
+    <div className="pf-f"><span className="label" id="role-l">I am a</span><div className="seg" role="radiogroup" aria-labelledby="role-l">{ROLES.map(([v, t]) => <button key={v} type="button" role="radio" aria-checked={x.role === v} onClick={() => put("role", v)}>{t}</button>)}</div></div>
     <Input c={c3} k="first" label="First name" autoComplete="given-name" autoCapitalize="words" />
     <div className="pf-row"><Input c={c3} k="mi" label={<>M.I. <span className="pf-opt">(optional)</span></>} maxLength={3} autoComplete="additional-name" aria-label="Middle initial, optional" /><Input c={c3} k="last" label="Last name" autoComplete="family-name" /></div>
     <Input c={c3} k="id" label={stu ? "Student number" : "Employee number"} hint="As printed on your WVSU ID" autoComplete="off" spellCheck={false} placeholder="e.g. 2023M0482" />
@@ -382,7 +382,7 @@ export function ProfileSetup() {
       {x.role !== "staff" && <Select c={c3} k="college" label="College" opts={W.colleges.map((k: any) => [k.id, `${k.name} (${k.short})`])} ph="Choose your college" />}
       {stu ? <>
         <Select c={c3} k="program" label="Course" opts={(c ? c.programs : []).map((v: string) => [v, v])} ph={c ? "Choose your course" : "Choose your college first"} />
-        <div className={`pf-f${err.year ? " bad" : ""}`}><span className="label" id="yr-l">Year level</span><div className="seg pf-years" role="radiogroup" aria-labelledby="yr-l" {...inv("year")}>{YEARS.map((v) => <button key={v} type="button" role="radio" aria-checked={x.year === v} aria-pressed={x.year === v} onClick={() => put("year", v)}>{v}</button>)}</div><Err k="year" err={err} /></div>
+        <div className={`pf-f${err.year ? " bad" : ""}`}><span className="label" id="yr-l">Year level</span><div className="seg pf-years" role="radiogroup" aria-labelledby="yr-l" {...inv("year")}>{YEARS.map((v) => <button key={v} type="button" role="radio" aria-checked={x.year === v} onClick={() => put("year", v)}>{v}</button>)}</div><Err k="year" err={err} /></div>
         <Input c={c3} k="section" label="Section" hint="The letter or number after your year, like 3-B" maxLength={6} autoComplete="off" placeholder="e.g. B" />
       </> : x.role === "faculty" ? <Input c={c3} k="dept" label="Department" placeholder="e.g. Information Technology" />
         : <><Select c={c3} k="office" label="Office" opts={Object.entries(W.offices).map(([k, o]: [string, any]) => [k, o.name] as [string, string]).sort((a, b) => a[1].localeCompare(b[1]))} ph="Choose your office" /><Input c={c3} k="position" label="Position" placeholder="e.g. Administrative Aide" /></>}

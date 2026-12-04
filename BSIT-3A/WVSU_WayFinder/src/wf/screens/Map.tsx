@@ -2,7 +2,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { CAMPUS, I, Needle, W, asset, enc, processForMode, resolveBuildingPhoto, useLiveBuildingPhotos, useWF, useWide, type State } from "../core";
-import { Bar, Tabs, Toast } from "../ui/chrome";
+import { Bar, Tabs, Toast, esc } from "../ui/chrome";
 import { Unavailable } from "../ui/Unavailable";
 import { CAT_LABEL, SHAPE_META, isGate, metaOf, placeLabels, type MapCat } from "./mapLabels";
 import { procDone, procStops, nextOf, stopState, shortOf, ProgressBar } from "./Directory";
@@ -23,7 +23,7 @@ const destinationQuery = (room?: string | null, office?: string | null) => `${ro
 const routeHref = (from: string, to: string, room?: string | null, office?: string | null) => `/map/route?from=${enc(from)}&to=${enc(to)}${destinationQuery(room, office)}`;
 const routePlaceId = (id: string) => id === "main-gate" ? "outline-entrancemaingate" : id;
 const chooseStartLabel = "Choose a starting point";
-const routeCamera = (p: URLSearchParams) => ["camX", "camY"].filter((key) => p.has(key)).map((key) => `&${key}=${enc(p.get(key)!)}`).join("");
+const routeCamera = (p: URLSearchParams) => ["camX", "camY", "camZ"].filter((key) => p.has(key)).map((key) => `&${key}=${enc(p.get(key)!)}`).join("");
 const routeOrigin = (p: URLSearchParams) => p.get("from") === "route" ? `&from=route${p.get("routeStart") ? `&routeStart=${enc(p.get("routeStart")!)}` : ""}${p.get("preview") === "1" ? "&preview=1" : ""}${routeCamera(p)}` : "";
 const startPt = (S: State) => { if (!S.start) return null; if (S.start.pt) return S.start.pt; const s = S.start.shape && shapeBy(S.start.shape); return s ? [s.cx, s.cy] : null; };
 
@@ -171,7 +171,7 @@ function usePanZoom(key: string) {
 /** Tapping a building opens its card; buildings with no record get a toast. */
 function useTapShape() {
   const nav = useNavigate(), { set } = useWF();
-  return (name: string) => { const id = placeByShape(name); if (id) nav(`/map/place/${id}`); else set((d) => { d.toast = `<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M5 21V4h9v17M14 9h5v12"/><path d="M8 8h3M8 12h3M8 16h3"/></svg><span><b>${name}</b> · no details recorded yet</span>`; }); };
+  return (name: string) => { const id = placeByShape(name); if (id) nav(`/map/place/${id}`); else set((d) => { d.toast = `<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M5 21V4h9v17M14 9h5v12"/><path d="M8 8h3M8 12h3M8 16h3"/></svg><span><b>${esc(name)}</b> · no details recorded yet</span>`; }); };
 }
 
 /* ---------- 18–19 campus map + search ---------- */
@@ -181,7 +181,7 @@ export function MapHome() {
   // A building with a record opens its card; one without is highlighted where it stands, with its name.
   const go = (name: string) => { if (placeByShape(name)) { tapRecord(name); return; }
     setPick(name); setOpen(false); setFly((f) => ({ name, n: (f?.n || 0) + 1 }));
-    set((d) => { d.toast = `<b>${metaOf(name).full}</b><span> · no details recorded yet</span>`; }); };
+    set((d) => { d.toast = `<b>${esc(metaOf(name).full)}</b><span> · no details recorded yet</span>`; }); };
   useEffect(() => { if (demo && p.get("guest")) set((d) => { d.signed = false; }); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const routeFrom = p.get("routeFrom");
   const previewMode = p.get("preview") === "1" ? "&preview=1" : "";
@@ -282,11 +282,10 @@ function useFloorPlan({ id, pl, floor, plan, hlR, hlKey, isDest, keep, picked, h
 
 /* ---------- 20 / 21 / 28 place: building card, room or office on its floor plan ---------- */
 export function Place() {
-  const { id = "" } = useParams(), [p] = useSearchParams(), { S, set, demo } = useWF(), loc = useLocation(), wide = useWide();
+  const { id = "" } = useParams(), [p] = useSearchParams(), { S, demo } = useWF(), loc = useLocation(), wide = useWide();
   const livePhotos = useLiveBuildingPhotos();
   const pl = W.places[id];
   const room = p.get("room"), oid = p.get("office"), office = oid ? W.offices[oid] : null, from = p.get("from");
-  useEffect(() => { if (from === "ask") set((d) => { d.from = "/ask/answer"; }); }, [from]); // eslint-disable-line react-hooks/exhaustive-deps
   const floorPlanProps = (() => {
     if (!pl || (!room && !office && !p.get("floor"))) return null;
     const r0 = resolveRoom(pl, room || office?.room), r = r0?.rect ? r0 : null;
@@ -307,8 +306,8 @@ export function Place() {
   const fromClass = from === "class";
   const backRoute = p.get("routeStart");
   const startPicker = `/map/start?for=${enc(id)}${destinationQuery(room, oid)}`;
-  const backTo = fromStops ? `/map/stops?pid=${p.get("pid")}` : fromProcess ? `/directory/process/${p.get("pid")}?step=${p.get("step") || 0}` : fromOffice ? `/directory/office/${oid}` : fromRoute && backRoute ? `${routeHref(backRoute, id, room, oid)}&walk=done${p.get("preview") === "1" ? "&preview=1" : ""}${routeCamera(p)}` : from === "ask" || (S.from === "/ask/answer" && from !== "map" && !fromRoute) ? "/ask/answer" : fromClass ? null : "/map";
-  const backLabel = fromStops ? "All stops" : fromProcess ? `Back to ${process.short} steps` : fromOffice ? W.offices[oid!].name : fromRoute ? "Route" : fromClass ? "Class" : backTo === "/ask/answer" ? "Answer" : "Map";
+  const backTo = fromStops ? `/map/stops?pid=${p.get("pid")}` : fromProcess ? `/directory/process/${p.get("pid")}?step=${p.get("step") || 0}` : fromOffice ? `/directory/office/${oid}` : fromRoute && backRoute ? `${routeHref(backRoute, id, room, oid)}&walk=done${p.get("preview") === "1" ? "&preview=1" : ""}${routeCamera(p)}` : from === "ask" ? (demo ? "/ask/answer" : "/ask") : fromClass ? null : "/map";
+  const backLabel = fromStops ? "All stops" : fromProcess ? `Back to ${process.short} steps` : fromOffice ? W.offices[oid!].name : fromRoute ? "Route" : fromClass ? "Class" : backTo === "/ask/answer" || backTo === "/ask" ? "Answer" : "Map";
   const opening = !p.get("floor") && !p.get("settled");
   const mapEl = <CampusMap pad={wide ? PANEL_PAD : undefined} reserve={wide ? [PANEL_KEEP] : [{ x: 0, y: 0, w: 220, h: 70 }]} focus={pl.shape} sel={pl.shape} onTapShape={tap} />;
   const topBar = <div className="map-top"><div className="row"><BackPill to={backTo} label={backLabel} /></div></div>;
@@ -324,7 +323,7 @@ export function Place() {
         <div className="map-wrap">{mapEl}</div>{topBar}
         <div className={`map-sheet compact${opening ? " open" : ""}`} key={loc.key}>
           <div className="grab" />
-          {photo && <div className="bphoto"><img src={photo.src} alt={pl.name} width={photo.w} height={photo.h} style={photo.focus ? { objectPosition: photo.focus } : undefined} />
+          {photo && <div className="bphoto"><img src={photo.src} alt={pl.name} width={photo.w} height={photo.h} style={photo.focus ? { objectPosition: photo.focus } : undefined} onError={(e) => { if (photo.fallbackSrc && e.currentTarget.src !== new URL(photo.fallbackSrc, window.location.origin).href) e.currentTarget.src = photo.fallbackSrc; }} />
             {photo.credit && (demo ? <span className="ph-credit">{photo.credit.text}</span> : <a className="ph-credit" href={photo.credit.url} target="_blank" rel="noopener">{photo.credit.text}</a>)}</div>}
           <div className="row" style={{ alignItems: "flex-start" }}><div className="stack" style={{ flex: 1, gap: 3, minWidth: 0 }}>
             <p className="label">BUILDING</p><h1 className="h1" style={{ fontSize: 26 }}>{pl.name}</h1>
@@ -380,7 +379,8 @@ export function FloorView() {
   const r0 = resolveRoom(pl, room || office?.room), r = r0?.rect ? r0 : null;
   const hlName = room ? r0 ? roomTitle(r0) : room : office?.short || office?.name || "";
   const floor = +(p.get("floor") ?? r0?.planFloor ?? pl?.floors[0] ?? 0), plan = pl?.plans?.[floor];
-  const wide = plan ? plan.w / plan.h > 1.7 : false, z = Math.max(1, Math.min(3, +(p.get("z") || (wide ? 2 : 1.5))));
+  const rawZ = Number(p.get("z"));
+  const wide = plan ? plan.w / plan.h > 1.7 : false, z = Math.max(1, Math.min(3, Number.isFinite(rawZ) && rawZ > 0 ? rawZ : (wide ? 2 : 1.5)));
   const keep = destinationQuery(room, oid) + routeOrigin(p);
   const sel = !r || r.planFloor !== floor ? p.get("sel") : null, selR = roomOf(pl, sel);
   const hlR = r?.planFloor === floor ? r : selR?.planFloor === floor ? selR : null, hlKey = hlR === r ? r?.id : sel;
@@ -411,13 +411,14 @@ export function Blueprint() {
   const off = p.get("office") ? W.offices[p.get("office")!] : null;
   const back = off ? `/map/place/${id}?office=${p.get("office")}&settled=1` : `/map/place/${id}?settled=1`;
   if (!(pl.blueprints || []).length) return <Outline id={id} back={back} />;
-  const i = Math.min(+(p.get("i") || 0), pl.blueprints.length - 1), z = Math.max(1, Math.min(3, +(p.get("z") || 1))), bp = pl.blueprints[i];
+  const rawI = Number(p.get("i")), rawZ = Number(p.get("z"));
+  const i = Math.max(0, Math.min(Number.isFinite(rawI) ? Math.trunc(rawI) : 0, pl.blueprints.length - 1)), z = Math.max(1, Math.min(3, Number.isFinite(rawZ) && rawZ > 0 ? rawZ : 1)), bp = pl.blueprints[i];
   const photo = resolveBuildingPhoto(pl, livePhotos);
   const q = (k: string, v: number) => { const n = new URLSearchParams(p); n.set(k, String(v)); return `/map/blueprint/${id}?${n}`; };
   return (
     <section className={`view${S.signed ? " has-tabs" : ""} bpview`}><Bar title="Floor plan" back={back} backLabel={off ? off.short || off.name : pl.name} />
       <div className="scroll" style={{ top: 60 }}><div className="pad stack gap-12" style={{ paddingBottom: 20 }}>
-        <header className="bp-head">{photo ? <img className="bp-thumb" src={photo.src} alt="" /> : <Silhouette shape={pl.shape} size={48} />}<div className="grow"><h1 className="h2">{pl.name}</h1><p className="small">{off ? `${off.name} · ${off.floor ? `Floor ${off.floor}` : "floor not confirmed"}` : `${pl.blueprints.length} sheet${pl.blueprints.length > 1 ? "s" : ""} from the team’s blueprints`}</p></div></header>
+        <header className="bp-head">{photo ? <img className="bp-thumb" src={photo.src} alt="" onError={(e) => { if (photo.fallbackSrc && e.currentTarget.src !== new URL(photo.fallbackSrc, window.location.origin).href) e.currentTarget.src = photo.fallbackSrc; }} /> : <Silhouette shape={pl.shape} size={48} />}<div className="grow"><h1 className="h2">{pl.name}</h1><p className="small">{off ? `${off.name} · ${off.floor ? `Floor ${off.floor}` : "floor not confirmed"}` : `${pl.blueprints.length} sheet${pl.blueprints.length > 1 ? "s" : ""} from the team’s blueprints`}</p></div></header>
         {pl.blueprints.length > 1 && <div className="seg" role="group" aria-label="Sheet">{pl.blueprints.map((b2: any, k: number) => <button key={k} aria-pressed={k === i} onClick={() => nav(q("i", k))}>{b2.label || `Sheet ${k + 1}`}</button>)}</div>}
         {pl.blueprints.length === 1 && bp.label && <p className="label">{bp.label}</p>}
         <div className="bp-frame"><div className="bp-inner" style={{ width: `${z * 100}%` }}><img src={asset(bp.src)} alt={`${pl.name} blueprint, sheet ${i + 1}`} width={bp.w} height={bp.h} /></div></div>
@@ -441,7 +442,7 @@ function Outline({ id, back }: { id: string; back: string }) {
   const area = Math.abs(ring.reduce((t, q, k) => { const r2 = ring[(k + 1) % ring.length]; return t + q[0] * r2[1] - r2[0] * q[1]; }, 0) / 2) * M_PER_UNIT * M_PER_UNIT;
   const grid: ReactNode[] = []; for (let gx = Math.ceil(vb[0] / 10) * 10; gx < vb[0] + vb[2]; gx += 10) grid.push(<path key={`x${gx}`} d={`M${gx} ${vb[1]} V${vb[1] + vb[3]}`} />); for (let gy = Math.ceil(vb[1] / 10) * 10; gy < vb[1] + vb[3]; gy += 10) grid.push(<path key={`y${gy}`} d={`M${vb[0]} ${gy} H${vb[0] + vb[2]}`} />);
   return shell(<>
-    <header className="bp-head">{photo ? <img className="bp-thumb" src={photo.src} alt="" /> : <Silhouette shape={pl.shape} size={48} />}<div className="grow"><h1 className="h2">{pl.name}</h1><p className="small">No floor plan yet · outline from the campus map</p></div></header>
+    <header className="bp-head">{photo ? <img className="bp-thumb" src={photo.src} alt="" onError={(e) => { if (photo.fallbackSrc && e.currentTarget.src !== new URL(photo.fallbackSrc, window.location.origin).href) e.currentTarget.src = photo.fallbackSrc; }} /> : <Silhouette shape={pl.shape} size={48} />}<div className="grow"><h1 className="h2">{pl.name}</h1><p className="small">No floor plan yet · outline from the campus map</p></div></header>
     <div className="outline-frame"><svg viewBox={vb.map((v) => v.toFixed(2)).join(" ")} role="img" aria-label={`${pl.name} outline, about ${Math.round(bw * M_PER_UNIT)} by ${Math.round(bh * M_PER_UNIT)} metres`}>
       <g stroke="#E6DCC8" strokeWidth={(0.6 * u).toFixed(2)} fill="none">{grid}</g>
       <path d={sh.d} fill="#FCEBC4" stroke="#132D6B" strokeWidth={(2.2 * u).toFixed(2)} strokeLinejoin="round" />
@@ -458,7 +459,7 @@ function Outline({ id, back }: { id: string; back: string }) {
 
 /* ---------- 23 start picker: the destination stays visible while the start changes ---------- */
 export function StartPicker() {
-  const [p] = useSearchParams(), { set } = useWF(), nav = useNavigate(), entry = useLocation();
+  const [p] = useSearchParams(), { set } = useWF(), nav = useNavigate(), entry = useLocation(), wide = useWide();
   const forId = p.get("for") || "quezon-hall", pl = W.places[forId];
   const room = p.get("room"), office = p.get("office"), dest = destinationQuery(room, office);
   const ret = `/map/place/${forId}?settled=1${dest}`;
@@ -493,7 +494,7 @@ export function StartPicker() {
     .some((label) => typeof label === "string" && normalize(label).includes(needle)));
   return (
     <section className="view has-tabs">
-      <div className="map-wrap"><CampusMap focus={pl.shape} sel={pl.shape} /></div>
+      <div className="map-wrap"><CampusMap pad={wide ? PANEL_PAD : undefined} focus={pl.shape} sel={pl.shape} /></div>
       <Link className="scrim" to={ret} replace aria-label="Close" />
       <div className="sheet start-sheet" role="dialog" aria-modal="true" aria-label="Choose a starting point"><div className="grab" />
         <div className="row" style={{ marginBottom: 10 }}><h2 className="h2" style={{ flex: 1 }}>{chooseStartLabel}</h2><Link className="icon-btn" to={ret} replace aria-label="Close"><I n="x" /></Link></div>
@@ -518,7 +519,7 @@ export function StartPicker() {
 
 /* ---------- 24 pick a point ---------- */
 export function PinPicker() {
-  const [p] = useSearchParams(), { set } = useWF(), nav = useNavigate();
+  const [p] = useSearchParams(), { set } = useWF(), nav = useNavigate(), wide = useWide();
   const [pin, setPin] = useState<number[] | null>(null);
   const forId = p.get("for") || "quezon-hall", room = p.get("room"), office = p.get("office");
   const ret = `/map/start?for=${enc(forId)}${destinationQuery(room, office)}`;
@@ -529,7 +530,7 @@ export function PinPicker() {
     : !route ? "This walkway doesn’t connect to the selected entrance. Try another point." : "Your route starts at the highlighted point on the walkway.";
   return (
     <section className="view">
-      <div className="map-wrap"><CampusMap overview={-38} fit pin={pin} sel={W.places[forId].shape} noNeedle onTapMap={setPin} inner={
+      <div className="map-wrap"><CampusMap overview={-38} pad={wide ? PANEL_PAD : undefined} fit pin={pin} sel={W.places[forId].shape} noNeedle onTapMap={setPin} inner={
         <g pointerEvents="none">
           {redSegments.map(({ edge, a, b }) => <line key={edge.id} x1={a[0]} y1={a[1]} x2={b[0]} y2={b[1]} stroke="#A72E35" strokeWidth={2} vectorEffect="non-scaling-stroke" />)}
           {pin && snap && <>
@@ -588,7 +589,7 @@ const routeStatus = (g: Geom, st: ReturnType<typeof routeAt>, r: any) => st.phas
   : st.passed < g.turns ? turnInstruction(g, st.passed) : `Last stretch to the ${r.toLabel}`;
 
 export function RouteView() {
-  const [p] = useSearchParams();
+  const [p] = useSearchParams(), wide = useWide();
   const { S, demo, services: { walkingGraph } } = useWF();
   const [livePaths, setLivePaths] = useState<CampusPaths | null>(null);
   const [failed, setFailed] = useState(false);
@@ -634,7 +635,7 @@ export function RouteView() {
     from === "gps" ? "Walking route unavailable. A walkable connection from this point could not be established. Choose a campus place." :
     preview || r?.pts.length === 1 ? previewMessage : "Walking route unavailable. No mapped walkway links this start and entrance.";
   return <section className={`view${S.signed ? " has-tabs" : ""}`}>
-    <div className="map-wrap"><CampusMap focus={dest.shape} sel={dest.shape} start={from === "gps" || from === "pin" ? { pt: startPt(S) } : undefined} /></div>
+    <div className="map-wrap"><CampusMap pad={wide ? PANEL_PAD : undefined} focus={dest.shape} sel={dest.shape} start={from === "gps" || from === "pin" ? { pt: startPt(S) } : undefined} /></div>
     <div className="map-top"><BackPill to={`/map/place/${to}?settled=1${query}`} label={dest.name} /></div>
     <div className="map-sheet stack gap-12"><div className="grab" /><h1 className="h2">{preview ? "Route preview" : "Walking directions"}</h1><p role="status">{message}</p>
       {failed && <button className="btn outline" onClick={() => { setFailed(false); retry((n) => n + 1); }}>Retry</button>}
@@ -652,12 +653,15 @@ function RouteChoices({ from, to, query, preview }: { from: string; to: string; 
     {W.places[start] && W.places[destination] && start !== destination && <Link className="btn outline" replace to={`${routeHref(destination, start)}${preview ? "&preview=1" : ""}`}>Swap</Link>}
   </div>;
 }
+const MIN_ROUTE_Z = 0.5, MAX_ROUTE_Z = 6;
+const clampRouteZ = (z: number) => Math.min(MAX_ROUTE_Z, Math.max(MIN_ROUTE_Z, z));
+
 function RouteWalk({ r }: { r: any }) {
-  const [p, setP] = useSearchParams(), { S, set, reduced } = useWF();
+  const [p, setP] = useSearchParams(), { S, set, reduced } = useWF(), wide = useWide();
   const preview = p.get("preview") === "1";
   const from = W.places[r.from] ?? {}, to = W.places[r.to];
   const st0 = { id: r.from, label: r.fromLabel, shape: from.shape };
-  const g = useRef(routeGeom(r)).current;
+  const g = useMemo(() => routeGeom(r), [r]);
   const room = p.get("room") ?? r.room, oid = p.get("office");
   const query = destinationQuery(room, oid);
   const rr = resolveRoom(to, room);
@@ -666,22 +670,91 @@ function RouteWalk({ r }: { r: any }) {
   const initial = (["play", "done"].includes(p.get("walk") || "") ? p.get("walk") : "idle") as "idle" | "play" | "done";
   const [state, setState] = useState<"idle" | "play" | "done">(initial === "play" ? "done" : initial);
   const [st, setSt] = useState(() => (state === "done" ? routeAt(g, g.total) : { drawn: g.L, ang: g.ang[0], passed: 0, phase: "idle" }));
-  const [view, setView] = useState<{ x0: number; y0: number; w: number; h: number; k: number; panned: boolean } | null>(null);
+  const [view, setView] = useState<{ x0: number; y0: number; w: number; h: number; k: number; z: number; panned: boolean } | null>(null);
   const wrap = useRef<HTMLDivElement>(null), top = useRef<HTMLDivElement>(null), sheet = useRef<HTMLDivElement>(null);
+  const frameRef = useRef<{ W0: number; H0: number; baseK: number; ax: number; ay: number; midX: number; midY: number } | null>(null);
+  const camRef = useRef<{ x: number; y: number; z: number }>({ x: 0, y: 0, z: 1 });
+  const wheelSyncTimer = useRef<number | null>(null);
   const currentParams = useRef(p);
   currentParams.current = p;
   useEffect(() => { if (r.from !== "pin" && r.from !== "gps") set((d) => { d.start = { kind: "named", ...st0 }; }); }, [r.from]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const syncCameraParams = (x: number, y: number, z: number) => {
+    const n = new URLSearchParams(currentParams.current);
+    if (Math.abs(x) > 0.05) n.set("camX", String(+x.toFixed(2))); else n.delete("camX");
+    if (Math.abs(y) > 0.05) n.set("camY", String(+y.toFixed(2))); else n.delete("camY");
+    if (Math.abs(z - 1) > 0.01) n.set("camZ", String(+z.toFixed(3))); else n.delete("camZ");
+    setP(n, { replace: true });
+  };
+
+  const applyCamera = (x: number, y: number, z: number) => {
+    const fr = frameRef.current;
+    if (!fr) return;
+    const zClamped = clampRouteZ(z);
+    const k = fr.baseK * zClamped;
+    camRef.current = { x, y, z: zClamped };
+    setView({
+      k,
+      z: zClamped,
+      x0: +(fr.midX + x - fr.ax / k).toFixed(2),
+      y0: +(fr.midY + y - fr.ay / k).toFixed(2),
+      w: +(fr.W0 / k).toFixed(2),
+      h: +(fr.H0 / k).toFixed(2),
+      panned: Math.abs(x) > 0.05 || Math.abs(y) > 0.05 || Math.abs(zClamped - 1) > 0.01,
+    });
+  };
+
   // Fit the whole route between the top bar and the sheet.
   const fit = (reset = false) => {
     const w = wrap.current, tb = top.current, sh = sheet.current; if (!w || !tb || !sh) return;
-    const W0 = w.offsetWidth, H0 = w.offsetHeight, fa = freeArea(w, tb, sh), t0 = fa.t, b0 = fa.b;
+    const W0 = w.offsetWidth || 390, H0 = w.offsetHeight || 844, fa = freeArea(w, tb, sh), t0 = fa.t, b0 = fa.b;
     const xs = g.P.map((q) => q[0]), ys = g.P.map((q) => q[1]), bx0 = Math.min(...xs), bx1 = Math.max(...xs), by0 = Math.min(...ys), by1 = Math.max(...ys);
-    const m = { l: 70, r: 44, t: 40, b: 46 }, k = Math.max(0.1, Math.min((fa.r - fa.l - m.l - m.r) / Math.max(1, bx1 - bx0), (b0 - t0 - m.t - m.b) / Math.max(1, by1 - by0), 6));
+    const m = { l: 70, r: 44, t: 40, b: 46 }, baseK = Math.max(0.1, Math.min((fa.r - fa.l - m.l - m.r) / Math.max(1, bx1 - bx0), (b0 - t0 - m.t - m.b) / Math.max(1, by1 - by0), 6));
     const ax = (fa.l + m.l + fa.r - m.r) / 2, ay = (t0 + m.t + b0 - m.b) / 2;
-    const x = reset ? 0 : Number(currentParams.current.get("camX")) || 0, y = reset ? 0 : Number(currentParams.current.get("camY")) || 0;
-    setView({ k, x0: +((bx0 + bx1) / 2 - ax / k + x).toFixed(2), y0: +((by0 + by1) / 2 - ay / k + y).toFixed(2), w: +(W0 / k).toFixed(2), h: +(H0 / k).toFixed(2), panned: !!(x || y) });
+    frameRef.current = { W0, H0, baseK, ax, ay, midX: (bx0 + bx1) / 2, midY: (by0 + by1) / 2 };
+    const x = reset ? 0 : Number(currentParams.current.get("camX")) || 0;
+    const y = reset ? 0 : Number(currentParams.current.get("camY")) || 0;
+    const rawZ = reset ? 1 : Number(currentParams.current.get("camZ"));
+    const z = Number.isFinite(rawZ) && rawZ > 0 ? clampRouteZ(rawZ) : 1;
+    applyCamera(x, y, z);
   };
   useLayoutEffect(() => { fit(); if (typeof ResizeObserver === "undefined") return; const ro = new ResizeObserver(() => fit()); if (wrap.current) ro.observe(wrap.current); if (sheet.current) ro.observe(sheet.current); return () => ro.disconnect(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => { if (wheelSyncTimer.current != null) window.clearTimeout(wheelSyncTimer.current); }, []);
+
+  const zoomAt = (factor: number, px?: number, py?: number, immediateSync = false) => {
+    const fr = frameRef.current;
+    if (!fr) return;
+    const { x: x0, y: y0, z: z0 } = camRef.current;
+    const z1 = clampRouteZ(z0 * factor);
+    const k0 = fr.baseK * z0, k1 = fr.baseK * z1;
+    const fx = px ?? fr.ax, fy = py ?? fr.ay;
+    const x1 = x0 + (fx - fr.ax) * (1 / k0 - 1 / k1);
+    const y1 = y0 + (fy - fr.ay) * (1 / k0 - 1 / k1);
+    applyCamera(x1, y1, z1);
+    if (wheelSyncTimer.current != null) window.clearTimeout(wheelSyncTimer.current);
+    if (immediateSync) {
+      syncCameraParams(x1, y1, z1);
+    } else {
+      wheelSyncTimer.current = window.setTimeout(() => syncCameraParams(camRef.current.x, camRef.current.y, camRef.current.z), 120);
+    }
+  };
+
+  useEffect(() => {
+    const el = wrap.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      if (!frameRef.current) return;
+      e.preventDefault();
+      const rect = el.getBoundingClientRect();
+      const px = rect.width > 0 ? e.clientX - rect.left : undefined;
+      const py = rect.height > 0 ? e.clientY - rect.top : undefined;
+      const factor = Math.exp(-e.deltaY * (e.ctrlKey ? 0.006 : 0.0018));
+      zoomAt(factor, px, py, false);
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
   const setWalk = (s: "idle" | "play" | "done") => { setState(s); const n = new URLSearchParams(p); if (s === "idle") n.delete("walk"); else n.set("walk", s); setP(n, { replace: true }); };
   useEffect(() => {
     if (state !== "play") return;
@@ -690,20 +763,67 @@ function RouteWalk({ r }: { r: any }) {
     const step = (now: number) => { const t = now - t0; setSt(routeAt(g, t)); if (t < g.total) raf = requestAnimationFrame(step); else setWalk("done"); };
     raf = requestAnimationFrame(step); return () => cancelAnimationFrame(raf);
   }, [state]); // eslint-disable-line react-hooks/exhaustive-deps
-  // Drag to pan (not while the walk plays).
-  const drag = useRef<{ x: number; y: number; x0: number; y0: number; moved: boolean } | null>(null);
-  const onDown = (e: React.PointerEvent) => { if (state === "play" || !view) return; drag.current = { x: e.clientX, y: e.clientY, x0: view.x0, y0: view.y0, moved: false }; (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); };
-  const onMove = (e: React.PointerEvent) => { const d0 = drag.current; if (!d0 || !view) return; const dx = e.clientX - d0.x, dy = e.clientY - d0.y; if (!d0.moved && Math.hypot(dx, dy) < 4) return; d0.moved = true; setView({ ...view, x0: +(d0.x0 - dx / view.k).toFixed(2), y0: +(d0.y0 - dy / view.k).toFixed(2), panned: true }); };
-  const endPan = () => {
-    if (drag.current?.moved && view) {
-      const n = new URLSearchParams(p);
-      n.set("camX", String((Number(p.get("camX")) || 0) + view.x0 - drag.current.x0));
-      n.set("camY", String((Number(p.get("camY")) || 0) + view.y0 - drag.current.y0));
-      setP(n, { replace: true });
-    }
-    drag.current = null;
+
+  // Drag to pan and two-finger pinch to zoom.
+  const ptrs = useRef(new Map<number, { x: number; y: number }>());
+  const gesture = useRef<{ x: number; y: number; d: number; moved: boolean } | null>(null);
+  const readPointers = () => {
+    const pts = [...ptrs.current.values()];
+    if (!pts.length) return null;
+    const x = pts.reduce((a, q) => a + q.x, 0) / pts.length;
+    const y = pts.reduce((a, q) => a + q.y, 0) / pts.length;
+    return { x, y, d: pts.length > 1 ? Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y) : 0 };
   };
-  const k = view ? view.k : 2, px = (v: number) => +(v / k).toFixed(3);
+  const onDown = (e: React.PointerEvent) => {
+    if (!frameRef.current) return;
+    ptrs.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    const now = readPointers();
+    if (now) gesture.current = { ...now, moved: gesture.current?.moved ?? false };
+    if (ptrs.current.size === 1 && gesture.current) gesture.current.moved = false;
+  };
+  const onMove = (e: React.PointerEvent) => {
+    const fr = frameRef.current;
+    if (!fr || !ptrs.current.has(e.pointerId)) return;
+    ptrs.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    const now = readPointers(), was = gesture.current;
+    if (!now || !was) return;
+    const dx = now.x - was.x, dy = now.y - was.y;
+    const pinched = Boolean(now.d && was.d && Math.abs(now.d - was.d) > 3);
+    if (!was.moved && Math.hypot(dx, dy) < 4 && !pinched) return;
+    if (!was.moved) {
+      was.moved = true;
+      try { (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); } catch { /* pointer already released */ }
+    }
+    const { x: x0, y: y0, z: z0 } = camRef.current;
+    const z1 = now.d && was.d ? clampRouteZ(z0 * (now.d / was.d)) : z0;
+    const k0 = fr.baseK * z0, k1 = fr.baseK * z1;
+    const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    const px = rect.width > 0 ? now.x - rect.left : fr.ax;
+    const py = rect.height > 0 ? now.y - rect.top : fr.ay;
+    const x1 = x0 + (px - fr.ax) * (1 / k0 - 1 / k1) - dx / k1;
+    const y1 = y0 + (py - fr.ay) * (1 / k0 - 1 / k1) - dy / k1;
+    applyCamera(x1, y1, z1);
+    gesture.current = { ...now, moved: true };
+  };
+  const endPan = (e: React.PointerEvent) => {
+    ptrs.current.delete(e.pointerId);
+    const remaining = readPointers();
+    if (remaining) {
+      gesture.current = { ...remaining, moved: gesture.current?.moved ?? false };
+      return;
+    }
+    if (gesture.current?.moved) {
+      syncCameraParams(camRef.current.x, camRef.current.y, camRef.current.z);
+    }
+    gesture.current = null;
+  };
+  const onDoubleClick = (e: React.MouseEvent<HTMLDivElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    const px = rect.width > 0 ? e.clientX - rect.left : undefined;
+    const py = rect.height > 0 ? e.clientY - rect.top : undefined;
+    zoomAt(1.6, px, py, true);
+  };
+  const k = view ? view.k : 2, curZ = view ? view.z : 1, px = (v: number) => +(v / k).toFixed(3);
   const d = "M" + g.P.map((q) => q.join(" ")).join(" L"), s0 = g.P[0], e0 = g.P[g.P.length - 1];
   const dash = `${(state === "idle" ? g.L : st.drawn).toFixed(3)} ${(g.L + 10).toFixed(1)}`;
   const offStart = 27 / k, offEnd = 22 / k, drawn = state === "idle" ? g.L : st.drawn;
@@ -732,13 +852,19 @@ function RouteWalk({ r }: { r: any }) {
   })();
   return (
     <section className={`view route-view${guest ? "" : " has-tabs"}`} data-state={state}>
-      <div className="map-wrap" id="routemap" ref={wrap} onPointerDown={onDown} onPointerMove={onMove} onPointerUp={endPan} onPointerCancel={endPan}>
-        {view && <CampusMap vb={[view.x0, view.y0, view.w, view.h]} sel={to.shape} startShape={from.shape} hide={[from.shape, to.shape]} noNeedle fit inner={inner} />}
+      <div className="map-wrap" id="routemap" ref={wrap} onPointerDown={onDown} onPointerMove={onMove} onPointerUp={endPan} onPointerCancel={endPan} onDoubleClick={onDoubleClick}>
+        {view && <CampusMap vb={[view.x0, view.y0, view.w, view.h]} reserve={wide ? [PANEL_KEEP, { x: (wrap.current?.offsetWidth || 960) - 84, y: 18, w: 72, h: 168 }] : [{ x: (wrap.current?.offsetWidth || 390) - 64, y: 70, w: 64, h: 168 }]} sel={to.shape} startShape={from.shape} hide={[from.shape, to.shape]} noNeedle fit inner={inner} />}
+      </div>
+      <div className="map-ctrl route-ctrl" role="group" aria-label="Map view">
+        <div className="zoom-pair">
+          <button type="button" onClick={() => zoomAt(1.6, undefined, undefined, true)} aria-label="Zoom in" disabled={curZ >= MAX_ROUTE_Z}><I n="plus" /></button>
+          <button type="button" onClick={() => zoomAt(1 / 1.6, undefined, undefined, true)} aria-label="Zoom out" disabled={curZ <= MIN_ROUTE_Z}><I n="minus" /></button>
+        </div>
+        <button type="button" className="recenter" hidden={!view?.panned} onClick={() => { const n = new URLSearchParams(p); n.delete("camX"); n.delete("camY"); n.delete("camZ"); setP(n, { replace: true }); fit(true); }} aria-label="Show the whole route"><I n="target" /></button>
       </div>
       <div className="map-top" id="routetop" ref={top}><div className="row" style={{ justifyContent: "space-between", gap: 8 }}>
         <Link className="btn sm map-back" to={`/map/place/${r.to}?settled=1${query}`}><I n="back" /> {to.name}</Link>
         <span className="destchip"><Needle size={16} /><span>To <b>{rr ? roomTitle(rr) : room || (rOff ? rOff.short || rOff.name : to.name)}</b>{room ? `, ${to.name}` : ""}</span></span></div></div>
-      <button className="fitbtn" type="button" hidden={!view?.panned} onClick={() => { const n = new URLSearchParams(p); n.delete("camX"); n.delete("camY"); setP(n, { replace: true }); fit(true); }} aria-label="Show the whole route" style={sheet.current ? { bottom: "auto", top: sheet.current.offsetTop - 56 } : undefined}><I n="target" /></button>
       <div className="map-sheet route-sheet" id="routesheet" ref={sheet}><div className="grab" />
         <p className="label">{r.verified ? "Verified walking directions" : "Route preview"}</p>
         <div className="ft"><div className="ft-col"><span className="label">FROM</span><span className="h3"><i className="dot-start" aria-hidden="true" />{r.fromLabel}</span></div>

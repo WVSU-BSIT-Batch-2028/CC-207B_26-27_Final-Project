@@ -53,3 +53,18 @@ it("uses the directed crossing and its surveyed landmark, skipping a closed shor
   expect(walkingInstructions(route)).toEqual(["Turn right at test sign onto Test crossing", "Yield to vehicles"]);
   expect(shortestPath(campus, "c", "a")).toBeNull();
 });
+
+it("reports missing_coverage rather than restricted when an endpoint lacks surveyed entrances", async () => {
+  const { missingRouteEvidence } = await import("./graph");
+  const partial: CampusPaths = {
+    entrances: [{ id: "e-a", buildingId: "bldg-a", name: "A door", nodeId: "a", lng: 122.561, lat: 10.713, positionSource: "survey" }],
+    nodes: [
+      { id: "a", lng: 122.561, lat: 10.713 },
+      { id: "b", lng: 122.5615, lat: 10.7135 },
+    ],
+    edges: [{ id: "blocked-elsewhere", from: "a", to: "b", lengthM: 20, access: "blocked" }],
+    floorPlans: [],
+    roomSpots: [],
+  };
+  expect(missingRouteEvidence(partial, { buildingId: "bldg-a" }, "bldg-uncovered")).toBe("missing_coverage");
+});

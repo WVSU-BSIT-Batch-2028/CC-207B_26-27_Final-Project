@@ -2,14 +2,22 @@ import type { AdminOfficial, AdminOfficialInput } from "./types";
 import type { AuditEntry, AuditFilter } from "./types";
 import { ADMIN_PLACE_KINDS } from "./types";
 import type { AdminFaculty, AdminFacultyInput, AdminPlace, AdminPlaceInput, AdminProcess, AdminSession, AdminUser } from "./types";
+import type { ProcessDocument } from "../lib/types";
+import { PROCESS_DOCUMENT_BUCKET, PROCESS_DOCUMENT_MAX_BYTES, processDocumentUrl, resolveProcessDocument } from "../lib/processDocuments";
 import { appMode } from "../config/runtimeMode";
 
 const supabaseUrl = appMode === "live" ? import.meta.env.VITE_SUPABASE_URL?.replace(/\/$/, "") : undefined;
 const anonKey = appMode === "live" ? import.meta.env.VITE_SUPABASE_ANON_KEY : undefined;
-const SESSION_KEY = "wvsu-wayfinder-admin-session-v1";
+export const ADMIN_SESSION_STORAGE_KEY = "wvsu-wayfinder-admin-session-v1";
+const SESSION_KEY = ADMIN_SESSION_STORAGE_KEY;
 const PAGE_SIZE = 500;
 const ADMIN_PLACES = "wayfinder_admin_places";
 const SAVE_ADMIN_PLACE = "rpc/save_wayfinder_place";
+const DELETE_ADMIN_PLACE = "rpc/delete_wayfinder_place";
+
+function isMissingRpcError(error: unknown): boolean {
+  return error instanceof Error && /Could not find the function|PGRST202|schema cache/i.test(error.message);
+}
 
 export const isAdminSupabaseConfigured = Boolean(supabaseUrl && anonKey);
 
@@ -139,6 +147,26 @@ export async function saveAdminPlace(
   }
 }
 
+/** Permanently deletes an unreferenced place record through the guarded SQL RPC. */
+export async function deleteAdminPlace(session: AdminSession, placeId: string): Promise<void> {
+  if (!placeId) throw new Error("The place ID is missing.");
+  let deletedId: string;
+  try {
+    deletedId = await adminRequest<string>(session, DELETE_ADMIN_PLACE, {
+      method: "POST",
+      body: JSON.stringify({ p_id: placeId }),
+    });
+  } catch (error) {
+    if (isMissingRpcError(error)) {
+      throw new Error("Location deletion needs migration 0023 applied. Ask the database administrator to run supabase/migrations/0023_wayfinder_admin_crud_and_hardening.sql and refresh the API schema cache.");
+    }
+    throw error;
+  }
+  if (deletedId !== placeId) {
+    throw new Error("The location deletion could not be confirmed. Refresh the directory before retrying.");
+  }
+}
+
 
 // ---- Faculty directory ------------------------------------------------------------------
 interface FacultyRow {
@@ -237,7 +265,7 @@ export async function deleteAdminFaculty(session: AdminSession, facultyId: strin
       body: JSON.stringify({ p_id: facultyId }),
     });
   } catch (error) {
-    if (error instanceof Error && /Could not find the function|PGRST202|schema cache/i.test(error.message)) {
+    if (isMissingRpcError(error)) {
       throw new Error("Faculty deletion needs migration 0019 applied. Ask the database administrator to run supabase/migrations/0019_wayfinder_faculty_delete.sql and refresh the API schema cache.");
     }
     throw error;
@@ -256,7 +284,7 @@ interface AdminProcessRow {
   source: string | null;
   status: AdminProcess["status"];
   is_published: boolean;
-  requirements: AdminProcess["requirements"];
+  requirements: (Omit<AdminProcess["requirements"][number], "documentId"> & { document_id?: string | null })[];
   steps: (Omit<AdminProcess["steps"][number], "officePlaceId"> & { office_place_id: string | null })[];
 }
 
@@ -271,7 +299,7 @@ export async function fetchAdminProcesses(session: AdminSession): Promise<AdminP
         body: JSON.stringify({ p_limit: PAGE_SIZE, p_after_id: after }),
       });
     } catch (error) {
-      if (error instanceof Error && /Could not find the function|PGRST202|schema cache/i.test(error.message)) {
+      if (isMissingRpcError(error)) {
         throw new Error("The Processes page needs migration 0020 applied. Ask the database administrator to apply 0020_wayfinder_admin_processes.sql.");
       }
       throw error;
@@ -287,11 +315,16 @@ export async function fetchAdminProcesses(session: AdminSession): Promise<AdminP
         status: row.status,
         isPublished: row.is_published,
         revision: row.revision, archived: row.archived, updatedBy: row.updated_by, updatedAt: row.updated_at, verifiedBy: row.verified_by, verifiedAt: row.verified_at, publishedOnce: row.published_once,
-        requirements: row.requirements,
+        requirements: row.requirements.map(({ document_id, ...requirement }) => ({ ...requirement, documentId: document_id ?? undefined })),
         steps: row.steps.map(({ office_place_id, ...step }) => ({ ...step, officePlaceId: office_place_id ?? undefined })),
       });
     }
-    if (rows.length < PAGE_SIZE) return processes.sort((a, b) => a.name.localeCompare(b.name));
+    if (rows.length < PAGE_SIZE) {
+      const documents = await fetchAdminDocumentsByProcess(session);
+      return processes
+        .sort((a, b) => a.name.localeCompare(b.name))
+        .map((guide) => ({ ...guide, documents: documents.get(guide.id) ?? [] }));
+    }
     after = rows[rows.length - 1].id;
   }
 }
@@ -310,7 +343,7 @@ interface UserRow {
 function toAdminUser(row: UserRow): AdminUser {
   return {
     id: row.id,
-    email: row.email,
+    email: row.email ?? "",
     createdAt: row.created_at,
     lastSignInAt: row.last_sign_in_at,
     emailConfirmedAt: row.email_confirmed_at,
@@ -332,7 +365,7 @@ export async function fetchAdminUsers(session: AdminSession): Promise<AdminUser[
         body: JSON.stringify({ p_search: null, p_limit: PAGE_SIZE, p_after_id: after }),
       });
     } catch (error) {
-      if (error instanceof Error && /Could not find the function|PGRST202|schema cache/i.test(error.message)) {
+      if (isMissingRpcError(error)) {
         throw new Error("The user list needs migration 0015 applied. Ask the database administrator to run supabase/migrations/0015_wayfinder_admin_users.sql and refresh the API schema cache.");
       }
       throw error;
@@ -354,8 +387,26 @@ export async function deleteAdminUser(session: AdminSession, userId: string): Pr
       body: JSON.stringify({ p_user_id: userId }),
     });
   } catch (error) {
-    if (error instanceof Error && /Could not find the function|PGRST202|schema cache/i.test(error.message)) {
+    if (isMissingRpcError(error)) {
       throw new Error("Account deletion needs migration 0018 applied. Ask the database administrator to run supabase/migrations/0018_wayfinder_admin_delete_user.sql and refresh the API schema cache.");
+    }
+    throw error;
+  }
+}
+
+/** Grants or revokes active administrator membership for a registered account. */
+export async function setAdminUserRole(session: AdminSession, userId: string, isAdmin: boolean): Promise<boolean> {
+  if (!isAdmin && userId === session.user.id) {
+    throw new Error("You cannot remove administrator access from the account you are currently signed in with.");
+  }
+  try {
+    return await adminRequest<boolean>(session, "rpc/wayfinder_admin_set_user_role", {
+      method: "POST",
+      body: JSON.stringify({ p_user_id: userId, p_is_admin: isAdmin }),
+    });
+  } catch (error) {
+    if (isMissingRpcError(error)) {
+      throw new Error("Role management needs migration 0023 applied. Ask the database administrator to run supabase/migrations/0023_wayfinder_admin_crud_and_hardening.sql and refresh the API schema cache.");
     }
     throw error;
   }
@@ -379,26 +430,156 @@ export async function uploadBuildingPhoto(_session: AdminSession, placeId: strin
   return `${supabaseUrl}/storage/v1/object/public/${BUILDING_PHOTOS}/${path}`;
 }
 
+/** Deletes an uploaded building photo previously created via uploadBuildingPhoto, ignoring missing files. */
+export async function deleteBuildingPhoto(_session: AdminSession, publicUrl: string): Promise<void> {
+  if (!supabaseUrl || !anonKey) return;
+  const prefix = `${supabaseUrl}/storage/v1/object/public/${BUILDING_PHOTOS}/`;
+  if (!publicUrl.startsWith(prefix)) return;
+  const path = publicUrl.slice(prefix.length);
+  if (!path) return;
+  await proxyRequest(`storage/object/${BUILDING_PHOTOS}/${path}`, { method: "DELETE" }).catch(() => undefined);
+}
+
+/** Documents are stored separately from the guide and are never part of a save. */
+function withoutDocuments(guide: AdminProcess): Omit<AdminProcess, "documents"> {
+  const { documents: _documents, ...values } = guide;
+  return values;
+}
+
 export async function saveAdminProcess(session: AdminSession, guide: AdminProcess, mode: "draft" | "publish" | "archive") {
  try {
-  await adminRequest(session, "rpc/wayfinder_admin_save_process", { method:"POST", body:JSON.stringify({p_id:guide.id,p_revision:guide.revision ?? null,p_mode:mode,p_values:guide}) });
+  await adminRequest(session, "rpc/wayfinder_admin_save_process", { method:"POST", body:JSON.stringify({p_id:guide.id,p_revision:guide.revision ?? null,p_mode:mode,p_values:withoutDocuments(guide)}) });
  } catch (error) {
-  if (error instanceof Error && /PGRST202|schema cache|Could not find the function/i.test(error.message)) throw new Error("Process editing requires database migration 0021_wayfinder_process_editor.sql.");
+  if (isMissingRpcError(error)) throw new Error("Process editing requires database migration 0021_wayfinder_process_editor.sql.");
   throw error;
  }
+}
+
+/** Permanently deletes an unpublished draft process guide, then removes the files its documents were stored as. */
+export async function deleteAdminProcess(session: AdminSession, processId: string, documentPaths: string[] = []): Promise<void> {
+  if (!processId) throw new Error("The process guide ID is missing.");
+  try {
+    const deletedId = await adminRequest<string>(session, "rpc/wayfinder_admin_delete_process", {
+      method: "POST",
+      body: JSON.stringify({ p_id: processId }),
+    });
+    if (deletedId !== processId) {
+      throw new Error("The draft deletion could not be confirmed. Refresh and try again.");
+    }
+  } catch (error) {
+    if (isMissingRpcError(error)) {
+      throw new Error("Draft deletion requires migration 0023_wayfinder_admin_crud_and_hardening.sql.");
+    }
+    throw error;
+  }
+  await removeProcessObjects(session, documentPaths);
+}
+
+// ---- Sample and template documents (0024_process_documents.sql) ----------------------------
+
+interface AdminProcessDocumentRow {
+  id: string; process_id: string; label: string; file_name: string; mime_type: string; size_bytes: number; storage_path: string;
+}
+
+/**
+ * Loads the attached documents of every guide, keyed by guide ID. Documents are supplementary: if migration 0024 is
+ * missing or the request fails, the guides still load without them, and the upload reports the missing migration.
+ */
+async function fetchAdminDocumentsByProcess(session: AdminSession): Promise<Map<string, ProcessDocument[]>> {
+  const byProcess = new Map<string, ProcessDocument[]>();
+  try {
+    const rows = await adminRequest<AdminProcessDocumentRow[]>(
+      session,
+      "process_documents?select=id,process_id,label,file_name,mime_type,size_bytes,storage_path&order=position.asc&limit=5000",
+    );
+    for (const row of rows) {
+      const list = byProcess.get(row.process_id) ?? [];
+      list.push({
+        id: row.id, label: row.label, fileName: row.file_name, mimeType: row.mime_type, sizeBytes: row.size_bytes,
+        storagePath: row.storage_path, url: processDocumentUrl(supabaseUrl!, row.storage_path, row.file_name),
+      });
+      byProcess.set(row.process_id, list);
+    }
+  } catch {
+    // Leave the guides without documents.
+  }
+  return byProcess;
+}
+
+/** Best-effort removal of stored files. A missing file is not an error. */
+async function removeProcessObjects(_session: AdminSession, paths: string[]): Promise<void> {
+  if (!supabaseUrl || !anonKey) return;
+  await Promise.all(paths.map((path) => proxyRequest(`storage/object/${PROCESS_DOCUMENT_BUCKET}/${path}`, {
+    method: "DELETE",
+  }).catch(() => undefined)));
+}
+
+/**
+ * Uploads a sample or template file for a saved guide and records it. The file is stored under the guide's folder with
+ * a random name, so the original is never overwritten. If recording fails, the file is removed again.
+ */
+export async function uploadProcessDocument(session: AdminSession, processId: string, file: File, label = ""): Promise<ProcessDocument> {
+  requireConfig();
+  if (!/^[a-zA-Z0-9_-]+$/.test(processId)) throw new Error("This guide has an invalid ID. Refresh the list and try again.");
+  const resolved = resolveProcessDocument(file);
+  if (!resolved) throw new Error("Choose a PDF, Word, Excel, PowerPoint or image file.");
+  if (file.size <= 0) throw new Error("The selected file is empty.");
+  if (file.size > PROCESS_DOCUMENT_MAX_BYTES) throw new Error("Choose a document smaller than 10 MB.");
+
+  const storagePath = `${processId}/${crypto.randomUUID()}.${resolved.extension}`;
+  await proxyRequest(`storage/object/${PROCESS_DOCUMENT_BUCKET}/${storagePath}`, {
+    method: "POST",
+    headers: new Headers({ "Content-Type": resolved.mime }),
+    body: file,
+  });
+
+  const fileName = file.name.trim();
+  const cleanLabel = label.trim() || fileName;
+  try {
+    const id = await adminRequest<string>(session, "rpc/wayfinder_admin_add_process_document", {
+      method: "POST",
+      body: JSON.stringify({
+        p_process_id: processId, p_storage_path: storagePath, p_file_name: fileName,
+        p_mime_type: resolved.mime, p_size_bytes: file.size, p_label: cleanLabel,
+      }),
+    });
+    return {
+      id, label: cleanLabel, fileName, mimeType: resolved.mime, sizeBytes: file.size,
+      storagePath, url: processDocumentUrl(supabaseUrl!, storagePath, fileName),
+    };
+  } catch (error) {
+    await removeProcessObjects(session, [storagePath]);
+    if (isMissingRpcError(error)) {
+      throw new Error("Sample documents need migration 0024_process_documents.sql. Ask the database administrator to apply it.");
+    }
+    throw error;
+  }
+}
+
+/** Removes an attached document: the record first, then its stored file. */
+export async function deleteProcessDocument(session: AdminSession, document: ProcessDocument): Promise<void> {
+  try {
+    const removedPath = await adminRequest<string>(session, "rpc/wayfinder_admin_delete_process_document", {
+      method: "POST",
+      body: JSON.stringify({ p_id: document.id }),
+    });
+    await removeProcessObjects(session, [removedPath || document.storagePath]);
+  } catch (error) {
+    if (isMissingRpcError(error)) {
+      throw new Error("Removing documents needs migration 0024_process_documents.sql.");
+    }
+    throw error;
+  }
 }
 
 export async function fetchAdminAudit(session: AdminSession, filter: AuditFilter): Promise<AuditEntry[]> {
  try { return await adminRequest<AuditEntry[]>(session,"rpc/wayfinder_admin_audit",{method:"POST",body:JSON.stringify({p_before:filter.before ?? null,p_query:filter.query ?? "",p_entity:filter.entity ?? "",p_action:filter.action ?? ""})}); }
  catch(error) {
-  if (error instanceof Error && /PGRST202|schema cache|Could not find the function/i.test(error.message)) throw new Error("Audit history requires database migration 0022_wayfinder_audit_log.sql. History starts when that migration is applied.");
+  if (isMissingRpcError(error)) throw new Error("Audit history requires database migration 0022_wayfinder_audit_log.sql. History starts when that migration is applied.");
   throw error;
  }
 }
 
-export async function deleteAdminPlace(session: AdminSession, place: AdminPlace) {
- await adminRequest(session,"rpc/wayfinder_admin_delete_place",{method:"POST",body:JSON.stringify({p_id:place.id,p_updated_at:place.updatedAtToken})});
-}
 export async function setAdminRole(session: AdminSession, id:string, active:boolean) {
  await adminRequest(session,"rpc/wayfinder_admin_set_role",{method:"POST",body:JSON.stringify({p_user_id:id,p_active:active})});
 }

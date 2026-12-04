@@ -1,6 +1,7 @@
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import type { AdminOfficial, AdminOfficialInput } from "../AdminData";
 import AdminIcon from "./AdminIcon";
+import { useDialogAccessibility } from "./useDialogAccessibility";
 
 type Props = {
   official: AdminOfficial | null;
@@ -29,7 +30,9 @@ export default function OfficialFormDrawer({ official, onClose, onSave }: Props)
   }));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const drawerRef = useRef<HTMLElement>(null);
   function close() { if (!saving) onClose(); }
+  useDialogAccessibility(drawerRef, { onClose: close, disabled: saving });
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -51,7 +54,7 @@ export default function OfficialFormDrawer({ official, onClose, onSave }: Props)
 
   return (
     <div className="admin-drawer-backdrop" role="presentation" onMouseDown={event => { if (event.target === event.currentTarget) close(); }}>
-      <section className="admin-drawer" role="dialog" aria-modal="true" aria-labelledby="admin-official-drawer-title">
+      <section ref={drawerRef} className="admin-drawer" role="dialog" aria-modal="true" aria-labelledby="admin-official-drawer-title">
         <header className="admin-drawer-header">
           <div><h2 id="admin-official-drawer-title">{official ? "Edit official" : "Add official"}</h2><p>Manage university official information.</p></div>
           <button type="button" className="admin-icon-button" onClick={close} disabled={saving} aria-label="Close form"><AdminIcon name="close" size={22} /></button>

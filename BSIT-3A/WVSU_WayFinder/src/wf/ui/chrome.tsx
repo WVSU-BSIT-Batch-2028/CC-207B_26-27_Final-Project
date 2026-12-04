@@ -2,6 +2,7 @@
 import { useEffect, useRef, type ReactNode } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { I, sched, useWF } from "../core";
+import { prefetchLiveOffices } from "../live/Places";
 
 const TABS: [string, string, (has: boolean) => string][] = [
   ["home", "Home", () => "/home"],
@@ -17,10 +18,16 @@ export function Tabs({ on }: { on: "Home" | "Schedule" | "Map" | "Directory" }) 
   const idx = Math.max(0, TABS.findIndex((t) => t[1] === on));
   const from = useRef(prevTab == null ? idx : prevTab).current;
   useEffect(() => { prevTab = idx; }, [idx]);
+  useEffect(() => {
+    if (demo) return;
+    const timer = window.setTimeout(prefetchLiveOffices, 250);
+    return () => window.clearTimeout(timer);
+  }, [demo]);
   return (
     <>
       <nav className="tabs" aria-label="Main" style={{ ["--n" as string]: TABS.length }}>
-        <Link className="tabs-brand" to="/home" aria-label="WayFinder home"><img src="/wf/logo-lockup.png" alt="" width={881} height={399} /></Link>
+        <Link className="tabs-brand" to="/home" aria-label="WayFinder home"><img className="tabs-emblem" src="/wf/emblem-white.png" alt="" width={460} height={460} /><img className="tabs-wordmark" src="/wf/logo-lockup-white.png" alt="" width={881} height={399} /></Link>
+        <span className="tabs-label" aria-hidden="true">Explore</span>
         <span className="tab-ind" style={{ ["--i" as string]: idx, ["--from" as string]: from }} aria-hidden="true"><span /></span>
         {TABS.map(([ic, l, h]) => (
           <Link key={l} className={`tab${l === on ? " on" : ""}`} to={h(!demo || !!sched(S))} aria-current={l === on ? "page" : undefined}>

@@ -52,6 +52,11 @@ function baseMock(
       rpcCalls.push({ delete: payload });
       return deleteResponse ? deleteResponse(payload) : json(payload.p_user_id);
     }
+    if (pathname === "/api/admin/rest/rpc/wayfinder_admin_set_user_role" && init?.method === "POST") {
+      const payload = JSON.parse(String(init.body));
+      rpcCalls.push({ role: payload });
+      return json(payload.p_is_admin);
+    }
     if (pathname === "/api/admin/rest/rpc/wayfinder_admin_set_role") { const body=JSON.parse(String(init?.body));rpcCalls.push({role:body});return json(body.p_user_id); }
     if (pathname === "/api/admin/logout") return new Response(null, { status: 204 });
     throw new Error(`Unexpected request to ${pathname}`);
@@ -127,6 +132,38 @@ describe("administrator user directory page", () => {
 
     expect(await within(dialog).findByRole("alert")).toHaveTextContent(/migration 0018 applied/);
     expect(within(screen.getByRole("table")).getByText("student@wvsu.test")).toBeInTheDocument();
+  });
+
+  it("handles nullable auth emails cleanly while searching", async () => {
+    const withNull = [
+      ...accounts,
+      { id: "00000000-0000-0000-0000-00000000000c", email: null, created_at: "2026-03-01T00:00:00Z",
+        last_sign_in_at: null, email_confirmed_at: null, provider: "phone", is_admin: false, is_active: false },
+    ];
+    await renderApp("/admin/users", baseMock(() => json(withNull), []));
+    await signIn();
+
+    await screen.findByRole("table");
+    await userEvent.type(screen.getByLabelText("Search users"), "student");
+    expect(within(screen.getByRole("table")).getByText("student@wvsu.test")).toBeInTheDocument();
+  });
+
+  it("grants and revokes administrator membership with confirmation and filters by role", async () => {
+    const rpcCalls: unknown[] = [];
+    await renderApp("/admin/users", baseMock(() => json(accounts), rpcCalls));
+    await signIn();
+
+    await screen.findByRole("table");
+    await userEvent.click(screen.getByRole("button", { name: "Make student@wvsu.test admin" }));
+    const grantDialog = await screen.findByRole("dialog", { name: "Grant administrator access?" });
+    await userEvent.click(within(grantDialog).getByRole("button", { name: "Make admin" }));
+
+    expect(await screen.findByRole("status")).toHaveTextContent("Granted administrator access to student@wvsu.test.");
+    expect(rpcCalls).toContainEqual({ role: { p_user_id: "00000000-0000-0000-0000-00000000000b", p_is_admin: true } });
+    expect(screen.getByRole("button", { name: "Revoke admin for student@wvsu.test" })).toBeInTheDocument();
+
+    await userEvent.selectOptions(screen.getByLabelText("Role"), "admin");
+    expect(within(screen.getByRole("table")).getAllByRole("row").slice(1)).toHaveLength(2);
   });
 
   it("explains when the database function has not been installed yet", async () => {
