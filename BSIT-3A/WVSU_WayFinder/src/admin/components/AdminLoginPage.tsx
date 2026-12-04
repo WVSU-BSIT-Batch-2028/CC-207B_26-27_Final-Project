@@ -1,5 +1,4 @@
 import { useState, type FormEvent } from "react";
-import Logo from "../../components/Logo";
 import { useAdminData } from "../AdminData";
 import AdminIcon from "./AdminIcon";
 
@@ -27,7 +26,7 @@ export default function AdminLoginPage() {
     <main className="admin-login-page">
       <section className="admin-login-card">
         <div className="admin-login-brand">
-          <Logo />
+          <img className="admin-logo-lockup" src="/wf/logo-lockup.png" alt="WVSU WayFinder" width={881} height={399} />
         </div>
         <span className="admin-login-eyebrow">CAMPUS DIRECTORY MANAGEMENT</span>
         <h1>Administrator sign in</h1>

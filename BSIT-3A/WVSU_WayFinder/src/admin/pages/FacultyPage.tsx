@@ -18,6 +18,9 @@ function formatDate(value?: string) {
 export default function FacultyPage() {
   const { faculties, isLoading, refreshFaculty, deleteFaculty } = useAdminData();
   const [query, setQuery] = useState("");
+  const [department, setDepartment] = useState("");
+  const [title, setTitle] = useState("");
+  const [office, setOffice] = useState("");
   const [status, setStatus] = useState<StatusFilter>("all");
   const [editing, setEditing] = useState<AdminFaculty | null>(null);
   const [adding, setAdding] = useState(false);
@@ -67,9 +70,9 @@ export default function FacultyPage() {
         faculty.officeBuildingName,
         faculty.officeHours,
       ].some((value) => value?.toLowerCase().includes(needle));
-      return matchesQuery && (status === "all" || faculty.status === status);
+      return matchesQuery && (!department || faculty.collegeId === department) && (!title || faculty.positionTitle === title) && (!office || faculty.officeId === office) && (status === "all" || faculty.status === status);
     }).sort((a, b) => a.fullName.localeCompare(b.fullName));
-  }, [faculties, query, status]);
+  }, [faculties, query, status, department, title, office]);
 
   const counts = {
     all: faculties.length,
@@ -134,6 +137,10 @@ export default function FacultyPage() {
       </section>
 
       <div className="admin-category-toolbar admin-faculty-subbar">
+        <label>Department / Unit <select value={department} onChange={e => setDepartment(e.target.value)}><option value="">All departments</option>{Array.from(new Map(faculties.filter(f => f.collegeId).map(f => [f.collegeId!, f.collegeName || f.collegeShortName || f.collegeId!])).entries()).sort((a,b) => a[1].localeCompare(b[1])).map(([id,name]) => <option key={id} value={id}>{name}</option>)}</select></label>
+        <label>Title <select value={title} onChange={e => setTitle(e.target.value)}><option value="">All titles</option>{[...new Set(faculties.map(f => f.positionTitle).filter(Boolean))].sort().map(t => <option key={t} value={t}>{t}</option>)}</select></label>
+        <label>Office <select value={office} onChange={e => setOffice(e.target.value)}><option value="">All offices</option>{Array.from(new Map(faculties.filter(f => f.officeId).map(f => [f.officeId!, f.officeName || f.officeId!])).entries()).sort((a,b) => a[1].localeCompare(b[1])).map(([id,name]) => <option key={id} value={id}>{name}</option>)}</select></label>
+        <button className="admin-button admin-button-outline" onClick={() => { setQuery(""); setStatus("all"); setDepartment(""); setTitle(""); setOffice(""); }}>Clear filters</button>
         <span className="admin-result-count"><strong>{filtered.length}</strong> of {faculties.length} faculty records</span>
         <span className="admin-help-text">Only verified faculty profiles are returned to students.</span>
       </div>

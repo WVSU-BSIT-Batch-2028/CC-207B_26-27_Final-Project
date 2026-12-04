@@ -1,3 +1,4 @@
+import { LivePlaces } from "../live/Places";
 /* 26–32: Directory page, office page, process page, Ask WayFinder. */
 import { type FormEvent, type ReactNode } from "react";
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
@@ -168,7 +169,7 @@ export function Directory() {
           placeholder={tab === "faculty" ? "Search by name, title or email" : tab === "rooms" ? "Try “NAB 201”, “ICT 302” or “Dean’s Office”" : tab === "processes" && !demo ? "Search guides, documents or requirements" : "Try “Registrar” or “transcript”"}
           aria-label={tab === "faculty" ? "Search faculty" : "Search offices, processes and buildings"} /></form>
         <div className="chips" role="tablist" aria-label="Directory sections">{chips.map(([k, l]) => <button key={k} role="tab" className="chip" aria-selected={k === tab} onClick={() => nav(`/directory?tab=${k}${q ? `&q=${enc(q)}` : ""}`, { replace: true })}>{l}</button>)}</div>
-        {content}
+        {!demo && ["buildings", "offices", "rooms"].includes(tab) ? <LivePlaces kind={tab === "buildings" ? "building" : tab === "offices" ? "office" : "room"} query={raw} /> : content}
       </div></div>{signed && <Tabs on="Directory" />}<Toast /></section>
   );
 }

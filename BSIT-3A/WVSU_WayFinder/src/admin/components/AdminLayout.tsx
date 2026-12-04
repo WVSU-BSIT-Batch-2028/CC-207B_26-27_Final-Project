@@ -1,6 +1,6 @@
-import { useState, type FormEvent } from "react";
+import { WF } from "../../wf/data/data";
+import { useEffect, useEffectEvent, useState, type FormEvent } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
-import Logo from "../../components/Logo";
 import { AdminDataProvider, useAdminData } from "../AdminData";
 import type { AdminIconName } from "./AdminIcon";
 import AdminIcon from "./AdminIcon";
@@ -13,22 +13,25 @@ const mainLinks: { to: string; label: string; icon: AdminIconName; end?: boolean
 ];
 
 const manageLinks: { to: string; label: string; icon: AdminIconName; kind?: string; faculty?: boolean }[] = [
-  { to: "/admin/buildings", label: "Buildings", icon: "building", kind: "building" },
-  { to: "/admin/rooms", label: "Rooms", icon: "rooms", kind: "room" },
   { to: "/admin/offices", label: "Offices", icon: "office", kind: "office" },
-  { to: "/admin/colleges", label: "Colleges", icon: "college", kind: "college" },
-  { to: "/admin/faculty", label: "Faculty", icon: "faculty", faculty: true },
+  { to: "/admin/rooms", label: "Rooms", icon: "rooms", kind: "room" },
   { to: "/admin/processes", label: "Processes", icon: "processes" },
-  { to: "/admin/landmarks", label: "Landmarks", icon: "landmark", kind: "landmark" },
+  { to: "/admin/buildings", label: "Buildings", icon: "building", kind: "building" },
+  { to: "/admin/faculty", label: "Faculty", icon: "faculty", faculty: true },
+  { to: "/admin/people", label: "People", icon: "faculty" },
+  { to: "/admin/colleges", label: "Colleges", icon: "college", kind: "college" },
   { to: "/admin/campus-map", label: "Campus map", icon: "map" },
 ];
 
 function AdminShell() {
   const { pathname } = useLocation();
   const navigate = useNavigate();
-  const { places, faculties, userEmail, logout, refreshPlaces, refreshFaculty, isLoading, error, clearError } = useAdminData();
+  const { places, faculties, processCount, loadProcesses, userEmail, logout, refreshPlaces, refreshFaculty, isLoading, error, clearError } = useAdminData();
+  const fetchProcessCount = useEffectEvent(() => { void loadProcesses().catch(() => undefined); });
+  useEffect(() => { fetchProcessCount(); }, []);
+  const [navOpen, setNavOpen] = useState(true);
   const [search, setSearch] = useState("");
-  const pageLinks = [...mainLinks, ...manageLinks, { to: "/admin/settings", label: "Settings", icon: "settings" as const }];
+  const pageLinks = [...mainLinks, ...manageLinks, {to:"/admin/audit-log",label:"Audit log",icon:"clock" as const}, { to: "/admin/settings", label: "Settings", icon: "settings" as const }];
   const page = pageLinks.find((item) => item.to === pathname || (item.to !== "/admin" && pathname.startsWith(`${item.to}/`)));
   const pageTitle = page?.label ?? "Overview";
 
@@ -43,10 +46,10 @@ function AdminShell() {
   }
 
   return (
-    <div className="admin-shell">
-      <aside className="admin-sidebar">
+    <div className={`admin-shell${navOpen ? "" : " admin-nav-closed"}`}>
+      <aside id="admin-navigation" className="admin-sidebar" hidden={!navOpen}>
         <div className="admin-brand">
-          <Logo />
+          <img className="admin-logo-lockup" src="/wf/logo-lockup.png" alt="WVSU WayFinder" width={881} height={399} />
           <span>Admin</span>
         </div>
 
@@ -69,11 +72,14 @@ function AdminShell() {
                 <span>{item.label}</span>
                 {item.kind && <span className="admin-nav-count">{countFor(item.kind)}</span>}
                 {item.faculty && <span className="admin-nav-count">{faculties.length}</span>}
+                {item.to === "/admin/people" && <span className="admin-nav-count">{WF.people.length}</span>}
+                {item.to === "/admin/processes" && <span className="admin-nav-count" title={processCount === null ? "Count unavailable until records load" : "Total process guides"}>{processCount ?? "—"}</span>}
               </NavLink>
             ))}
           </div>
 
           <div className="admin-nav-label">System</div>
+          <NavLink to="/admin/audit-log" className={({isActive}) => `admin-nav-link${isActive ? " active" : ""}`}><AdminIcon name="clock" /><span>Audit log</span></NavLink>
           <NavLink to="/admin/settings" className={({ isActive }) => `admin-nav-link${isActive ? " active" : ""}`}>
             <AdminIcon name="settings" />
             <span>Settings</span>
@@ -85,7 +91,7 @@ function AdminShell() {
           <div className="admin-account-details">
             <strong>Administrator</strong>
             <span title={userEmail}>{userEmail}</span>
-            <small><i /> Connected to Supabase</small>
+            <small><i /> {isLoading ? "Syncing records…" : error ? "Sync needs attention" : "Connected"}</small>
           </div>
           <button type="button" className="admin-signout" onClick={() => void logout()} title="Sign out" aria-label="Sign out">
             Sign out
@@ -95,6 +101,7 @@ function AdminShell() {
 
       <div className="admin-main">
         <header className="admin-topbar">
+          <button className="admin-button admin-button-outline" aria-label={navOpen ? "Close navigation" : "Open navigation"} title={navOpen ? "Close navigation" : "Open navigation"} aria-controls="admin-navigation" aria-expanded={navOpen} onClick={() => setNavOpen(!navOpen)}><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg></button>
           <div className="admin-breadcrumb">
             <span>WayFinder Admin</span>
             <span className="admin-breadcrumb-separator">/</span>
@@ -105,7 +112,7 @@ function AdminShell() {
             <input
               value={search}
               onChange={(event) => setSearch(event.target.value)}
-              placeholder="Search buildings, rooms, offices"
+              placeholder="Search all locations — press Enter"
               aria-label="Search admin directory"
             />
           </form>

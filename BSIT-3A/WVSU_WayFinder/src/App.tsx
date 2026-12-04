@@ -1,3 +1,4 @@
+import { LivePlaceDetail } from "./wf/live/Places";
 /* WVSU WayFinder: routes for the redesigned app (design source: ~/Downloads/WayFinder-SVGs). */
 import { needsSetup } from "./wf/live/account";
 import { Fragment, lazy, Suspense, useEffect, type ReactNode } from "react";
@@ -72,6 +73,7 @@ function screenRoutes(demo: boolean) {
       <Route path="/map/route" element={<RouteView />} />
       <Route path="/map/stops" element={<Stops />} />
       <Route path="/directory" element={<Directory />} />
+      <Route path="/directory/place/:id" element={<LivePlaceDetail />} />
       <Route path="/directory/office/:id" element={<Office />} />
       <Route path="/directory/faculty/:id" element={<FacultyProfile />} />
       <Route path="/directory/process/:id" element={<DirectoryProcess />} />

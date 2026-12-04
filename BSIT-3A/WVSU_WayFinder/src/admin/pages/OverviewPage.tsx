@@ -1,12 +1,14 @@
+import { Link } from "react-router-dom";
 import { useState } from "react";
 import { useAdminData } from "../AdminData";
-import type { AdminPlaceKind } from "../AdminData";
+import type { AdminPlace, AdminPlaceKind } from "../AdminData";
 import PlaceFormDrawer from "../components/PlaceFormDrawer";
 import AdminIcon from "../components/AdminIcon";
 import { StatusBadge } from "../components/AdminPlaceTable";
 
 export default function OverviewPage() {
   const { places, activities } = useAdminData();
+  const [reviewing, setReviewing] = useState<AdminPlace | null>(null);
   const [drawerKind, setDrawerKind] = useState<AdminPlaceKind | null>(null);
   const buildings = places.filter((place) => place.kind === "building");
   const published = places.filter((place) => place.status === "verified").length;
@@ -50,7 +52,7 @@ export default function OverviewPage() {
               <h2>Needs review</h2>
               <p>Records waiting for verification</p>
             </div>
-            <span className="admin-count-pill">{needsReview.length}</span>
+            <div className="admin-review-heading-actions"><span className="admin-count-pill">{needsReview.length}</span>{needsReview.length > 0 && <Link className="admin-text-action" to="/admin/directory?status=unverified">View all</Link>}</div>
           </div>
           {needsReview.length > 0 ? (
             <div className="admin-review-list">
@@ -59,6 +61,7 @@ export default function OverviewPage() {
                   <span className="admin-record-icon"><AdminIcon name={place.kind === "building" ? "building" : place.kind === "room" ? "rooms" : "office"} /></span>
                   <div><strong>{place.name}</strong><small>{place.kind}</small></div>
                   <StatusBadge status={place.status} />
+                  <button type="button" className="admin-button admin-button-outline" aria-label={`Review ${place.name}`} onClick={() => setReviewing(place)}>Review</button>
                 </div>
               ))}
             </div>
@@ -76,6 +79,7 @@ export default function OverviewPage() {
             <div>
               <h2>Recent activity</h2>
               <p>Changes made during this admin session</p>
+              <Link className="admin-text-action" to="/admin/audit-log">View audit log</Link>
             </div>
           </div>
           <div className="admin-activity-list">
@@ -98,7 +102,7 @@ export default function OverviewPage() {
           </div>
         </div>
         <div className="admin-quick-actions">
-          {(["building", "room", "office"] as AdminPlaceKind[]).map((kind) => (
+          {(["office", "room", "building"] as AdminPlaceKind[]).map((kind) => (
             <button type="button" className="admin-quick-action" key={kind} onClick={() => setDrawerKind(kind)}>
               <AdminIcon name={kind === "building" ? "building" : kind === "room" ? "rooms" : "office"} size={21} />
               <span>Add {kind}</span>
@@ -109,6 +113,7 @@ export default function OverviewPage() {
         <div className="admin-demo-note"><AdminIcon name="alert" size={16} /> {needsReview.length} records need review and {archived} records are archived. Only published records are shown to students.</div>
       </section>
 
+      {reviewing && <PlaceFormDrawer place={reviewing} onClose={() => setReviewing(null)} />}
       {drawerKind && <PlaceFormDrawer initialKind={drawerKind} onClose={() => setDrawerKind(null)} />}
     </>
   );

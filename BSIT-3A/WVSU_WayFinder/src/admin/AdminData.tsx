@@ -1,3 +1,4 @@
+import type { AuditEntry, AuditFilter } from "./types";
 import { createContext, useContext, useEffect, useRef, useState, type PropsWithChildren } from "react";
 import {
   AdminAccessError,
@@ -5,6 +6,7 @@ import {
   deleteAdminFaculty,
   deleteAdminUser,
   fetchAdminFaculty,
+  fetchAdminAudit,
   fetchAdminPlaces,
   fetchAdminProcesses,
   fetchAdminUsers,
@@ -12,6 +14,7 @@ import {
   uploadBuildingPhoto,
   restoreWayfinderAdminSession,
   saveAdminFaculty,
+  saveAdminProcess,
   saveAdminPlace,
   signInWayfinderAdmin,
   signOutWayfinderAdmin,
@@ -46,6 +49,7 @@ export type {
 } from "./types";
 
 interface AdminDataValue {
+  loadAudit: (filter: AuditFilter) => Promise<AuditEntry[]>;
   places: AdminPlace[];
   faculties: AdminFaculty[];
   activities: AdminActivity[];
@@ -59,6 +63,8 @@ interface AdminDataValue {
   logout: () => Promise<void>;
   refreshPlaces: () => Promise<void>;
   refreshFaculty: () => Promise<void>;
+  saveProcess: (guide: AdminProcess, mode: "draft" | "publish" | "archive") => Promise<void>;
+  processCount: number | null;
   loadProcesses: () => Promise<AdminProcess[]>;
   /** Loads the account list on demand. The Users page owns the result, so the global refresh does not depend on it. */
   loadUsers: () => Promise<AdminUser[]>;
@@ -88,6 +94,7 @@ function activity(title: string, detail: string): AdminActivity {
 }
 
 export function AdminDataProvider({ children }: PropsWithChildren) {
+  const [processCount, setProcessCount] = useState<number | null>(null);
   const [places, setPlaces] = useState<AdminPlace[]>([]);
   const [faculties, setFaculties] = useState<AdminFaculty[]>([]);
   const [activities, setActivities] = useState<AdminActivity[]>([]);
@@ -224,6 +231,7 @@ export function AdminDataProvider({ children }: PropsWithChildren) {
     const current = sessionRef.current;
     updateSession(null);
     setPlaces([]);
+    setProcessCount(null);
     setFaculties([]);
     setActivities([]);
     setError("");
@@ -337,6 +345,7 @@ export function AdminDataProvider({ children }: PropsWithChildren) {
   }
 
   const value: AdminDataValue = {
+    loadAudit: async filter => fetchAdminAudit(await getUsableSession(), filter),
     places,
     faculties,
     activities,
@@ -350,7 +359,13 @@ export function AdminDataProvider({ children }: PropsWithChildren) {
     logout,
     refreshPlaces,
     refreshFaculty,
-    loadProcesses: async () => fetchAdminProcesses(await getUsableSession()),
+    saveProcess: async (guide, mode) => { await saveAdminProcess(await getUsableSession(), guide, mode); },
+    processCount,
+    loadProcesses: async () => {
+      const rows = await fetchAdminProcesses(await getUsableSession());
+      if (sessionRef.current) setProcessCount(rows.length);
+      return rows;
+    },
     loadUsers: async () => fetchAdminUsers(await getUsableSession()),
     deleteUser,
     uploadPhoto: async (placeId: string, file: File) => uploadBuildingPhoto(await getUsableSession(), placeId, file),
@@ -370,12 +385,11 @@ export function useAdminData() {
 }
 
 export const kindLabels: Record<AdminPlaceKind, string> = {
-  building: "Building",
-  room: "Room",
   office: "Office",
+  room: "Room",
+  building: "Building",
   college: "College",
   unit: "Unit",
-  landmark: "Landmark",
 };
 
 export const statusLabels: Record<AdminDataStatus, string> = {
