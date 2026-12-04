@@ -1,0 +1,403 @@
+/*
+ * WayFinder admin — the same visual system as the student app.
+ *
+ * Fonts and colours are taken from src/wf/app.css so the admin reads as the same product: Signika for headings
+ * and the wordmark, Fira Sans for the working UI, navy and blue for structure, white for reading surfaces, and
+ * gold for the selected item. The sidebar is the student app's navy gradient; the workspace is its white-to-pale-
+ * blue gradient with the same soft gold and sky glows.
+ *
+ * Selectors are prefixed with `.admin-shell` so these rules outrank admin.css and processes.css.
+ */
+@font-face { font-family: "Signika"; font-weight: 300 700; font-display: swap; src: url("/wf/fonts/signika-latin.woff2") format("woff2"); }
+@font-face { font-family: "Fira Sans"; font-weight: 400; font-display: swap; src: url("/wf/fonts/fira-sans-400-latin.woff2") format("woff2"); }
+@font-face { font-family: "Fira Sans"; font-weight: 700; font-display: swap; src: url("/wf/fonts/fira-sans-700-latin.woff2") format("woff2"); }
+
+.admin-shell, .admin-login-page {
+  --ad-navy: #132d6b;
+  --ad-navy-2: #1b3c8a;
+  --ad-navy-deep: #0d1f4f;
+  --ad-blue: #2e6fb8;
+  --ad-sky: #3f8fd2;
+  --ad-blue-soft: #e6eef9;
+  --ad-gold: #f3b53a;
+  --ad-gold-soft: #fcebc4;
+  --ad-gold-deep: #b87900;
+  --ad-ink: #132d6b;
+  --ad-text: #3b4760;
+  --ad-muted: #5a6476;
+  --ad-line: #e3e9f4;
+  --ad-line-strong: #c9d5ea;
+  --ad-paper: #ffffff;
+  --ad-cream: #f2f6fd;
+  --ad-surface: #ffffff;
+  --ad-radius: 18px;
+  --ad-radius-sm: 12px;
+  --ad-display: "Signika", "Fira Sans", sans-serif;
+  --ad-ui: "Fira Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --ad-ease: cubic-bezier(.2, .7, .2, 1);
+  min-height: 100dvh;
+  background:
+    radial-gradient(90% 60% at 100% 0%, rgba(63, 143, 210, .22), transparent 62%),
+    radial-gradient(70% 50% at 0% 22%, rgba(243, 181, 58, .16), transparent 64%),
+    linear-gradient(180deg, #ffffff 0%, #f2f6fd 100%);
+  background-attachment: fixed;
+  color: var(--ad-text);
+  font-family: var(--ad-ui);
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Typography: Signika for titles and numbers, Fira Sans for everything else. */
+.admin-shell h1, .admin-shell .admin-page-heading h1 {
+  font-family: var(--ad-display);
+  font-weight: 700;
+  font-size: clamp(1.7rem, 1.3rem + 1vw, 2.2rem);
+  line-height: 1.12;
+  letter-spacing: -.01em;
+  color: var(--ad-navy);
+}
+.admin-shell h2 { font-family: var(--ad-display); font-weight: 700; font-size: 1.05rem; color: var(--ad-navy); }
+.admin-shell h3 { font-family: var(--ad-ui); font-weight: 700; font-size: .95rem; color: var(--ad-navy); }
+.admin-shell .admin-stat-card strong, .admin-shell .admin-result-count, .admin-shell td, .admin-shell .admin-count-pill, .admin-shell .admin-nav-count { font-variant-numeric: tabular-nums; }
+.admin-shell .admin-page-heading p, .admin-shell .admin-help-text, .admin-shell small { color: var(--ad-muted); font-size: .86rem; line-height: 1.55; }
+.admin-shell .admin-page-heading p { margin: 6px 0 0; max-width: 62ch; }
+
+/* Sidebar: the student app's navy gradient, white text, gold for the selected page. */
+.admin-shell .admin-sidebar {
+  background: #1b3c8a;
+  border-right: 0;
+  padding: 24px 14px 18px;
+  color: #fff;
+}
+.admin-shell .admin-sidebar::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(70% 40% at 100% 0%, rgba(63, 143, 210, .28), transparent 65%);
+}
+.admin-shell .admin-sidebar > * { position: relative; }
+.admin-shell .admin-brand { margin: 0 0 22px; padding: 0 8px; min-height: 0; }
+.admin-shell .admin-brand .logo, .admin-shell .admin-logo-lockup { height: 38px; }
+.admin-shell .admin-logo-white { width: auto; height: 40px; }
+.admin-shell .admin-brand > span { color: var(--ad-gold); font-family: var(--ad-display); font-weight: 700; font-size: .95rem; letter-spacing: .01em; }
+.admin-shell .admin-nav-label { padding: 16px 10px 6px; color: rgba(255, 255, 255, .55); font-size: .74rem; font-weight: 700; }
+.admin-shell .admin-nav { gap: 2px; }
+.admin-shell .admin-nav-link {
+  position: relative;
+  min-height: 42px;
+  padding: 0 12px;
+  border-radius: 12px;
+  color: rgba(255, 255, 255, .82);
+  font-weight: 500;
+  font-size: .93rem;
+  transition: background-color .18s var(--ad-ease), color .18s var(--ad-ease);
+}
+.admin-shell .admin-nav-link:hover { background: rgba(255, 255, 255, .08); color: #fff; }
+.admin-shell .admin-nav-link.active {
+  background: rgba(255, 255, 255, .14);
+  color: #fff;
+  font-weight: 700;
+  box-shadow: inset 0 0 0 1px rgba(243, 181, 58, .55);
+}
+.admin-shell .admin-nav-link svg { color: rgba(255, 255, 255, .7); }
+.admin-shell .admin-nav-link.active svg { color: var(--ad-gold); }
+.admin-shell .admin-nav-count {
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: rgba(255, 255, 255, .6);
+  font-size: .78rem;
+  font-weight: 600;
+}
+.admin-shell .admin-account { border-top: 1px solid rgba(255, 255, 255, .14); padding-top: 14px; }
+.admin-shell .admin-account span { color: rgba(255, 255, 255, .6); font-size: .78rem; }
+.admin-shell .admin-avatar { background: var(--ad-gold); color: var(--ad-navy-deep); width: 36px; height: 36px; font-size: .85rem; }
+.admin-shell .admin-account strong, .admin-shell .admin-account .admin-signout { color: #fff; }
+
+/* Top bar: white glass over the blue-white workspace. */
+.admin-shell .admin-topbar {
+  background: rgba(255, 255, 255, .78);
+  backdrop-filter: saturate(1.2) blur(10px);
+  border-bottom: 1px solid var(--ad-line);
+}
+.admin-shell .admin-breadcrumb { color: var(--ad-muted); font-size: .86rem; }
+.admin-shell .admin-breadcrumb strong { color: var(--ad-navy); font-weight: 700; }
+.admin-shell .admin-global-search input,
+.admin-shell .admin-directory-search input,
+.admin-shell .admin-category-toolbar input,
+.admin-shell .admin-category-toolbar select,
+.admin-shell .admin-field input,
+.admin-shell .admin-field select,
+.admin-shell .admin-field textarea {
+  background: #fff;
+  border: 1px solid var(--ad-line-strong);
+  border-radius: var(--ad-radius-sm);
+  color: var(--ad-navy);
+  transition: border-color .15s var(--ad-ease), box-shadow .15s var(--ad-ease);
+}
+.admin-shell .admin-field input:focus, .admin-shell .admin-field select:focus, .admin-shell .admin-field textarea:focus,
+.admin-shell .admin-category-toolbar input:focus, .admin-shell .admin-directory-search input:focus, .admin-shell .admin-global-search input:focus {
+  outline: none;
+  border-color: var(--ad-blue);
+  box-shadow: 0 0 0 3px rgba(46, 111, 184, .16);
+}
+.admin-shell .admin-field-label, .admin-shell .admin-field > span { color: var(--ad-navy); font-weight: 700; font-size: .86rem; }
+
+/* Page heading */
+.admin-shell .admin-page-heading {
+  align-items: flex-end;
+  padding-bottom: 20px;
+  margin-bottom: 24px;
+  border-bottom: 1px solid var(--ad-line);
+  gap: 16px;
+}
+
+/* Buttons: the student app's navy for the primary action, white with a blue hairline for the rest. */
+.admin-shell .admin-button {
+  min-height: 42px;
+  padding: 0 18px;
+  border-radius: 999px;
+  font-weight: 700;
+  font-size: .9rem;
+  transition: background-color .15s var(--ad-ease), border-color .15s var(--ad-ease), color .15s var(--ad-ease), transform .12s var(--ad-ease), box-shadow .15s var(--ad-ease);
+}
+.admin-shell .admin-button:active:not(:disabled) { transform: translateY(1px); }
+.admin-shell .admin-button-primary { background: var(--ad-navy-2); border-color: var(--ad-navy-2); color: #fff; box-shadow: 0 8px 18px -10px rgba(19, 45, 107, .6); }
+.admin-shell .admin-button-primary:hover:not(:disabled) { background: var(--ad-navy); border-color: var(--ad-navy); }
+.admin-shell .admin-button-outline { background: #fff; border: 1px solid var(--ad-line-strong); color: var(--ad-navy-2); }
+.admin-shell .admin-button-outline:hover:not(:disabled) { border-color: var(--ad-blue); background: var(--ad-blue-soft); }
+.admin-shell .admin-button-danger { background: #fff; border: 1px solid #e8b9b2; color: #a3261c; }
+.admin-shell .admin-button-danger:hover:not(:disabled) { background: #fce7e4; }
+.admin-shell .admin-text-action { color: var(--ad-blue); font-weight: 700; }
+.admin-shell .admin-text-action-danger { color: #a3261c; }
+.admin-shell button:focus-visible, .admin-shell a:focus-visible, .admin-shell [role="button"]:focus-visible {
+  outline: 3px solid var(--ad-navy-2);
+  outline-offset: 2px;
+  border-radius: 8px;
+}
+
+/* Panels: white cards with a soft blue-tinted shadow, the same weight as the student app's cards. */
+.admin-shell .admin-panel, .admin-shell .admin-table-panel, .admin-shell .admin-settings-panel, .admin-shell .admin-add-panel {
+  background: #fff;
+  border: 1px solid var(--ad-line);
+  border-radius: var(--ad-radius);
+  box-shadow: 0 14px 30px -24px rgba(19, 45, 107, .45);
+}
+.admin-shell .admin-panel-header { border-bottom: 1px solid var(--ad-line); padding: 16px 20px; }
+.admin-shell .admin-stat-grid { gap: 0; border: 1px solid var(--ad-line); border-radius: var(--ad-radius); background: #fff; overflow: hidden; box-shadow: 0 14px 30px -24px rgba(19, 45, 107, .45); }
+.admin-shell .admin-stat-card { border: 0; border-radius: 0; box-shadow: none; background: transparent; padding: 20px 22px; }
+.admin-shell .admin-stat-grid > * + * { border-left: 1px solid var(--ad-line); }
+.admin-shell .admin-stat-card strong { font-family: var(--ad-display); font-weight: 700; font-size: 2.1rem; color: var(--ad-navy); line-height: 1; }
+
+/* Tables */
+.admin-shell .admin-table { border-collapse: separate; border-spacing: 0; }
+.admin-shell .admin-table th { color: var(--ad-muted); font-size: .8rem; font-weight: 700; background: #f7f9fd; border-bottom: 1px solid var(--ad-line-strong); padding: 12px 16px; }
+.admin-shell .admin-table td { padding: 14px 16px; border-bottom: 1px solid var(--ad-line); color: var(--ad-text); font-size: .92rem; }
+.admin-shell .admin-table tbody tr { transition: background-color .15s var(--ad-ease); }
+.admin-shell .admin-table tbody tr:hover { background: #f5f8fd; }
+.admin-shell .admin-table tbody tr:last-child td { border-bottom: 0; }
+.admin-shell .admin-table-wrap { border-radius: 0 0 var(--ad-radius) var(--ad-radius); }
+
+/* Status: a coloured dot and a word, in the student app's success, warning and error tones. */
+.admin-shell .admin-status, .admin-shell .ape-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font-size: .84rem;
+  font-weight: 700;
+  color: var(--ad-text);
+}
+.admin-shell .admin-status::before, .admin-shell .ape-state::before {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--ad-muted);
+  flex: none;
+}
+.admin-shell .admin-status-verified, .admin-shell .ape-state-published { color: #13703f; }
+.admin-shell .admin-status-verified::before, .admin-shell .ape-state-published::before { background: #13703f; }
+.admin-shell .admin-status-unverified, .admin-shell .ape-state-draft { color: #7a4e00; }
+.admin-shell .admin-status-unverified::before, .admin-shell .ape-state-draft::before { background: var(--ad-gold); }
+.admin-shell .admin-status-demo { color: var(--ad-blue); }
+.admin-shell .admin-status-demo::before { background: var(--ad-sky); }
+.admin-shell .admin-status-archived, .admin-shell .ape-state-archived { color: var(--ad-muted); }
+.admin-shell .admin-status-archived::before, .admin-shell .ape-state-archived::before { background: var(--ad-line-strong); }
+
+/* Tabs and filters: the student app's pill selection, navy with white text. */
+.admin-shell .admin-status-tabs, .admin-shell .admin-faculty-status-tabs, .admin-shell .admin-kind-tabs, .admin-shell .admin-filter-pills {
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.admin-shell .admin-status-tabs button, .admin-shell .admin-faculty-status-tabs button, .admin-shell .admin-kind-tabs button, .admin-shell .admin-filter-pills button {
+  border: 1px solid var(--ad-line-strong);
+  border-radius: 999px;
+  background: #fff;
+  padding: 8px 14px;
+  color: var(--ad-navy-2);
+  font-weight: 700;
+  font-size: .88rem;
+}
+.admin-shell .admin-status-tabs button[aria-selected="true"], .admin-shell .admin-status-tabs button.active,
+.admin-shell .admin-faculty-status-tabs button[aria-selected="true"], .admin-shell .admin-faculty-status-tabs button.active,
+.admin-shell .admin-kind-tabs button[aria-selected="true"], .admin-shell .admin-kind-tabs button.active,
+.admin-shell .admin-filter-pills button[aria-pressed="true"], .admin-shell .admin-filter-pills button.active {
+  background: var(--ad-navy-2);
+  border-color: var(--ad-navy-2);
+  color: #fff;
+  box-shadow: 0 8px 16px -10px rgba(19, 45, 107, .7);
+}
+
+/* Toolbars */
+.admin-shell .admin-category-toolbar, .admin-shell .admin-directory-subbar, .admin-shell .admin-faculty-subbar, .admin-shell .admin-faculty-controls, .admin-shell .admin-directory-controls {
+  gap: 12px;
+  align-items: center;
+}
+.admin-shell .admin-result-count { color: var(--ad-muted); font-size: .84rem; font-weight: 600; }
+
+/* Empty and loading states */
+.admin-shell .admin-empty {
+  padding: 44px 24px;
+  text-align: center;
+  color: var(--ad-muted);
+  background: transparent;
+  border: 0;
+}
+.admin-shell .admin-empty strong { display: block; font-family: var(--ad-display); font-weight: 700; font-size: 1.15rem; color: var(--ad-navy); margin-bottom: 6px; }
+.admin-shell .admin-empty-icon { width: 48px; height: 48px; border-radius: 16px; background: var(--ad-blue-soft); color: var(--ad-navy-2); }
+
+/* Notices: the student app's tinted banners */
+.admin-shell .admin-success-notice, .admin-shell .admin-connection-error, .admin-shell .admin-demo-note, .admin-shell .admin-preview-notice, .admin-shell .admin-map-warning, .admin-shell .admin-settings-warning {
+  border-radius: var(--ad-radius-sm);
+  background: #fff8e6;
+  border: 1px solid #f3dca2;
+  color: #7a4e00;
+  box-shadow: none;
+}
+.admin-shell .admin-success-notice { background: #e2f3e8; border-color: #b6e0c6; color: #13703f; }
+.admin-shell .admin-connection-error, .admin-shell [role="alert"] { background: #fce7e4; border-color: #f0c2bb; color: #a3261c; }
+
+/* Dialogs and drawers */
+.admin-shell .admin-modal-backdrop, .admin-shell .admin-drawer-backdrop { background: rgba(13, 31, 79, .38); backdrop-filter: blur(2px); }
+.admin-shell .admin-modal, .admin-shell .admin-drawer { background: #fff; border-radius: var(--ad-radius); border: 1px solid var(--ad-line); box-shadow: 0 30px 70px -30px rgba(13, 31, 79, .55); }
+.admin-shell .admin-drawer-header, .admin-shell .admin-modal-header { border-bottom: 1px solid var(--ad-line); padding: 18px 22px; }
+.admin-shell .admin-drawer-footer, .admin-shell .admin-modal-actions { border-top: 1px solid var(--ad-line); padding: 14px 22px; }
+
+/* Processes editor and route */
+.admin-shell .ape-section, .admin-shell .ape-row, .admin-shell .ape-doc-item, .admin-shell .ape-docs, .admin-shell .admin-route-section, .admin-shell .admin-route-editor-preview {
+  background: #fff;
+  border: 1px solid var(--ad-line);
+  border-radius: var(--ad-radius);
+  box-shadow: none;
+}
+.admin-shell .ape-section-head { border-bottom: 1px solid var(--ad-line); }
+.admin-shell .ape-section-index, .admin-shell .ape-row-index { background: var(--ad-blue-soft); border: 0; color: var(--ad-navy-2); font-weight: 700; }
+.admin-shell .ape-dropzone { border: 1.5px dashed var(--ad-line-strong); background: #f7f9fd; border-radius: var(--ad-radius); }
+.admin-shell .ape-dropzone:hover, .admin-shell .ape-dropzone.is-dragging { border-color: var(--ad-blue); background: var(--ad-blue-soft); }
+.admin-shell .admin-route-meter-track { height: 6px; background: var(--ad-blue-soft); box-shadow: none; }
+.admin-shell .admin-route-meter-track span { background: linear-gradient(90deg, var(--ad-navy-2), var(--ad-sky)); }
+.admin-shell .admin-route-meter.is-complete .admin-route-meter-track span { background: linear-gradient(90deg, #13703f, #2f9a62); }
+.admin-shell .admin-route-stop-chip { background: var(--ad-navy-2); color: #fff; border: 0; font-weight: 700; }
+.admin-shell .admin-route-node { background: var(--ad-navy-2); box-shadow: 0 0 0 4px #fff; }
+.admin-shell .admin-route-timeline::before { background: repeating-linear-gradient(to bottom, var(--ad-line-strong) 0 6px, transparent 6px 10px); }
+.admin-shell .admin-route-walk { background: var(--ad-gold-soft); color: var(--ad-gold-deep); border: 0; }
+
+/* Motion: one entrance for page content; reduced motion is respected. */
+@keyframes admin-rise {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
+}
+.admin-shell .admin-content > * { animation: admin-rise .4s var(--ad-ease) both; }
+.admin-shell .admin-content > *:nth-child(2) { animation-delay: .04s; }
+.admin-shell .admin-content > *:nth-child(3) { animation-delay: .08s; }
+
+@media (prefers-reduced-motion: reduce) {
+  .admin-shell *, .admin-shell *::before, .admin-shell *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+@media (max-width: 860px) {
+  .admin-shell .admin-stat-grid > * + * { border-left: 0; border-top: 1px solid var(--ad-line); }
+  .admin-shell .admin-page-heading { align-items: flex-start; flex-direction: column; }
+}
+
+/* Sign-in page: the same blue-white workspace and type as the shell. */
+.admin-login-page {
+  background:
+    radial-gradient(90% 60% at 100% 0%, rgba(63, 143, 210, .22), transparent 62%),
+    radial-gradient(70% 50% at 0% 22%, rgba(243, 181, 58, .16), transparent 64%),
+    linear-gradient(180deg, #ffffff 0%, #f2f6fd 100%);
+  font-family: var(--ad-ui);
+  color: var(--ad-text);
+}
+.admin-login-page h1, .admin-login-page h2 { font-family: var(--ad-display); color: var(--ad-navy); font-weight: 700; }
+.admin-login-page .admin-login-card { border-radius: var(--ad-radius); border: 1px solid var(--ad-line); box-shadow: 0 30px 60px -36px rgba(19, 45, 107, .5); }
+.admin-login-page .admin-login-submit { background: var(--ad-navy-2); border-radius: 999px; color: #fff; font-weight: 700; }
+.admin-login-page .admin-login-submit:hover:not(:disabled) { background: var(--ad-navy); }
+
+/* The active nav icon must read as an icon. admin.css paints a gold disc behind it, and with the gold stroke that
+   hid the glyph. Keep the icon itself gold on the navy rail. */
+.admin-shell .admin-nav-link.active > svg {
+  background: none;
+  border-radius: 0;
+  padding: 0;
+  width: 19px;
+  height: 19px;
+  color: var(--ad-gold);
+}
+
+
+/* Sidebar: solid blue rail with the white WayFinder logo (emblem and wordmark), white labels, and the selected page
+   as a lighter blue pill with a gold disc behind its icon. */
+.admin-shell .admin-sidebar {
+  background: #1b3c8a;
+  color: #fff;
+  border-right: 0;
+  padding: 24px 14px 18px;
+}
+.admin-shell .admin-sidebar::before {
+  display: block;
+  background: radial-gradient(80% 40% at 100% 0%, rgba(63, 143, 210, .35), transparent 65%);
+}
+.admin-shell .admin-brand { margin: 0 0 26px; padding: 0 8px; display: flex; align-items: center; gap: 10px; }
+.admin-shell .admin-emblem { width: 44px; height: 44px; flex: none; }
+.admin-shell .admin-brand .admin-logo-lockup { height: auto; width: 150px; }
+.admin-shell .admin-nav-label { color: rgba(255, 255, 255, .6); padding: 16px 12px 6px; }
+.admin-shell .admin-nav-link {
+  min-height: 50px;
+  padding: 0 14px;
+  gap: 14px;
+  border-radius: 14px;
+  color: rgba(255, 255, 255, .86);
+  font-size: .98rem;
+  font-weight: 600;
+  box-shadow: none;
+}
+.admin-shell .admin-nav-link:hover { background: rgba(255, 255, 255, .1); color: #fff; }
+.admin-shell .admin-nav-link svg { color: rgba(255, 255, 255, .85); width: 22px; height: 22px; flex: none; }
+.admin-shell .admin-nav-link.active {
+  background: rgba(255, 255, 255, .16);
+  color: #fff;
+  font-weight: 700;
+  box-shadow: none;
+}
+.admin-shell .admin-nav-link.active::before { display: none; }
+.admin-shell .admin-nav-link.active > svg {
+  background: var(--ad-gold);
+  border-radius: 50%;
+  padding: 8px;
+  width: 38px;
+  height: 38px;
+  color: var(--ad-navy);
+}
+.admin-shell .admin-nav-count { color: rgba(255, 255, 255, .65); }
+.admin-shell .admin-account { border-top: 1px solid rgba(255, 255, 255, .18); }
+.admin-shell .admin-account strong, .admin-shell .admin-account .admin-signout { color: #fff; }
+.admin-shell .admin-account span { color: rgba(255, 255, 255, .7); }
+.admin-shell .admin-avatar { background: var(--ad-gold); color: var(--ad-navy); }
