@@ -1,0 +1,17 @@
+/* Web shell around the phone-sized app (the prototype's preview controls are not part of the app).
+   Phones: the app fills the screen. Larger screens: the same 390-wide app, centred, at most 844 tall. */
+#root { min-height: 100svh; }
+.stage { gap: 0; }
+.demo-indicator { height: 24px; display: grid; place-items: center; background: #fcebc4; color: #132d6b; font: 700 12px system-ui; }
+.has-demo-indicator > .screen { top: 24px; }
+.has-demo-indicator > .push-wrap { top: 34px; }
+.suite-icon { display: grid; height: 100%; place-items: center; color: var(--navy); }
+.suite-icon .ico { width: 36px; height: 36px; }
+@media (min-width: 701px) {
+  .phone { height: min(844px, calc(100svh - 48px)); }
+}
+
+/* Pills and chips used as links stay undecorated, as in the design. */
+a.pill, a.chip, a.tag { text-decoration: none; }
+
+.campus-preview-label { position: fixed; z-index: 1000; right: 12px; bottom: 8px; padding: 4px 8px; background: #fff8e8; color: #16305a; font: 600 12px system-ui; border-radius: 4px; pointer-events: none; }

@@ -1,0 +1,22 @@
+{
+  "_notice": "SYNTHETIC TEST ONLY. These coordinates are not surveyed.",
+  "entrances": [
+    { "id": "ent-test-cict", "buildingId": "bldg-cict-building", "name": "Test CICT door", "lng": 122.560000, "lat": 10.714000, "nodeId": "test-cict" },
+    { "id": "ent-test-qh", "buildingId": "bldg-quezon-hall", "name": "Test Quezon Hall door", "lng": 122.560540, "lat": 10.714100, "nodeId": "test-qh" }
+  ],
+  "nodes": [
+    { "id": "test-cict", "lng": 122.560000, "lat": 10.714000 },
+    { "id": "test-zigzag-1", "lng": 122.560090, "lat": 10.714080 },
+    { "id": "test-zigzag-2", "lng": 122.560020, "lat": 10.714140 },
+    { "id": "test-after-zigzag", "lng": 122.560180, "lat": 10.714240 },
+    { "id": "test-qh-approach", "lng": 122.560370, "lat": 10.714020 },
+    { "id": "test-qh", "lng": 122.560540, "lat": 10.714100 }
+  ],
+  "edges": [
+    { "id": "test-1", "from": "test-cict", "to": "test-zigzag-1" },
+    { "id": "test-2", "from": "test-zigzag-1", "to": "test-zigzag-2" },
+    { "id": "test-3", "from": "test-zigzag-2", "to": "test-after-zigzag" },
+    { "id": "test-4", "from": "test-after-zigzag", "to": "test-qh-approach" },
+    { "id": "test-5", "from": "test-qh-approach", "to": "test-qh" }
+  ]
+}

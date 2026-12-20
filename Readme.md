@@ -1,34 +1,132 @@
-Good day!
+# WebsuPark
+### A Computer Vision-Assisted Vehicle Monitoring and Parking Verification System
 
-This is your Github repository for submitting your source codes, documentation and other requirements for your Final Project.
+## About the Project
 
-## MediTech — setup and run
+**WebsuPark** is a vehicle monitoring and parking verification system developed for the West Visayas State University (WVSU) Main Campus. It aims to help the University Safety and Security Office manage vehicle passes, monitor parking areas, and verify whether vehicles are parked in their assigned locations.
 
-The Flutter app and Supabase backend live in **[`3L2J_Meditech/`](3L2J_Meditech/)**. For prerequisites, environment files, local vs hosted Supabase, run commands (admin / pharmacy / customer), tests, and demo accounts, see **[`3L2J_Meditech/README.md`](3L2J_Meditech/README.md)**.
+The system uses computer vision to assist security personnel in recognizing vehicle pass colors and reading printed pass numbers. It also provides separate interfaces for drivers, security guards, and head security personnel.
 
-Instructions for your submission:
+## Objectives
 
-For video instruction, you can refer to this vidoes:
+- Improve the monitoring of vehicles entering and parking within the campus.
+- Help security guards verify vehicle passes and assigned parking areas.
+- Provide an overview of parking availability and occupancy.
+- Maintain organized vehicle, pass, and violation records.
+- Support more efficient parking management through computer vision-assisted recognition.
 
-1) Using Git CLI (by Allyn Ralf Ledesma aka Mazal): https://youtu.be/E67MFiC-j-M?feature=shared
-2) Using GitHub Desktop (by yours truly): https://youtu.be/O9WAGZSQXBQ
+## User Roles and Features
 
-Before submitting any activities, especially if it is your first time, please do the following:
-1. The team leader forks this repository.
-2. Add your team members as collaborators in the forked repository. 
-3. Clone the repository in your local device.
-4. Once cloned, navigate to your respective section folder, and create a new folder with your Final_Project_Name OR Final_Project_Team_Name, then push this to your GitHub repository.
-5. Make sure the you and your team members are actively committing, creating branches for fixes/features.
-6. For submission, create a Pull Request to my Main Repository.
+### Driver
+- View registered vehicle and pass information.
+- Check assigned parking areas.
+- View parking availability.
+- View reported violations.
+- Access vehicle pass renewal features.
 
-## Demo accounts (local only, password: Demo1234)
+### Security Guard
+- Scan or manually enter vehicle pass numbers.
+- View vehicle and owner information.
+- Verify whether a vehicle is parked in its assigned area.
+- Record vehicle entry and exit information.
+- Report parking violations.
 
-| Role                               | Sign in with                          | App      |
-| ---                                | ---                                   | ---      |
-| Admin                              | demo_admin                            | Admin    |
-| Owner (La Paz)                     | demo_owner                            | Pharmacy |
-| Pharmacist (La Paz, verified)      | demo_pharma                           | Pharmacy |
-| Staff (La Paz)                     | demo_staff                            | Pharmacy |
-| Owner, waiting for approval (Molo) | demo_pending                          | Pharmacy |
-| Customer                           | juan@demo.meditech.dev or 09170000001 | Customer |
-| Customer                           | luke@demo.meditech.dev or 09170000002 | Customer |
+### Head Security
+- View the central parking dashboard.
+- Manage vehicle and pass records.
+- Monitor parking area occupancy.
+- Review and manage reported violations.
+- Monitor Yellow Pass holders and outside vehicles.
+
+## Technologies Used
+
+| Technology | Purpose |
+|---|---|
+| Flutter | User interface development |
+| Dart | Application programming language |
+| Firebase Authentication | User authentication |
+| Cloud Firestore | Database and data storage |
+| Teachable Machine | Training the vehicle pass color recognition model |
+| Tesseract.js | Optical character recognition (OCR) for printed pass numbers |
+| Git and GitHub | Version control and team collaboration |
+| Visual Studio Code | Development environment |
+
+## Computer Vision Features
+
+WebsuPark uses two recognition features:
+
+1. **Vehicle Pass Color Recognition** – A model trained using Teachable Machine helps identify vehicle pass colors and categories.
+2. **Pass Number Recognition (OCR)** – Tesseract.js is used to recognize printed characters and numbers from vehicle passes.
+
+These features assist security guards during vehicle pass verification.
+
+## Getting Started
+
+### Prerequisites
+
+Before running the project, make sure you have installed:
+
+- Flutter SDK
+- Dart SDK
+- Visual Studio Code
+- Google Chrome
+- Git
+
+### Installation
+
+1. Clone the repository:
+
+   ```bash
+   git clone https://github.com/yna21/CC-207B_26-27_Final-Project.git
+   ```
+
+2. Navigate to the project folder:
+
+   ```bash
+   cd CC-207B_26-27_Final-Project/BSIT-3A/WEBSUPARK
+   ```
+
+3. Install the project dependencies:
+
+   ```bash
+   flutter pub get
+   ```
+
+4. Configure Firebase and enable the **Email/Password** sign-in provider in
+   Firebase Authentication. Use the same Firebase project for Authentication
+   and Cloud Firestore.
+
+   Driver accounts can be created from the app's registration screen. Staff
+   accounts must be created by an administrator in Firebase Authentication,
+   then given a profile document at `users/{uid}` with `role` set to `guard`
+   or `headSecurity`.
+
+   Publish the repository's `firestore.rules` so authenticated users can
+   create only their own driver profile:
+
+   ```bash
+   firebase deploy --only firestore:rules
+   ```
+
+5. Run the application in Chrome:
+
+   ```bash
+   flutter run -d chrome --dart-define-from-file=firebase_config.json
+   ```
+
+**Note:** Firebase configuration is required for features that depend on Firebase services. Make sure the appropriate configuration is available before running the application.
+
+## Development Team
+
+Developed by BSIT 3-A students of the College of Information and Communications Technology, West Visayas State University.
+
+| Member | Responsibility |
+|---|---|
+| Yana | Shared data, Firebase Integration, & Login Interface |
+| Ellen | Security Guard Interface |
+| Jose | Driver Interface |
+| Mark | Head Security Interface |
+
+## Academic Project
+
+This project was developed as part of the requirements for final project **CC 207B – Applications Development and Emerging Technologies** at West Visayas State University.

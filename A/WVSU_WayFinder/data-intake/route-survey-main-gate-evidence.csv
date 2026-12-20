@@ -1,0 +1,6 @@
+seq,point_id,role,name,lat,lng,gps_accuracy_m,readings,photo_filename,surveyed_by,surveyed_on,notes,building_id,entrance_id,segment_access,segment_evidence,way_name,landmark,access_note
+1,gate-main,start,Main Gate (inside the gate),,,,,,,,,landmark-entrance-main-gate,ent-gate-main,,,,,
+2,,junction,,,,,,,,,"Enter the measured point, a stable ID, and the evidence for the segment leading here. Add rows if the walk needs more turns.",,,,,,,
+3,,junction,,,,,,,,,"Enter the measured point, a stable ID, and the evidence for the segment leading here. Add rows if the walk needs more turns.",,,,,,,
+4,,junction,,,,,,,,,"Enter the measured point, a stable ID, and the evidence for the segment leading here. Add rows if the walk needs more turns.",,,,,,,
+5,qh-entrance-main,entrance,Quezon Hall main entrance,,,,,,,,,bldg-quezon-hall,ent-qh-entrance-main,,,,,

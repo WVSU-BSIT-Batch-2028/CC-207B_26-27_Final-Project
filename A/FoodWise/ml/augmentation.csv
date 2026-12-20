@@ -1,0 +1,281 @@
+text,labels,source
+i would like breakfast,meal_breakfast,AI-authored training-only v2
+can you suggest breakfast,meal_breakfast,AI-authored training-only v2
+help me choose breakfast,meal_breakfast,AI-authored training-only v2
+gusto ko ng breakfast,meal_breakfast,AI-authored training-only v2
+please find breakfast for me,meal_breakfast,AI-authored training-only v2
+i would like almusal,meal_breakfast,AI-authored training-only v2
+can you suggest almusal,meal_breakfast,AI-authored training-only v2
+help me choose almusal,meal_breakfast,AI-authored training-only v2
+gusto ko ng almusal,meal_breakfast,AI-authored training-only v2
+please find almusal for me,meal_breakfast,AI-authored training-only v2
+i would like morning meal,meal_breakfast,AI-authored training-only v2
+can you suggest morning meal,meal_breakfast,AI-authored training-only v2
+help me choose morning meal,meal_breakfast,AI-authored training-only v2
+gusto ko ng morning meal,meal_breakfast,AI-authored training-only v2
+please find morning meal for me,meal_breakfast,AI-authored training-only v2
+i would like lunch,meal_lunch,AI-authored training-only v2
+can you suggest lunch,meal_lunch,AI-authored training-only v2
+help me choose lunch,meal_lunch,AI-authored training-only v2
+gusto ko ng lunch,meal_lunch,AI-authored training-only v2
+please find lunch for me,meal_lunch,AI-authored training-only v2
+i would like tanghalian,meal_lunch,AI-authored training-only v2
+can you suggest tanghalian,meal_lunch,AI-authored training-only v2
+help me choose tanghalian,meal_lunch,AI-authored training-only v2
+gusto ko ng tanghalian,meal_lunch,AI-authored training-only v2
+please find tanghalian for me,meal_lunch,AI-authored training-only v2
+i would like midday meal,meal_lunch,AI-authored training-only v2
+can you suggest midday meal,meal_lunch,AI-authored training-only v2
+help me choose midday meal,meal_lunch,AI-authored training-only v2
+gusto ko ng midday meal,meal_lunch,AI-authored training-only v2
+please find midday meal for me,meal_lunch,AI-authored training-only v2
+i would like dinner,meal_dinner,AI-authored training-only v2
+can you suggest dinner,meal_dinner,AI-authored training-only v2
+help me choose dinner,meal_dinner,AI-authored training-only v2
+gusto ko ng dinner,meal_dinner,AI-authored training-only v2
+please find dinner for me,meal_dinner,AI-authored training-only v2
+i would like hapunan,meal_dinner,AI-authored training-only v2
+can you suggest hapunan,meal_dinner,AI-authored training-only v2
+help me choose hapunan,meal_dinner,AI-authored training-only v2
+gusto ko ng hapunan,meal_dinner,AI-authored training-only v2
+please find hapunan for me,meal_dinner,AI-authored training-only v2
+i would like evening meal,meal_dinner,AI-authored training-only v2
+can you suggest evening meal,meal_dinner,AI-authored training-only v2
+help me choose evening meal,meal_dinner,AI-authored training-only v2
+gusto ko ng evening meal,meal_dinner,AI-authored training-only v2
+please find evening meal for me,meal_dinner,AI-authored training-only v2
+i would like snack,meal_snack,AI-authored training-only v2
+can you suggest snack,meal_snack,AI-authored training-only v2
+help me choose snack,meal_snack,AI-authored training-only v2
+gusto ko ng snack,meal_snack,AI-authored training-only v2
+please find snack for me,meal_snack,AI-authored training-only v2
+i would like merienda,meal_snack,AI-authored training-only v2
+can you suggest merienda,meal_snack,AI-authored training-only v2
+help me choose merienda,meal_snack,AI-authored training-only v2
+gusto ko ng merienda,meal_snack,AI-authored training-only v2
+please find merienda for me,meal_snack,AI-authored training-only v2
+i would like meryenda,meal_snack,AI-authored training-only v2
+can you suggest meryenda,meal_snack,AI-authored training-only v2
+help me choose meryenda,meal_snack,AI-authored training-only v2
+gusto ko ng meryenda,meal_snack,AI-authored training-only v2
+please find meryenda for me,meal_snack,AI-authored training-only v2
+i would like chicken,pref_chicken,AI-authored training-only v2
+please suggest food with chicken,pref_chicken,AI-authored training-only v2
+gusto ko ng chicken,pref_chicken,AI-authored training-only v2
+i prefer chicken today,pref_chicken,AI-authored training-only v2
+i do not want chicken,,AI-authored training-only v2
+please exclude chicken,,AI-authored training-only v2
+ayoko ng chicken,,AI-authored training-only v2
+walang chicken please,,AI-authored training-only v2
+i would like manok,pref_chicken,AI-authored training-only v2
+please suggest food with manok,pref_chicken,AI-authored training-only v2
+i prefer manok today,pref_chicken,AI-authored training-only v2
+i do not want manok,,AI-authored training-only v2
+please exclude manok,,AI-authored training-only v2
+ayoko ng manok,,AI-authored training-only v2
+walang manok please,,AI-authored training-only v2
+i would like fish,pref_fish,AI-authored training-only v2
+please suggest food with fish,pref_fish,AI-authored training-only v2
+gusto ko ng fish,pref_fish,AI-authored training-only v2
+i prefer fish today,pref_fish,AI-authored training-only v2
+i do not want fish,avoid_seafood,AI-authored training-only v2
+please exclude fish,avoid_seafood,AI-authored training-only v2
+ayoko ng fish,avoid_seafood,AI-authored training-only v2
+walang fish please,avoid_seafood,AI-authored training-only v2
+i would like isda,pref_fish,AI-authored training-only v2
+please suggest food with isda,pref_fish,AI-authored training-only v2
+i prefer isda today,pref_fish,AI-authored training-only v2
+i do not want isda,avoid_seafood,AI-authored training-only v2
+please exclude isda,avoid_seafood,AI-authored training-only v2
+ayoko ng isda,avoid_seafood,AI-authored training-only v2
+walang isda please,avoid_seafood,AI-authored training-only v2
+i would like eggs,pref_egg,AI-authored training-only v2
+please suggest food with eggs,pref_egg,AI-authored training-only v2
+gusto ko ng eggs,pref_egg,AI-authored training-only v2
+i prefer eggs today,pref_egg,AI-authored training-only v2
+i do not want eggs,avoid_egg,AI-authored training-only v2
+please exclude eggs,avoid_egg,AI-authored training-only v2
+ayoko ng eggs,avoid_egg,AI-authored training-only v2
+walang eggs please,avoid_egg,AI-authored training-only v2
+i would like itlog,pref_egg,AI-authored training-only v2
+please suggest food with itlog,pref_egg,AI-authored training-only v2
+i prefer itlog today,pref_egg,AI-authored training-only v2
+i do not want itlog,avoid_egg,AI-authored training-only v2
+please exclude itlog,avoid_egg,AI-authored training-only v2
+ayoko ng itlog,avoid_egg,AI-authored training-only v2
+walang itlog please,avoid_egg,AI-authored training-only v2
+i would like rice,pref_rice,AI-authored training-only v2
+please suggest food with rice,pref_rice,AI-authored training-only v2
+gusto ko ng rice,pref_rice,AI-authored training-only v2
+i prefer rice today,pref_rice,AI-authored training-only v2
+i do not want rice,,AI-authored training-only v2
+please exclude rice,,AI-authored training-only v2
+ayoko ng rice,,AI-authored training-only v2
+walang rice please,,AI-authored training-only v2
+i would like kanin,pref_rice,AI-authored training-only v2
+please suggest food with kanin,pref_rice,AI-authored training-only v2
+i prefer kanin today,pref_rice,AI-authored training-only v2
+i do not want kanin,,AI-authored training-only v2
+please exclude kanin,,AI-authored training-only v2
+ayoko ng kanin,,AI-authored training-only v2
+walang kanin please,,AI-authored training-only v2
+i would like vegetables,pref_vegetables,AI-authored training-only v2
+please suggest food with vegetables,pref_vegetables,AI-authored training-only v2
+gusto ko ng vegetables,pref_vegetables,AI-authored training-only v2
+i prefer vegetables today,pref_vegetables,AI-authored training-only v2
+i do not want vegetables,,AI-authored training-only v2
+please exclude vegetables,,AI-authored training-only v2
+ayoko ng vegetables,,AI-authored training-only v2
+walang vegetables please,,AI-authored training-only v2
+i would like gulay,pref_vegetables,AI-authored training-only v2
+please suggest food with gulay,pref_vegetables,AI-authored training-only v2
+i prefer gulay today,pref_vegetables,AI-authored training-only v2
+i do not want gulay,,AI-authored training-only v2
+please exclude gulay,,AI-authored training-only v2
+ayoko ng gulay,,AI-authored training-only v2
+walang gulay please,,AI-authored training-only v2
+i would like noodles,pref_noodles,AI-authored training-only v2
+please suggest food with noodles,pref_noodles,AI-authored training-only v2
+gusto ko ng noodles,pref_noodles,AI-authored training-only v2
+i prefer noodles today,pref_noodles,AI-authored training-only v2
+i do not want noodles,,AI-authored training-only v2
+please exclude noodles,,AI-authored training-only v2
+ayoko ng noodles,,AI-authored training-only v2
+walang noodles please,,AI-authored training-only v2
+i would like pancit,pref_noodles,AI-authored training-only v2
+please suggest food with pancit,pref_noodles,AI-authored training-only v2
+i prefer pancit today,pref_noodles,AI-authored training-only v2
+i do not want pancit,,AI-authored training-only v2
+please exclude pancit,,AI-authored training-only v2
+ayoko ng pancit,,AI-authored training-only v2
+walang pancit please,,AI-authored training-only v2
+i would like fruit,pref_fruit,AI-authored training-only v2
+please suggest food with fruit,pref_fruit,AI-authored training-only v2
+gusto ko ng fruit,pref_fruit,AI-authored training-only v2
+i prefer fruit today,pref_fruit,AI-authored training-only v2
+i do not want fruit,,AI-authored training-only v2
+please exclude fruit,,AI-authored training-only v2
+ayoko ng fruit,,AI-authored training-only v2
+walang fruit please,,AI-authored training-only v2
+i would like prutas,pref_fruit,AI-authored training-only v2
+please suggest food with prutas,pref_fruit,AI-authored training-only v2
+i prefer prutas today,pref_fruit,AI-authored training-only v2
+i do not want prutas,,AI-authored training-only v2
+please exclude prutas,,AI-authored training-only v2
+ayoko ng prutas,,AI-authored training-only v2
+walang prutas please,,AI-authored training-only v2
+my allergy is peanuts,allergy_peanuts,AI-authored training-only v2
+peanuts causes an allergic reaction,allergy_peanuts,AI-authored training-only v2
+i am not allergic to peanuts,,AI-authored training-only v2
+i have no allergy to peanuts,,AI-authored training-only v2
+no allergy to peanuts,,AI-authored training-only v2
+please avoid peanuts,avoid_peanuts,AI-authored training-only v2
+food without peanuts,avoid_peanuts,AI-authored training-only v2
+no peanuts in my meal,avoid_peanuts,AI-authored training-only v2
+i am allergic to mani,allergy_peanuts,AI-authored training-only v2
+my allergy is mani,allergy_peanuts,AI-authored training-only v2
+mani causes an allergic reaction,allergy_peanuts,AI-authored training-only v2
+i am not allergic to mani,,AI-authored training-only v2
+i have no allergy to mani,,AI-authored training-only v2
+no allergy to mani,,AI-authored training-only v2
+please avoid mani,avoid_peanuts,AI-authored training-only v2
+food without mani,avoid_peanuts,AI-authored training-only v2
+no mani in my meal,avoid_peanuts,AI-authored training-only v2
+i am allergic to dairy,allergy_dairy,AI-authored training-only v2
+my allergy is dairy,allergy_dairy,AI-authored training-only v2
+dairy causes an allergic reaction,allergy_dairy,AI-authored training-only v2
+i am not allergic to dairy,,AI-authored training-only v2
+i have no allergy to dairy,,AI-authored training-only v2
+no allergy to dairy,,AI-authored training-only v2
+please avoid dairy,avoid_dairy,AI-authored training-only v2
+food without dairy,avoid_dairy,AI-authored training-only v2
+no dairy in my meal,avoid_dairy,AI-authored training-only v2
+my allergy is milk,allergy_dairy,AI-authored training-only v2
+milk causes an allergic reaction,allergy_dairy,AI-authored training-only v2
+i am not allergic to milk,,AI-authored training-only v2
+i have no allergy to milk,,AI-authored training-only v2
+no allergy to milk,,AI-authored training-only v2
+please avoid milk,avoid_dairy,AI-authored training-only v2
+food without milk,avoid_dairy,AI-authored training-only v2
+no milk in my meal,avoid_dairy,AI-authored training-only v2
+my allergy is seafood,allergy_seafood,AI-authored training-only v2
+seafood causes an allergic reaction,allergy_seafood,AI-authored training-only v2
+i am not allergic to seafood,,AI-authored training-only v2
+i have no allergy to seafood,,AI-authored training-only v2
+no allergy to seafood,,AI-authored training-only v2
+please avoid seafood,avoid_seafood,AI-authored training-only v2
+food without seafood,avoid_seafood,AI-authored training-only v2
+no seafood in my meal,avoid_seafood,AI-authored training-only v2
+i am allergic to shrimp,allergy_seafood,AI-authored training-only v2
+my allergy is shrimp,allergy_seafood,AI-authored training-only v2
+shrimp causes an allergic reaction,allergy_seafood,AI-authored training-only v2
+i am not allergic to shrimp,,AI-authored training-only v2
+i have no allergy to shrimp,,AI-authored training-only v2
+no allergy to shrimp,,AI-authored training-only v2
+please avoid shrimp,avoid_seafood,AI-authored training-only v2
+food without shrimp,avoid_seafood,AI-authored training-only v2
+no shrimp in my meal,avoid_seafood,AI-authored training-only v2
+i am allergic to egg,allergy_egg,AI-authored training-only v2
+my allergy is egg,allergy_egg,AI-authored training-only v2
+egg causes an allergic reaction,allergy_egg,AI-authored training-only v2
+i am not allergic to egg,,AI-authored training-only v2
+i have no allergy to egg,,AI-authored training-only v2
+no allergy to egg,,AI-authored training-only v2
+please avoid egg,avoid_egg,AI-authored training-only v2
+food without egg,avoid_egg,AI-authored training-only v2
+no egg in my meal,avoid_egg,AI-authored training-only v2
+my allergy is eggs,allergy_egg,AI-authored training-only v2
+eggs causes an allergic reaction,allergy_egg,AI-authored training-only v2
+i am not allergic to eggs,,AI-authored training-only v2
+i have no allergy to eggs,,AI-authored training-only v2
+no allergy to eggs,,AI-authored training-only v2
+please avoid eggs,avoid_egg,AI-authored training-only v2
+food without eggs,avoid_egg,AI-authored training-only v2
+no eggs in my meal,avoid_egg,AI-authored training-only v2
+i am allergic to gluten,allergy_gluten,AI-authored training-only v2
+my allergy is gluten,allergy_gluten,AI-authored training-only v2
+gluten causes an allergic reaction,allergy_gluten,AI-authored training-only v2
+i am not allergic to gluten,,AI-authored training-only v2
+i have no allergy to gluten,,AI-authored training-only v2
+no allergy to gluten,,AI-authored training-only v2
+please avoid gluten,avoid_gluten,AI-authored training-only v2
+food without gluten,avoid_gluten,AI-authored training-only v2
+no gluten in my meal,avoid_gluten,AI-authored training-only v2
+i am allergic to wheat,allergy_gluten,AI-authored training-only v2
+my allergy is wheat,allergy_gluten,AI-authored training-only v2
+wheat causes an allergic reaction,allergy_gluten,AI-authored training-only v2
+i am not allergic to wheat,,AI-authored training-only v2
+i have no allergy to wheat,,AI-authored training-only v2
+no allergy to wheat,,AI-authored training-only v2
+please avoid wheat,avoid_gluten,AI-authored training-only v2
+food without wheat,avoid_gluten,AI-authored training-only v2
+no wheat in my meal,avoid_gluten,AI-authored training-only v2
+please make it not spicy,avoid_spicy,AI-authored training-only v2
+i want food that is not spicy,avoid_spicy,AI-authored training-only v2
+not spicy,avoid_spicy,AI-authored training-only v2
+please make it hindi maanghang,avoid_spicy,AI-authored training-only v2
+i want food that is hindi maanghang,avoid_spicy,AI-authored training-only v2
+hindi maanghang,avoid_spicy,AI-authored training-only v2
+please make it no chili,avoid_spicy,AI-authored training-only v2
+i want food that is no chili,avoid_spicy,AI-authored training-only v2
+no chili,avoid_spicy,AI-authored training-only v2
+please make it without hot sauce,avoid_spicy,AI-authored training-only v2
+i want food that is without hot sauce,avoid_spicy,AI-authored training-only v2
+without hot sauce,avoid_spicy,AI-authored training-only v2
+hello there,,AI-authored training-only v2
+thank you,,AI-authored training-only v2
+goodbye,,AI-authored training-only v2
+tell me a joke,,AI-authored training-only v2
+what is the weather,,AI-authored training-only v2
+help me with algebra,,AI-authored training-only v2
+play a song,,AI-authored training-only v2
+what time is it,,AI-authored training-only v2
+who are you,,AI-authored training-only v2
+i need directions,,AI-authored training-only v2
+write an essay,,AI-authored training-only v2
+show me a movie,,AI-authored training-only v2
+book a flight,,AI-authored training-only v2
+open settings,,AI-authored training-only v2
+change my password,,AI-authored training-only v2
+how are you,,AI-authored training-only v2
+what is my name,,AI-authored training-only v2

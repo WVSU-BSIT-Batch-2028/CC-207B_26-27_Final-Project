@@ -1,0 +1,7 @@
+seq,point_id,role,name,lat,lng,gps_accuracy_m,readings,photo_filename,surveyed_by,surveyed_on,notes,building_id,entrance_id,segment_access,segment_evidence,way_name,landmark,access_note
+1,cict-entrance-main,start,CICT main entrance,,,,,,,,"Map estimate only: 10.713289, 122.561433. Record the actual walkable doorway.",bldg-cict-building,ent-cict-entrance-main,,,,,
+2,j-cict-zigzag-1,turn,CICT zigzag bend 1,,,,,,,,First bend immediately outside CICT; trace to the bend along the path.,,,,,,,
+3,j-cict-zigzag-2,turn,CICT zigzag bend 2,,,,,,,,Second bend where the sketch changes direction back; retain as a separate point.,,,,,,,
+4,j-cict-after-zigzag,junction,CICT after zigzag,,,,,,,,Sketch changes heading at the end of the zigzag; check if paths meet here.,,,,,,,
+5,j-qh-approach,turn,Quezon Hall approach,,,,,,,,Last bend before turning toward Quezon Hall; verify the approach and any crossing.,,,,,,,
+6,qh-entrance-main,entrance,Quezon Hall main entrance,,,,,,,,"Map estimate only: 10.713271, 122.562621. Verify the open student entrance and trace to the doorway.",bldg-quezon-hall,ent-qh-entrance-main,,,,,
