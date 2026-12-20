@@ -1,0 +1,282 @@
+
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function userProfile() {
+      return get(
+        /databases/$(database)/documents/users/$(request.auth.uid)
+      ).data;
+    }
+
+    function roleOf() {
+      return userProfile().role;
+    }
+
+    function isStaff() {
+      return isSignedIn()
+        && roleOf() in ['guard', 'headSecurity'];
+    }
+
+    function isGuard() {
+      return isSignedIn() && roleOf() == 'guard';
+    }
+
+    function isHead() {
+      return isSignedIn() && roleOf() == 'headSecurity';
+    }
+
+    function isDriver() {
+      return isSignedIn() && roleOf() == 'driver';
+    }
+
+    function currentDriverId() {
+      return userProfile().driverId;
+    }
+
+    function ownsDriver(documentId) {
+      return isDriver()
+        && currentDriverId() == documentId;
+    }
+
+    function ownsVehicle() {
+      return isDriver()
+        && resource.data.driverId == currentDriverId();
+    }
+
+    function ownsPass() {
+      return isDriver()
+        && exists(
+          /databases/$(database)/documents/vehicles/$(resource.data.vehicleId)
+        )
+        && get(
+          /databases/$(database)/documents/vehicles/$(resource.data.vehicleId)
+        ).data.driverId == currentDriverId();
+    }
+
+    match /users/{userId} {
+      allow read: if isSignedIn()
+        && request.auth.uid == userId;
+
+      allow create, update, delete: if false;
+    }
+
+    match /drivers/{documentId} {
+      allow read: if isStaff() || ownsDriver(documentId);
+
+      allow create, delete: if isHead();
+
+      allow update: if isHead()
+        || (
+          ownsDriver(documentId)
+          && request.resource.data.diff(resource.data)
+              .affectedKeys().hasOnly(['mobileNumber'])
+          && request.resource.data.mobileNumber is string
+          && request.resource.data.mobileNumber.size() >= 7
+          && request.resource.data.mobileNumber.size() <= 20
+        );
+    }
+
+    match /vehicles/{documentId} {
+      allow read: if isStaff() || ownsVehicle();
+
+      allow create: if isHead()
+        && request.resource.data.gateStatus == 'outside';
+
+      allow delete: if isHead();
+
+      allow update: if isGuard()
+        && request.resource.data.gateStatus in ['inside', 'outside'];
+
+      allow update: if isHead()
+        && !request.resource.data.diff(resource.data).affectedKeys()
+            .hasAny(['gateStatus', 'gateStatusUpdatedAt']);
+
+      allow update: if ownsVehicle()
+        && request.resource.data.diff(resource.data)
+            .affectedKeys().hasOnly(['color'])
+        && request.resource.data.color is string
+        && request.resource.data.color.size() >= 2
+        && request.resource.data.color.size() <= 40;
+    }
+
+    match /vehicle_passes/{documentId} {
+      allow read: if isStaff() || ownsPass();
+      allow create, update, delete: if isHead();
+    }
+
+    // Drivers can read the renewal configuration.
+    // Only authorized administrators should change it through a controlled process.
+    match /system_settings/{documentId} {
+      allow read: if isStaff() || isDriver();
+      allow write: if false;
+    }
+
+    match /vehicle_checks/{checkId} {
+      allow read: if isStaff();
+
+      allow create: if isGuard()
+        && request.resource.data.guardUid == request.auth.uid;
+
+      allow update: if isGuard()
+        && resource.data.guardUid == request.auth.uid
+        && request.resource.data.guardUid == request.auth.uid;
+
+      allow delete: if false;
+    }
+
+    match /parking_slots/{slotId} {
+      allow read: if isStaff();
+      allow create: if false;
+
+      allow update: if isGuard()
+        && request.resource.data.areaId == resource.data.areaId
+        && request.resource.data.slotId == resource.data.slotId
+        && request.resource.data.status in ['available', 'occupied', 'mismatch']
+        && request.resource.data.countsTowardCapacity is bool;
+
+      allow delete: if false;
+    }
+
+    match /parking_sessions/{vehicleId} {
+      allow read: if isStaff();
+      allow create, update: if isGuard();
+      allow delete: if false;
+    }
+
+    match /violations/{incidentId} {
+      allow read: if isStaff();
+
+      allow create: if isGuard()
+        && request.resource.data.guardUid == request.auth.uid;
+
+      allow update: if isHead()
+        && request.resource.data.status in ['pending', 'inReview', 'resolved'];
+
+      allow delete: if false;
+
+      match /evidence/{photoId} {
+        allow read: if isStaff();
+
+        allow create, update: if isGuard()
+          && request.resource.data.guardUid == request.auth.uid
+          && getAfter(
+            /databases/$(database)/documents/violations/$(incidentId)
+          ).data.guardUid == request.auth.uid
+          && request.resource.data.mime == 'image/jpeg'
+          && request.resource.data.data is string;
+
+        allow delete: if false;
+      }
+    }
+
+    match /parking_activity/{activityId} {
+      allow read: if isStaff();
+
+      allow create: if isGuard()
+        && request.resource.data.type in ['entry', 'exit']
+        && request.resource.data.vehicleId is string
+        && request.resource.data.plate is string;
+
+      allow update, delete: if false;
+    }
+
+    match /outside_vehicle_sessions/{sessionId} {
+      allow read: if isStaff();
+      allow create, update: if isGuard() || isHead();
+      allow delete: if isHead();
+    }
+
+    match /head_notification_state/{userId} {
+      allow read, write: if isHead()
+        && request.auth.uid == userId;
+    }
+
+    // Driver renewal requests.
+    match /pass_renewal_requests/{requestId} {
+
+      allow read: if isStaff()
+        || (
+          isDriver()
+          && resource.data.driverId == currentDriverId()
+        );
+
+      allow create: if isDriver()
+        && request.resource.data.keys().hasAll([
+          'driverId',
+          'vehicleId',
+          'passNumber',
+          'academicYear',
+          'visitDate',
+          'paymentMethod',
+          'paymentStatus',
+          'requestStatus',
+          'submittedAt'
+        ])
+        && request.resource.data.keys().hasOnly([
+          'driverId',
+          'vehicleId',
+          'passNumber',
+          'academicYear',
+          'visitDate',
+          'paymentMethod',
+          'paymentStatus',
+          'requestStatus',
+          'submittedAt'
+        ])
+        && request.resource.data.driverId == currentDriverId()
+        && request.resource.data.vehicleId is string
+        && exists(
+          /databases/$(database)/documents/vehicles/$(request.resource.data.vehicleId)
+        )
+        && get(
+          /databases/$(database)/documents/vehicles/$(request.resource.data.vehicleId)
+        ).data.driverId == currentDriverId()
+        && request.resource.data.passNumber is string
+        && exists(
+          /databases/$(database)/documents/vehicle_passes/$(request.resource.data.passNumber)
+        )
+        && get(
+          /databases/$(database)/documents/vehicle_passes/$(request.resource.data.passNumber)
+        ).data.vehicleId == request.resource.data.vehicleId
+        && exists(
+          /databases/$(database)/documents/system_settings/pass_renewal
+        )
+        && get(
+          /databases/$(database)/documents/system_settings/pass_renewal
+        ).data.isOpen == true
+        && get(
+          /databases/$(database)/documents/system_settings/pass_renewal
+        ).data.academicYear == request.resource.data.academicYear
+        && get(
+          /databases/$(database)/documents/system_settings/pass_renewal
+        ).data.renewalStartDate <= request.time
+        && request.resource.data.academicYear is string
+        && request.resource.data.paymentMethod == 'Admin Cashier'
+        && request.resource.data.paymentStatus == 'pending'
+        && request.resource.data.requestStatus == 'pending'
+        && request.resource.data.visitDate is timestamp
+        && request.resource.data.submittedAt == request.time;
+
+      allow update: if isHead()
+        && request.resource.data.diff(resource.data)
+            .affectedKeys().hasOnly([
+              'requestStatus',
+              'paymentStatus',
+              'reviewedAt',
+              'reviewedBy'
+            ])
+        && request.resource.data.requestStatus
+            in ['pending', 'approved', 'rejected']
+        && request.resource.data.paymentStatus
+            in ['pending', 'paid', 'unpaid'];
+
+      allow delete: if false;
+    }
+  }
+}
