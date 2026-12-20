@@ -92,20 +92,21 @@ Before running the project, make sure you have installed:
    flutter pub get
    ```
 
-4. Configure Firebase using the project's Firebase configuration files and credentials.
-    ```
-    Driver
-    email: driver1@email.com
-    pass: driver1123
+4. Configure Firebase and enable the **Email/Password** sign-in provider in
+   Firebase Authentication. Use the same Firebase project for Authentication
+   and Cloud Firestore.
 
-    Security Guard
-    email: guard@example.com
-    pass: guard123
+   Driver accounts can be created from the app's registration screen. Staff
+   accounts must be created by an administrator in Firebase Authentication,
+   then given a profile document at `users/{uid}` with `role` set to `guard`
+   or `headSecurity`.
 
-    Head Security
-    email: head@example.com
-    pass: head123
-    ```
+   Publish the repository's `firestore.rules` so authenticated users can
+   create only their own driver profile:
+
+   ```bash
+   firebase deploy --only firestore:rules
+   ```
 
 5. Run the application in Chrome:
 
