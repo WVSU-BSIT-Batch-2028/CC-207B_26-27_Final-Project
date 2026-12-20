@@ -1,0 +1,14 @@
+import { isLiveConfigured, liveGetFaculty, liveSearchFaculty, liveWalkGraph } from "../../lib/data/live";
+import { requestGuide } from "../../lib/guideClient";
+import type { WayFinderServices } from "../services";
+
+export const liveServices: WayFinderServices = {
+  askGuide: isLiveConfigured ? (q, lang, signal, context) => requestGuide(q, lang, { signal, context, requireEvidence: true }) : null,
+  faculty: isLiveConfigured ? {
+    search: async (query) => ({ data: await liveSearchFaculty(query), mode: "live" }),
+    get: async (id) => ({ data: await liveGetFaculty(id), mode: "live" }),
+  } : null,
+  walkingGraph: isLiveConfigured
+    ? async () => ({ ...(await liveWalkGraph()), floorPlans: [], roomSpots: [] })
+    : null,
+};
